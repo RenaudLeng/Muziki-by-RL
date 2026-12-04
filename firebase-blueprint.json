@@ -172,6 +172,10 @@
         "durationSec": {
           "type": "number"
         },
+        "dedication": {
+          "type": "string",
+          "maxLength": 140
+        },
         "status": {
           "type": "string",
           "enum": ["pending", "queued", "playing", "completed", "rejected", "cancelled"]
@@ -245,6 +249,10 @@
         },
         "durationSec": {
           "type": "number"
+        },
+        "dedication": {
+          "type": "string",
+          "maxLength": 140
         },
         "order": {
           "type": "number"

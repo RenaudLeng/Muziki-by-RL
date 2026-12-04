@@ -201,12 +201,14 @@ export async function submitClientRequest(params: {
   youtubeVideoId?: string;
   localTrackId?: string;
   thumbnailUrl?: string;
+  dedication?: string;
   durationSec: number;
 }): Promise<string> {
   const cleanNickname = params.nickname.trim().slice(0, 40);
   if (!cleanNickname) {
     throw new Error('Veuillez saisir votre prénom ou pseudonyme.');
   }
+  const cleanDedication = params.dedication ? params.dedication.trim().slice(0, 140) : '';
   const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const barUserRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
   const requestRef = doc(db, 'bars', params.barId, 'requests', requestId);
@@ -253,6 +255,9 @@ export async function submitClientRequest(params: {
       }
       if (params.thumbnailUrl) {
         requestPayload.thumbnailUrl = params.thumbnailUrl.slice(0, 512);
+      }
+      if (cleanDedication) {
+        requestPayload.dedication = cleanDedication;
       }
 
       tx.set(requestRef, requestPayload);
@@ -389,6 +394,13 @@ export async function acceptRequestToQueue(params: {
     if (params.request.thumbnailUrl) {
       queuePayload.thumbnailUrl = params.request.thumbnailUrl;
       queueItem.thumbnailUrl = params.request.thumbnailUrl;
+    }
+    if (params.request.dedication) {
+      const cleanDed = params.request.dedication.trim().slice(0, 140);
+      if (cleanDed) {
+        queuePayload.dedication = cleanDed;
+        queueItem.dedication = cleanDed;
+      }
     }
 
     batch.set(queueRef, queuePayload);
@@ -634,6 +646,7 @@ export async function advancePlayback(params: {
         if (nextItem.youtubeVideoId) nextCurrent.youtubeVideoId = nextItem.youtubeVideoId;
         if (nextItem.localTrackId) nextCurrent.localTrackId = nextItem.localTrackId;
         if (nextItem.thumbnailUrl) nextCurrent.thumbnailUrl = nextItem.thumbnailUrl;
+        if (nextItem.dedication) nextCurrent.dedication = nextItem.dedication.trim().slice(0, 140);
       } else if (params.bar.configuration.ambientEnabled && params.ambientTracks.length > 0) {
         const currentAmbientIdx = prevTrack?.source === 'ambient'
           ? params.ambientTracks.findIndex((t) => t.localTrackId === prevTrack.localTrackId)
@@ -865,6 +878,10 @@ export async function acceptAllPendingRequests(params: {
     if (req.youtubeVideoId) queuePayload.youtubeVideoId = req.youtubeVideoId;
     if (req.localTrackId) queuePayload.localTrackId = req.localTrackId;
     if (req.thumbnailUrl) queuePayload.thumbnailUrl = req.thumbnailUrl;
+    if (req.dedication) {
+      const cleanDed = req.dedication.trim().slice(0, 140);
+      if (cleanDed) queuePayload.dedication = cleanDed;
+    }
     batch.set(queueRef, queuePayload);
   }
 

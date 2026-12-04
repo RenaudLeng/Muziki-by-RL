@@ -88,7 +88,7 @@ service cloud.firestore {
         && (!('currentTrack' in data) || data.currentTrack == null || (
           data.currentTrack is map
           && data.currentTrack.keys().hasAll(['id', 'title', 'artist', 'source', 'clientName', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
-          && data.currentTrack.keys().hasOnly(['id', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'clientUid', 'clientName', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
+          && data.currentTrack.keys().hasOnly(['id', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'clientUid', 'clientName', 'dedication', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
           && data.currentTrack.id is string && data.currentTrack.id.size() <= 128
           && data.currentTrack.title is string && data.currentTrack.title.size() >= 1 && data.currentTrack.title.size() <= 160
           && data.currentTrack.artist is string && data.currentTrack.artist.size() >= 1 && data.currentTrack.artist.size() <= 120
@@ -103,6 +103,7 @@ service cloud.firestore {
           && isValidOptionalString(data.currentTrack, 'localTrackId', 128)
           && isValidOptionalString(data.currentTrack, 'thumbnailUrl', 512)
           && isValidOptionalString(data.currentTrack, 'clientUid', 128)
+          && isValidOptionalString(data.currentTrack, 'dedication', 140)
         ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -131,7 +132,7 @@ service cloud.firestore {
 
     function isValidTrackRequest(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'durationSec', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'durationSec', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.uid)
@@ -142,6 +143,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'youtubeVideoId', 32)
         && isValidOptionalString(data, 'localTrackId', 128)
         && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.status in ['pending', 'queued', 'playing', 'completed', 'rejected', 'cancelled']
         && data.createdAt is timestamp
@@ -150,7 +152,7 @@ service cloud.firestore {
 
     function isValidQueueItem(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'durationSec', 'order', 'createdAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'durationSec', 'order', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'order', 'createdAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.requestId)
@@ -162,6 +164,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'youtubeVideoId', 32)
         && isValidOptionalString(data, 'localTrackId', 128)
         && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.order is number && data.order >= 0
         && data.createdAt is timestamp;

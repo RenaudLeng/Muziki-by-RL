@@ -4,6 +4,7 @@ import {
   Clock,
   Disc3,
   ListMusic,
+  MessageSquareQuote,
   Music2,
   Search,
   Send,
@@ -53,6 +54,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [nickname, setNickname] = useState(() => {
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
   });
+  const [dedication, setDedication] = useState('');
   const [nickSavedToast, setNickSavedToast] = useState(false);
   const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const [userPickedTab, setUserPickedTab] = useState(false);
@@ -222,8 +224,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         artist: track.artist,
         source: 'local',
         localTrackId: track.id,
+        dedication: dedication.trim(),
         durationSec: track.durationSec,
       });
+      setDedication('');
       setActionFeedback({type: 'ok', text: `Demande envoyée pour « ${track.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -262,8 +266,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         source: 'youtube',
         youtubeVideoId: item.videoId,
         thumbnailUrl: item.thumbnailUrl,
+        dedication: dedication.trim(),
         durationSec: item.durationSec || bar.configuration.maxTrackDurationSec,
       });
+      setDedication('');
       setActionFeedback({type: 'ok', text: `Demande YouTube envoyée pour « ${item.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -474,6 +480,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                       </p>
                     </div>
                   </div>
+                  {currentTrack.dedication && (
+                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-500/25 bg-black px-3 py-2.5 text-xs text-zinc-200">
+                      <MessageSquareQuote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                      <p className="leading-snug">« {currentTrack.dedication} »</p>
+                    </div>
+                  )}
                   <div className="mt-4">
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                       <div
@@ -523,6 +535,27 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   </button>
                 </div>
               </form>
+
+              <div className="mt-4 border-t border-white/10 pt-4">
+                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
+                  <label htmlFor="client-dedication" className="flex items-center gap-2">
+                    <MessageSquareQuote className="h-3.5 w-3.5 text-red-400" />
+                    <span>Message dédicace à l’écran (optionnel)</span>
+                  </label>
+                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    {dedication.length}/140
+                  </span>
+                </div>
+                <input
+                  id="client-dedication"
+                  type="text"
+                  maxLength={140}
+                  value={dedication}
+                  onChange={(e) => setDedication(e.target.value)}
+                  placeholder="Ex : Joyeux anniversaire Nadia ! Table 4..."
+                  className="mt-2 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+                />
+              </div>
             </section>
 
             {/* Client Request Tracking & Fairness Rules */}
@@ -547,6 +580,11 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                         {activeRequest.title}
                       </p>
                       <p className="truncate text-xs text-zinc-400">{activeRequest.artist}</p>
+                      {activeRequest.dedication && (
+                        <p className="mt-1.5 text-xs italic text-red-200/90">
+                          Dédicace : « {activeRequest.dedication} »
+                        </p>
+                      )}
                     </div>
                     {activeRequest.status === 'pending' && (
                       <button

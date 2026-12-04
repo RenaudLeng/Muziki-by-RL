@@ -915,6 +915,12 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
                     </div>
                   )}
 
+                  {currentTrack?.dedication && (
+                    <div className="rounded-xl border border-red-500/25 bg-black px-3.5 py-2 text-xs text-red-100">
+                      Dédicace à l’écran : <span className="font-medium text-white">« {currentTrack.dedication} »</span>
+                    </div>
+                  )}
+
                   {/* Progress & Chronometer */}
                   <div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
@@ -1159,6 +1165,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
                               <span className="text-red-300">{req.nickname}</span> ·{' '}
                               {req.source === 'youtube' ? 'YouTube' : 'Local'}
                             </p>
+                            {req.dedication && (
+                              <p className="mt-1 line-clamp-2 text-xs text-red-200/90">
+                                Dédicace : « {req.dedication} »
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1244,6 +1255,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
                               {item.artist} · <span className="text-red-300">{item.clientName}</span>{' '}
                               · {item.source === 'youtube' ? 'YouTube' : 'Local'}
                             </p>
+                            {item.dedication && (
+                              <p className="mt-0.5 truncate text-xs text-red-200/85">
+                                « {item.dedication} »
+                              </p>
+                            )}
                           </div>
                         </div>
 

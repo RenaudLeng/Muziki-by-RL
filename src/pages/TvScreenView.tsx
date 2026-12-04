@@ -1,4 +1,13 @@
-import {AlertTriangle, Disc3, MonitorPlay, Music2, Users, Volume2, VolumeX} from 'lucide-react';
+import {
+  AlertTriangle,
+  Disc3,
+  MessageSquareQuote,
+  MonitorPlay,
+  Music2,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
@@ -207,6 +216,20 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
                     {currentTrack.title}
                   </h1>
                   <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">{currentTrack.artist}</p>
+
+                  {currentTrack.dedication && (
+                    <div className="mt-5 flex items-start justify-center gap-3 rounded-2xl border border-red-500/35 bg-black/80 px-5 py-3.5 text-left lg:justify-start">
+                      <MessageSquareQuote className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold tracking-wide text-red-400">
+                          Dédicace de {currentTrack.clientName}
+                        </p>
+                        <p className="mt-0.5 text-base font-medium leading-snug text-white lg:text-lg">
+                          « {currentTrack.dedication} »
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-8">
                     <div className="flex items-baseline justify-between font-mono tabular-nums">

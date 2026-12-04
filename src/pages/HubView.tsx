@@ -102,10 +102,10 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               Fonctionnement
             </a>
             <a
-              href="#experience"
+              href="#apropos"
               className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
             >
-              Expérience
+              À propos
             </a>
             <a
               href="#avantages"
@@ -245,6 +245,66 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-300">
                   L’écran de la salle met à l’honneur le titre en cours, le prénom du client qui a la main, les trois prochains passages et le QR Code permanent pour les nouveaux arrivants.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* About / Story Section */}
+        <section id="apropos" className="mt-14 border-t border-white/10 pt-12">
+          <div className="grid items-start gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <p className="text-xs font-semibold text-red-500">À propos · L’origine du projet</p>
+              <h2 className="mt-2 font-display text-2xl font-bold leading-snug text-white sm:text-3xl text-balance">
+                Fini les disputes de Bluetooth : la musique se partage à tour de rôle.
+              </h2>
+              <p className="mt-4 text-sm leading-relaxed text-zinc-300 sm:text-base">
+                Tout est parti d’un constat vécu dans les bars, snacks et lounges : une seule table ou un seul téléphone finit toujours par monopoliser l’enceinte toute la soirée. RL-Miziki ramène une règle simple et conviviale : chacun choisit son morceau à son tour, et on profite avec plaisir de la sélection du voisin en attendant la sienne.
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+                Inspiré des machines jukebox des années 2000 dans les salles de jeux — où chacun glissait une pièce pour programmer sa chanson à tour de rôle — l’expérience va aujourd’hui beaucoup plus loin.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-6">
+              <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+                <p className="text-xs font-semibold text-red-400">Pré-enregistré & en ligne</p>
+                <h3 className="mt-1.5 font-display text-base font-bold text-white">
+                  Double source musicale
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Alternez librement entre les morceaux pré-chargés par le DJ de l’établissement et la recherche musicale en ligne instantanée.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+                <p className="text-xs font-semibold text-red-400">Vidéo directe en salle</p>
+                <h3 className="mt-1.5 font-display text-base font-bold text-white">
+                  Clips vidéo sur grand écran
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Lorsque le morceau choisi possède un clip officiel, la vidéo passe directement sur l’Écran TV synchronisé de la salle.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+                <p className="text-xs font-semibold text-red-400">Lien humain en direct</p>
+                <h3 className="mt-1.5 font-display text-base font-bold text-white">
+                  Messages dédicaces à l’écran
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Depuis son téléphone connecté, chaque client peut accompagner son titre d’un petit mot dédicace affiché en direct à l’écran.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+                <p className="text-xs font-semibold text-red-400">Respect du rythme</p>
+                <h3 className="mt-1.5 font-display text-base font-bold text-white">
+                  Chacun écoute le voisin
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Une demande active par personne et une file claire : plus de bagarre pour le contrôle du son, place à la découverte collective.
                 </p>
               </div>
             </div>

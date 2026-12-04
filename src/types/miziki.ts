@@ -31,6 +31,7 @@ export interface CurrentTrackState {
   thumbnailUrl?: string;
   clientUid?: string;
   clientName: string;
+  dedication?: string;
   startedAtMs: number;
   durationSec: number;
   maxDurationSec: number;
@@ -72,6 +73,7 @@ export interface TrackRequestDocument {
   youtubeVideoId?: string;
   localTrackId?: string;
   thumbnailUrl?: string;
+  dedication?: string;
   durationSec: number;
   status: RequestStatus;
   createdAt?: unknown;
@@ -91,6 +93,7 @@ export interface QueueItemDocument {
   youtubeVideoId?: string;
   localTrackId?: string;
   thumbnailUrl?: string;
+  dedication?: string;
   durationSec: number;
   order: number;
   createdAt?: unknown;
