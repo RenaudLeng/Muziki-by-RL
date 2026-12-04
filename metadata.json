@@ -1,0 +1,6 @@
+{
+  "name": "RL-Miziki",
+  "description": "Système intelligent de gestion musicale équitable en temps réel pour bars, lounges et restaurants.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

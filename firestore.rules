@@ -1,0 +1,556 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connectivity probe (non-sensitive empty read)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPrimarySuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'devehnissy2024@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'devehnissy2024@gmail.com' ||
+        exists(/databases/$(database)/documents/superadmins/$(request.auth.uid))
+      );
+    }
+
+    function barDoc(barId) {
+      return get(/databases/$(database)/documents/bars/$(barId));
+    }
+
+    function barExists(barId) {
+      return exists(/databases/$(database)/documents/bars/$(barId));
+    }
+
+    function isBarOwner(barId) {
+      return isVerifiedUser() && barExists(barId) && barDoc(barId).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidBar(data) {
+      return data.keys().hasAll(['slug', 'name', 'ownerUid', 'configuration', 'publicState', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'name', 'ownerUid', 'configuration', 'publicState', 'currentTrack', 'suspended', 'createdAt', 'updatedAt'])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 64 && data.slug.matches('^[a-z0-9-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidId(data.ownerUid)
+        && (!('suspended' in data) || data.suspended is bool)
+        && data.configuration is map
+        && data.configuration.keys().hasAll(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
+        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
+        && data.configuration.maxTrackDurationSec is int && data.configuration.maxTrackDurationSec >= 30 && data.configuration.maxTrackDurationSec <= 600
+        && data.configuration.cooldownSec is int && data.configuration.cooldownSec >= 0 && data.configuration.cooldownSec <= 3600
+        && data.configuration.maxQueueLength is int && data.configuration.maxQueueLength >= 1 && data.configuration.maxQueueLength <= 50
+        && data.configuration.youtubeEnabled is bool
+        && data.configuration.queueOpen is bool
+        && data.configuration.globalPaused is bool
+        && data.configuration.ambientEnabled is bool
+        && data.configuration.volume is int && data.configuration.volume >= 0 && data.configuration.volume <= 100
+        && data.publicState is map
+        && data.publicState.keys().hasAll(['connectedClientsCount', 'queueCount'])
+        && data.publicState.keys().hasOnly(['connectedClientsCount', 'queueCount'])
+        && data.publicState.connectedClientsCount is int && data.publicState.connectedClientsCount >= 0 && data.publicState.connectedClientsCount <= 10000
+        && data.publicState.queueCount is int && data.publicState.queueCount >= 0 && data.publicState.queueCount <= 50
+        && (!('currentTrack' in data) || data.currentTrack == null || (
+          data.currentTrack is map
+          && data.currentTrack.keys().hasAll(['id', 'title', 'artist', 'source', 'clientName', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
+          && data.currentTrack.keys().hasOnly(['id', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'clientUid', 'clientName', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
+          && data.currentTrack.id is string && data.currentTrack.id.size() <= 128
+          && data.currentTrack.title is string && data.currentTrack.title.size() >= 1 && data.currentTrack.title.size() <= 160
+          && data.currentTrack.artist is string && data.currentTrack.artist.size() >= 1 && data.currentTrack.artist.size() <= 120
+          && data.currentTrack.source in ['local', 'youtube', 'ambient']
+          && data.currentTrack.clientName is string && data.currentTrack.clientName.size() >= 1 && data.currentTrack.clientName.size() <= 40
+          && data.currentTrack.startedAtMs is number && data.currentTrack.startedAtMs >= 0
+          && data.currentTrack.durationSec is number && data.currentTrack.durationSec >= 0 && data.currentTrack.durationSec <= 7200
+          && data.currentTrack.maxDurationSec is number && data.currentTrack.maxDurationSec >= 10 && data.currentTrack.maxDurationSec <= 7200
+          && data.currentTrack.status in ['playing', 'paused', 'stopped']
+          && data.currentTrack.elapsedBeforePauseMs is number && data.currentTrack.elapsedBeforePauseMs >= 0
+          && isValidOptionalString(data.currentTrack, 'youtubeVideoId', 32)
+          && isValidOptionalString(data.currentTrack, 'localTrackId', 128)
+          && isValidOptionalString(data.currentTrack, 'thumbnailUrl', 512)
+          && isValidOptionalString(data.currentTrack, 'clientUid', 128)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBarPrivate(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'ownerEmail', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'ownerEmail', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBarUser(data) {
+      return data.keys().hasAll(['barId', 'uid', 'ownerUid', 'nickname', 'cooldownUntilMs', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'uid', 'ownerUid', 'nickname', 'activeRequestId', 'cooldownUntilMs', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.uid)
+        && isValidId(data.ownerUid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && (!('activeRequestId' in data) || data.activeRequestId == null || isValidId(data.activeRequestId))
+        && data.cooldownUntilMs is number && data.cooldownUntilMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrackRequest(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'durationSec', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'durationSec', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.uid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && data.source in ['local', 'youtube']
+        && isValidOptionalString(data, 'youtubeVideoId', 32)
+        && isValidOptionalString(data, 'localTrackId', 128)
+        && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.status in ['pending', 'queued', 'playing', 'completed', 'rejected', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueItem(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'durationSec', 'order', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'durationSec', 'order', 'createdAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.requestId)
+        && isValidId(data.clientUid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && data.source in ['local', 'youtube']
+        && isValidOptionalString(data, 'youtubeVideoId', 32)
+        && isValidOptionalString(data, 'localTrackId', 128)
+        && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.order is number && data.order >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLocalTrackMeta(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'title', 'artist', 'genre', 'durationSec', 'available', 'inAmbient', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'title', 'artist', 'genre', 'durationSec', 'available', 'inAmbient', 'createdAt', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 50
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.available is bool
+        && data.inAmbient is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAmbientTrack(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'localTrackId', 'title', 'artist', 'durationSec', 'order'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'localTrackId', 'title', 'artist', 'durationSec', 'order'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.localTrackId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.order is number && data.order >= 0;
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'title', 'artist', 'source', 'clientName', 'playedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'title', 'artist', 'source', 'clientName', 'playedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && data.source in ['local', 'youtube', 'ambient']
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 40
+        && data.playedAt is timestamp;
+    }
+
+    function isValidBarStatistics(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'totalPlays', 'localPlays', 'youtubePlays', 'ambientPlays', 'topTracks', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'totalPlays', 'localPlays', 'youtubePlays', 'ambientPlays', 'topTracks', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.totalPlays is int && data.totalPlays >= 0
+        && data.localPlays is int && data.localPlays >= 0
+        && data.youtubePlays is int && data.youtubePlays >= 0
+        && data.ambientPlays is int && data.ambientPlays >= 0
+        && data.topTracks is list && data.topTracks.size() <= 20
+        && (data.topTracks.size() == 0 || (data.topTracks[0] is map && data.topTracks[0].keys().hasOnly(['key', 'title', 'artist', 'count'])))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'nickname', 'lastSeenAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'lastSeenAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.uid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && data.lastSeenAt is timestamp;
+    }
+
+    function isValidSuperAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'label', 'addedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'label', 'addedByUid', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && isValidId(data.addedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 240
+        && data.youtubeGloballyEnabled is bool
+        && data.defaultMaxTrackDurationSec is int && data.defaultMaxTrackDurationSec >= 30 && data.defaultMaxTrackDurationSec <= 600
+        && data.defaultCooldownSec is int && data.defaultCooldownSec >= 0 && data.defaultCooldownSec <= 3600
+        && data.defaultMaxQueueLength is int && data.defaultMaxQueueLength >= 1 && data.defaultMaxQueueLength <= 50
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.action in ['suspend_bar', 'reactivate_bar', 'delete_bar', 'update_config', 'add_superadmin', 'remove_superadmin', 'toggle_bar_queue']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 280
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /superadmins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isPrimarySuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidSuperAdminRecord(incoming())
+        && incoming().uid == uid
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if configId == 'global';
+      allow list: if isPrimarySuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && configId == 'global'
+        && isValidPlatformConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminLogs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(logId)
+        && isValidAdminLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /bars/{barId} {
+      allow get: if isValidId(barId);
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(barId)
+        && isValidBar(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().slug == barId
+        && (!('suspended' in incoming()) || incoming().suspended == false)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(barId)
+        && isValidBar(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'configuration', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['currentTrack', 'publicState', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['publicState', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['configuration', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['currentTrack', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isValidId(barId) && ((isVerifiedUser() && existing().ownerUid == request.auth.uid) || isSuperAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(barId) && isValidId(docId) && (isBarOwner(barId) || isSuperAdmin());
+        allow list: if false;
+        allow create: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
+          && isValidBarPrivate(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
+          && isValidBarPrivate(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ownerEmail', 'updatedAt']);
+        allow delete: if isValidId(barId) && isValidId(docId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /barUsers/{uid} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(uid)
+          && request.auth.uid == uid
+          && isValidBarUser(incoming())
+          && incoming().barId == barId
+          && incoming().uid == uid
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && incoming().cooldownUntilMs == 0
+          && incoming().updatedAt == request.time
+          && (!('activeRequestId' in incoming()) || incoming().activeRequestId == null || existsAfter(/databases/$(database)/documents/bars/$(barId)/requests/$(incoming().activeRequestId)));
+        allow update: if isSignedIn()
+          && isValidId(barId) && isValidId(uid)
+          && isValidBarUser(incoming())
+          && incoming().barId == existing().barId
+          && incoming().uid == existing().uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && (
+            (
+              (isBarOwner(barId) || isSuperAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['activeRequestId', 'cooldownUntilMs', 'updatedAt'])
+            ) || (
+              request.auth.uid == uid
+              && incoming().cooldownUntilMs == existing().cooldownUntilMs
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt']) ||
+                (
+                  (!('activeRequestId' in existing()) || existing().activeRequestId == null)
+                  && incoming().activeRequestId is string
+                  && existsAfter(/databases/$(database)/documents/bars/$(barId)/requests/$(incoming().activeRequestId))
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['activeRequestId', 'nickname', 'updatedAt'])
+                ) ||
+                (
+                  (!('activeRequestId' in existing()) || existing().activeRequestId == null)
+                  && incoming().activeRequestId is string
+                  && existsAfter(/databases/$(database)/documents/bars/$(barId)/requests/$(incoming().activeRequestId))
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['activeRequestId', 'updatedAt'])
+                ) ||
+                (
+                  existing().activeRequestId is string
+                  && incoming().activeRequestId == null
+                  && getAfter(/databases/$(database)/documents/bars/$(barId)/requests/$(existing().activeRequestId)).data.status == 'cancelled'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['activeRequestId', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isValidId(barId) && isValidId(uid) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /requests/{requestId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(requestId) && (existing().uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(requestId)
+          && isValidTrackRequest(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && barExists(barId)
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && (!('suspended' in barDoc(barId).data) || barDoc(barId).data.suspended == false)
+          && barDoc(barId).data.configuration.queueOpen == true
+          && (incoming().source == 'local' || barDoc(barId).data.configuration.youtubeEnabled == true)
+          && getAfter(/databases/$(database)/documents/bars/$(barId)/barUsers/$(request.auth.uid)).data.activeRequestId == requestId;
+        allow update: if isSignedIn()
+          && isValidId(barId) && isValidId(requestId)
+          && isValidTrackRequest(incoming())
+          && existing().status in ['pending', 'queued', 'playing']
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              (isBarOwner(barId) || isSuperAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              && (
+                (existing().status == 'pending' && incoming().status in ['queued', 'rejected']) ||
+                (existing().status == 'queued' && incoming().status in ['playing', 'rejected']) ||
+                (existing().status == 'playing' && incoming().status == 'completed')
+              )
+            ) || (
+              existing().uid == request.auth.uid
+              && existing().status == 'pending'
+              && incoming().status == 'cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(barId) && isValidId(requestId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /queue/{queueItemId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(queueItemId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(queueItemId) && (isBarOwner(barId) || isSuperAdmin())
+          && isValidQueueItem(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(barId) && isValidId(queueItemId) && (isBarOwner(barId) || isSuperAdmin())
+          && isValidQueueItem(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['order']);
+        allow delete: if isValidId(barId) && isValidId(queueItemId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /localLibrary/{trackId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(trackId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
+          && isValidLocalTrackMeta(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
+          && isValidLocalTrackMeta(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'genre', 'durationSec', 'available', 'inAmbient', 'updatedAt']);
+        allow delete: if isValidId(barId) && isValidId(trackId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /ambientPlaylist/{trackId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(trackId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
+          && isValidAmbientTrack(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == request.auth.uid;
+        allow update: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
+          && isValidAmbientTrack(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'title', 'artist']);
+        allow delete: if isValidId(barId) && isValidId(trackId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /history/{historyId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(historyId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(historyId) && isBarOwner(barId)
+          && isValidHistoryEntry(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().playedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(barId) && isValidId(historyId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /statistics/{statId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(statId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
+          && isValidBarStatistics(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
+          && isValidBarStatistics(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['totalPlays', 'localPlays', 'youtubePlays', 'ambientPlays', 'topTracks', 'updatedAt']);
+        allow delete: if isValidId(barId) && isValidId(statId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /presence/{uid} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow create: if isSignedIn() && isValidId(barId) && isValidId(uid)
+          && request.auth.uid == uid
+          && isValidPresence(incoming())
+          && incoming().barId == barId
+          && incoming().uid == uid
+          && barExists(barId)
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && incoming().lastSeenAt == request.time;
+        allow update: if isSignedIn() && isValidId(barId) && isValidId(uid)
+          && request.auth.uid == uid
+          && isValidPresence(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().uid == existing().uid
+          && incoming().lastSeenAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastSeenAt']);
+        allow delete: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
+      }
+    }
+  }
+}

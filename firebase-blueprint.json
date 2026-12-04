@@ -1,0 +1,613 @@
+{
+  "entities": {
+    "Bar": {
+      "title": "Bar",
+      "description": "Establishment configuration, live playback state, and public counter for RL-Miziki.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "URL-safe identifier for the bar."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display name of the establishment."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the bar manager or DJ."
+        },
+        "configuration": {
+          "type": "object",
+          "description": "Queue and playback fairness parameters."
+        },
+        "publicState": {
+          "type": "object",
+          "description": "Public real-time bar telemetry such as connected client count."
+        },
+        "currentTrack": {
+          "type": "object",
+          "description": "Currently playing or paused track state with epoch timestamps."
+        },
+        "suspended": {
+          "type": "boolean",
+          "description": "Whether the venue is suspended by RL-Services Inc SuperAdmin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["slug", "name", "ownerUid", "configuration", "publicState", "createdAt", "updatedAt"]
+    },
+    "BarPrivate": {
+      "title": "BarPrivate",
+      "description": "Isolated owner PII for an establishment.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "ownerEmail", "updatedAt"]
+    },
+    "BarUser": {
+      "title": "BarUser",
+      "description": "Per-bar client session tracking active request and cooldown state.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "activeRequestId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cooldownUntilMs": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "uid", "ownerUid", "nickname", "cooldownUntilMs", "updatedAt"]
+    },
+    "TrackRequest": {
+      "title": "TrackRequest",
+      "description": "Customer song request awaiting DJ moderation or playback.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "source": {
+          "type": "string",
+          "enum": ["local", "youtube"]
+        },
+        "youtubeVideoId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "localTrackId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "queued", "playing", "completed", "rejected", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "uid", "nickname", "title", "artist", "source", "durationSec", "status", "createdAt", "updatedAt"]
+    },
+    "QueueItem": {
+      "title": "QueueItem",
+      "description": "DJ-validated item in the official playback queue.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "source": {
+          "type": "string",
+          "enum": ["local", "youtube"]
+        },
+        "youtubeVideoId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "localTrackId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "requestId", "clientUid", "clientName", "title", "artist", "source", "durationSec", "order", "createdAt"]
+    },
+    "LocalTrackMeta": {
+      "title": "LocalTrackMeta",
+      "description": "Metadata index of a local audio file stored in DJ IndexedDB (never binary audio).",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "genre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "inAmbient": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "title", "artist", "genre", "durationSec", "available", "inAmbient", "createdAt", "updatedAt"]
+    },
+    "AmbientTrack": {
+      "title": "AmbientTrack",
+      "description": "Ordered reference to a local track in the DJ ambient background playlist.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "localTrackId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "order": {
+          "type": "number"
+        }
+      },
+      "required": ["barId", "ownerUid", "localTrackId", "title", "artist", "durationSec", "order"]
+    },
+    "HistoryEntry": {
+      "title": "HistoryEntry",
+      "description": "Completed playback record for auditing and bar history.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "source": {
+          "type": "string",
+          "enum": ["local", "youtube", "ambient"]
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "title", "artist", "source", "clientName", "playedAt"]
+    },
+    "BarStatistics": {
+      "title": "BarStatistics",
+      "description": "Aggregated playback statistics for the establishment.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalPlays": {
+          "type": "number"
+        },
+        "localPlays": {
+          "type": "number"
+        },
+        "youtubePlays": {
+          "type": "number"
+        },
+        "ambientPlays": {
+          "type": "number"
+        },
+        "topTracks": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "totalPlays", "localPlays", "youtubePlays", "ambientPlays", "topTracks", "updatedAt"]
+    },
+    "ClientPresence": {
+      "title": "ClientPresence",
+      "description": "Active client session heartbeat for live connected listener count.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "ownerUid", "uid", "nickname", "lastSeenAt"]
+    },
+    "SuperAdmin": {
+      "title": "SuperAdmin",
+      "description": "Delegated SuperAdmin record authorized to administer the RL-Miziki SaaS platform.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "label", "addedByUid", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global RL-Services Inc SaaS platform defaults and maintenance flags.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "youtubeGloballyEnabled": {
+          "type": "boolean"
+        },
+        "defaultMaxTrackDurationSec": {
+          "type": "number"
+        },
+        "defaultCooldownSec": {
+          "type": "number"
+        },
+        "defaultMaxQueueLength": {
+          "type": "number"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["maintenanceMode", "maintenanceMessage", "youtubeGloballyEnabled", "defaultMaxTrackDurationSec", "defaultCooldownSec", "defaultMaxQueueLength", "updatedByUid", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable SuperAdmin audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "enum": ["suspend_bar", "reactivate_bar", "delete_bar", "update_config", "add_superadmin", "remove_superadmin", "toggle_bar_queue"]
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/bars/{barId}": {
+      "schema": { "$ref": "#/entities/Bar" },
+      "description": "Establishment root document storing configuration, publicState, and currentTrack."
+    },
+    "/bars/{barId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/BarPrivate" },
+      "description": "Isolated owner PII document."
+    },
+    "/bars/{barId}/barUsers/{uid}": {
+      "schema": { "$ref": "#/entities/BarUser" },
+      "description": "Per-bar client session state tracking active request and cooldown window."
+    },
+    "/bars/{barId}/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/TrackRequest" },
+      "description": "Customer song requests awaiting DJ moderation or playback."
+    },
+    "/bars/{barId}/queue/{queueItemId}": {
+      "schema": { "$ref": "#/entities/QueueItem" },
+      "description": "Official DJ-validated playback queue ordered by FIFO integer order."
+    },
+    "/bars/{barId}/localLibrary/{trackId}": {
+      "schema": { "$ref": "#/entities/LocalTrackMeta" },
+      "description": "Metadata index of DJ local tracks (audio blobs stay in IndexedDB)."
+    },
+    "/bars/{barId}/ambientPlaylist/{trackId}": {
+      "schema": { "$ref": "#/entities/AmbientTrack" },
+      "description": "Local ambient tracks auto-played when client queue is empty."
+    },
+    "/bars/{barId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/HistoryEntry" },
+      "description": "Historical log of completed track plays."
+    },
+    "/bars/{barId}/statistics/{statId}": {
+      "schema": { "$ref": "#/entities/BarStatistics" },
+      "description": "Aggregated request counts and top tracks summary."
+    },
+    "/bars/{barId}/presence/{uid}": {
+      "schema": { "$ref": "#/entities/ClientPresence" },
+      "description": "Connected client heartbeat records."
+    },
+    "/superadmins/{uid}": {
+      "schema": { "$ref": "#/entities/SuperAdmin" },
+      "description": "Authorized SuperAdmin accounts for RL-Services Inc platform management."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global platform configuration and maintenance banner."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable SuperAdmin audit log entries."
+    }
+  }
+}
