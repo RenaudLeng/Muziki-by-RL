@@ -1,32 +1,20 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  Clock,
-  Disc3,
-  ListMusic,
-  MessageSquareQuote,
-  Music2,
-  Search,
-  Send,
-  Timer,
-  User,
-  Users,
-  Youtube,
-} from 'lucide-react';
+import {AlertCircle, AlertTriangle, ListMusic, Music2, Youtube} from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
+import {ClientLocalCatalogTab} from '../components/client/ClientLocalCatalogTab';
+import {ClientQueueTab} from '../components/client/ClientQueueTab';
+import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
+import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {
   cancelClientRequest,
-  computeElapsedSec,
-  fetchPlatformConfig,
-  formatDuration,
   submitClientRequest,
   updateClientNickname,
   upsertPresence,
-} from '../services/mizikiEngine';
+} from '../services/clientRequestService';
+import {computeElapsedSec, fetchPlatformConfig, formatDuration} from '../services/mizikiEngine';
 import {searchYouTubeTracks, YouTubeSearchError} from '../services/youtubeSearch';
 import {LocalTrackMetaDocument, PlatformConfig, YouTubeSearchResult} from '../types/miziki';
 
@@ -439,223 +427,24 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Column: Now Playing + Nickname + Status */}
-          <div className="space-y-5 lg:col-span-5">
-            {/* Now Playing */}
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-semibold text-red-400">
-                  {currentTrack?.status === 'paused' ? 'En pause' : 'À l’antenne'}
-                </span>
-                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                  <Users className="h-3.5 w-3.5 text-red-400" />
-                  {bar.publicState.connectedClientsCount}
-                </span>
-              </div>
-
-              {currentTrack ? (
-                <div className="mt-4">
-                  <div className="flex items-center gap-4">
-                    <img
-                      src={
-                        currentTrack.thumbnailUrl ||
-                        '/src/assets/images/vinyl_lounge_cover_1796374918858.jpg'
-                      }
-                      alt={currentTrack.title}
-                      referrerPolicy="no-referrer"
-                      className="h-16 w-16 shrink-0 rounded-xl border border-white/10 object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <h2 className="truncate font-display text-lg font-bold text-white">
-                        {currentTrack.title}
-                      </h2>
-                      <p className="truncate text-sm text-zinc-300">{currentTrack.artist}</p>
-                      <p className="mt-1 truncate text-xs text-zinc-400">
-                        Main actuelle : <span className="text-red-300">{currentTrack.clientName}</span>
-                        <span aria-hidden="true"> · </span>
-                        {currentTrack.source === 'youtube'
-                          ? 'YouTube'
-                          : currentTrack.source === 'ambient'
-                          ? 'Ambiance'
-                          : 'Bibliothèque DJ'}
-                      </p>
-                    </div>
-                  </div>
-                  {currentTrack.dedication && (
-                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-500/25 bg-black px-3 py-2.5 text-xs text-zinc-200">
-                      <MessageSquareQuote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
-                      <p className="leading-snug">« {currentTrack.dedication} »</p>
-                    </div>
-                  )}
-                  <div className="mt-4">
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-red-600 transition-all duration-500"
-                        style={{width: `${progressPct}%`}}
-                      />
-                    </div>
-                    <div className="mt-1.5 flex justify-between font-mono text-[11px] text-zinc-400 tabular-nums">
-                      <span>{formatDuration(elapsedSec)}</span>
-                      <span>{formatDuration(maxDur)}</span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-4 flex items-center gap-3 py-2 text-sm text-zinc-400">
-                  <Disc3 className="h-8 w-8 shrink-0 text-red-500/60" />
-                  <span>Aucun morceau en cours. Proposez le prochain titre.</span>
-                </div>
-              )}
-            </section>
-
-            {/* Nickname Form */}
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-              <form onSubmit={(e) => void handleSaveNickname(e)}>
-                <label
-                  htmlFor="client-nickname"
-                  className="flex items-center gap-2 text-xs font-medium text-zinc-300"
-                >
-                  <User className="h-3.5 w-3.5 text-red-400" />
-                  <span>Votre prénom ou pseudonyme (affiché à l’écran)</span>
-                </label>
-                <div className="mt-2.5 flex gap-2">
-                  <input
-                    id="client-nickname"
-                    type="text"
-                    maxLength={40}
-                    value={nickname}
-                    onChange={(e) => setNickname(e.target.value)}
-                    placeholder="Ex : Marc, Nadia, Table 4..."
-                    className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-white hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {nickSavedToast ? 'Enregistré' : 'Valider'}
-                  </button>
-                </div>
-              </form>
-
-              <div className="mt-4 border-t border-white/10 pt-4">
-                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
-                  <label htmlFor="client-dedication" className="flex items-center gap-2">
-                    <MessageSquareQuote className="h-3.5 w-3.5 text-red-400" />
-                    <span>Message dédicace à l’écran (optionnel)</span>
-                  </label>
-                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                    {dedication.length}/140
-                  </span>
-                </div>
-                <input
-                  id="client-dedication"
-                  type="text"
-                  maxLength={140}
-                  value={dedication}
-                  onChange={(e) => setDedication(e.target.value)}
-                  placeholder="Ex : Joyeux anniversaire Nadia ! Table 4..."
-                  className="mt-2 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                />
-              </div>
-            </section>
-
-            {/* Client Request Tracking & Fairness Rules */}
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-semibold text-white">Mon suivi</h2>
-                <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                  {queue.length} / {bar.configuration.maxQueueLength} en file
-                </span>
-              </div>
-
-              {activeRequest ? (
-                <div className="mt-4 rounded-xl border border-red-500/30 bg-[#000000] p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-red-400">
-                        {activeRequest.status === 'pending' && 'En attente d’acceptation par le DJ'}
-                        {activeRequest.status === 'queued' && 'Accepté · Dans la file officielle'}
-                        {activeRequest.status === 'playing' && 'Votre morceau passe en ce moment'}
-                      </p>
-                      <p className="mt-1 truncate font-display text-base font-bold text-white">
-                        {activeRequest.title}
-                      </p>
-                      <p className="truncate text-xs text-zinc-400">{activeRequest.artist}</p>
-                      {activeRequest.dedication && (
-                        <p className="mt-1.5 text-xs italic text-red-200/90">
-                          Dédicace : « {activeRequest.dedication} »
-                        </p>
-                      )}
-                    </div>
-                    {activeRequest.status === 'pending' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCancelPending()}
-                        className="min-h-[40px] rounded-lg border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
-                      >
-                        Annuler
-                      </button>
-                    )}
-                  </div>
-
-                  {activeRequest.status === 'queued' && (
-                    <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-center font-mono tabular-nums">
-                      <div>
-                        <p className="text-lg font-bold text-red-400">
-                          #{queueIndex >= 0 ? queueIndex + 1 : '-'}
-                        </p>
-                        <p className="text-[11px] text-zinc-400">Position</p>
-                      </div>
-                      <div>
-                        <p className="text-lg font-bold text-white">
-                          {queueIndex >= 0 ? queueIndex : '-'}
-                        </p>
-                        <p className="text-[11px] text-zinc-400">Devant vous</p>
-                      </div>
-                      <div>
-                        <p className="text-lg font-bold text-white">~{estimatedWaitMin}m</p>
-                        <p className="text-[11px] text-zinc-400">Attente</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : cooldownRemainingSec > 0 ? (
-                <div className="mt-4 flex items-center gap-3 rounded-xl border border-red-500/25 bg-[#000000] p-4">
-                  <Timer className="h-5 w-5 shrink-0 text-red-400" />
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      Temps de récupération :{' '}
-                      <span className="font-mono text-red-400 tabular-nums">
-                        {formatDuration(cooldownRemainingSec)}
-                      </span>
-                    </p>
-                    <p className="text-xs text-zinc-400">
-                      Laissez passer d’autres clients avant votre prochaine demande.
-                    </p>
-                  </div>
-                </div>
-              ) : !bar.configuration.queueOpen ? (
-                <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-4 text-sm text-red-300">
-                  La file d’attente est temporairement fermée par le DJ.
-                </div>
-              ) : queue.length >= bar.configuration.maxQueueLength ? (
-                <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-4 text-sm text-red-300">
-                  La file est actuellement complète ({bar.configuration.maxQueueLength} morceaux). Patientez quelques minutes.
-                </div>
-              ) : (
-                <p className="mt-3 text-sm text-zinc-300">
-                  Vous pouvez proposer 1 morceau depuis le catalogue DJ ou YouTube.
-                </p>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-white/10 pt-3 text-xs text-zinc-400">
-                <span>1 passage actif max</span>
-                <span aria-hidden="true">·</span>
-                <span>Durée max {Math.round(bar.configuration.maxTrackDurationSec / 60)} min</span>
-                <span aria-hidden="true">·</span>
-                <span>Récupération {Math.round(bar.configuration.cooldownSec / 60)} min</span>
-              </div>
-            </section>
-          </div>
+          <ClientStatusSidebar
+            bar={bar}
+            nickname={nickname}
+            dedication={dedication}
+            nickSavedToast={nickSavedToast}
+            activeRequest={activeRequest}
+            queueLength={queue.length}
+            queueIndex={queueIndex}
+            estimatedWaitMin={estimatedWaitMin}
+            cooldownRemainingSec={cooldownRemainingSec}
+            elapsedSec={elapsedSec}
+            maxDur={maxDur}
+            progressPct={progressPct}
+            onNicknameChange={setNickname}
+            onDedicationChange={setDedication}
+            onSaveNickname={handleSaveNickname}
+            onCancelPending={handleCancelPending}
+          />
 
           {/* Right Column: Sources & Queue */}
           <div className="lg:col-span-7">
@@ -746,261 +535,44 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
             {/* Tab 1: Local DJ Catalog */}
             {activeTab === 'local' && (
-              <section className="mt-4 rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <h2 className="font-display text-lg font-semibold text-white">
-                    Bibliothèque locale du DJ
-                  </h2>
-                  <div className="relative flex-1 sm:max-w-xs">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={localFilter}
-                      onChange={(e) => setLocalFilter(e.target.value)}
-                      placeholder="Filtrer titre, artiste..."
-                      className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] pl-9 pr-3 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {genres.length > 1 && (
-                  <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    {genres.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setGenreFilter(g)}
-                        className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          genreFilter === g
-                            ? 'bg-red-600/20 text-red-300 border border-red-500/40'
-                            : 'border border-white/10 bg-[#000000] text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {filteredLocalTracks.length === 0 ? (
-                  <div className="mt-6 rounded-xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-zinc-400">
-                    <Music2 className="mx-auto h-7 w-7 text-zinc-500" />
-                    <p className="mt-2">
-                      {localLibrary.length === 0
-                        ? 'Le DJ n’a pas encore importé de morceaux locaux.'
-                        : 'Aucun morceau ne correspond à votre filtre.'}
-                    </p>
-                    {bar.configuration.youtubeEnabled && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUserPickedTab(true);
-                          setActiveTab('youtube');
-                        }}
-                        className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-                      >
-                        <Youtube className="h-4 w-4" />
-                        <span>Rechercher sur YouTube</span>
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="mt-4 divide-y divide-white/10">
-                    {filteredLocalTracks.map((track) => (
-                      <div
-                        key={track.id}
-                        className="flex items-center justify-between gap-3 py-3.5"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <img
-                            src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
-                            alt={track.title}
-                            referrerPolicy="no-referrer"
-                            className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-white">
-                              {track.title}
-                            </p>
-                            <p className="truncate text-xs text-zinc-400">
-                              {track.artist} · {track.genre} ·{' '}
-                              <span className="font-mono tabular-nums">
-                                {formatDuration(track.durationSec)}
-                              </span>
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!canSubmitNewRequest || submittingId === track.id}
-                          onClick={() => void handleRequestLocal(track)}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-500 shrink-0 cursor-pointer"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          <span>{submittingId === track.id ? '...' : 'Choisir'}</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <ClientLocalCatalogTab
+                totalLocalCount={localLibrary.length}
+                filteredTracks={filteredLocalTracks}
+                genres={genres}
+                localFilter={localFilter}
+                genreFilter={genreFilter}
+                youtubeEnabled={bar.configuration.youtubeEnabled}
+                canSubmitNewRequest={canSubmitNewRequest}
+                submittingId={submittingId}
+                onLocalFilterChange={setLocalFilter}
+                onGenreFilterChange={setGenreFilter}
+                onSwitchToYouTube={() => {
+                  setUserPickedTab(true);
+                  setActiveTab('youtube');
+                }}
+                onRequestLocal={handleRequestLocal}
+              />
             )}
 
             {/* Tab 2: YouTube Search */}
             {activeTab === 'youtube' && (
-              <section className="mt-4 rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-lg font-semibold text-white">
-                    Recherche YouTube
-                  </h2>
-                  {ytCachedHint && (
-                    <span className="text-[11px] text-zinc-400">Résultats en cache</span>
-                  )}
-                </div>
-
-                {!bar.configuration.youtubeEnabled ? (
-                  <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-5 text-sm text-zinc-300">
-                    Les demandes YouTube sont actuellement désactivées par la régie. Parcourez la bibliothèque locale du DJ.
-                  </div>
-                ) : (
-                  <>
-                    <form onSubmit={(e) => void handleYouTubeSearch(e)} className="mt-3 flex gap-2">
-                      <input
-                        type="text"
-                        value={ytQuery}
-                        onChange={(e) => setYtQuery(e.target.value)}
-                        placeholder="Titre, artiste, clip gabonais, afrobeats..."
-                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={ytLoading}
-                        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Search className="h-4 w-4" />
-                        <span>{ytLoading ? 'Recherche...' : 'Chercher'}</span>
-                      </button>
-                    </form>
-
-                    {ytError && (
-                      <div className="mt-4 rounded-xl border border-red-500/30 bg-[#000000] p-3.5 text-xs text-red-200">
-                        {ytError}
-                      </div>
-                    )}
-
-                    {ytResults.length > 0 ? (
-                      <div className="mt-4 divide-y divide-white/10">
-                        {ytResults.map((item) => (
-                          <div
-                            key={item.videoId}
-                            className="flex items-center justify-between gap-3 py-3.5"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              {item.thumbnailUrl ? (
-                                <img
-                                  src={item.thumbnailUrl}
-                                  alt={item.title}
-                                  referrerPolicy="no-referrer"
-                                  className="h-12 w-20 shrink-0 rounded-lg border border-white/10 object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#000000]">
-                                  <Youtube className="h-5 w-5 text-red-400" />
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <p className="line-clamp-2 text-sm font-semibold text-white">
-                                  {item.title}
-                                </p>
-                                <p className="mt-0.5 truncate text-xs text-zinc-400">
-                                  {item.channelTitle}
-                                  {item.durationSec > 0 && (
-                                    <>
-                                      {' · '}
-                                      <span className="font-mono tabular-nums">
-                                        {formatDuration(item.durationSec)}
-                                      </span>
-                                    </>
-                                  )}
-                                  {!item.embeddable && (
-                                    <span className="text-red-400">
-                                      {' · '}Lecture intégrée bloquée par l’auteur
-                                    </span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={
-                                !canSubmitNewRequest ||
-                                !item.embeddable ||
-                                submittingId === item.videoId
-                              }
-                              onClick={() => void handleRequestYouTube(item)}
-                              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-500 shrink-0 cursor-pointer"
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              <span>
-                                {!item.embeddable
-                                  ? 'Bloqué'
-                                  : submittingId === item.videoId
-                                  ? '...'
-                                  : 'Choisir'}
-                              </span>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      !ytError && (
-                        <div className="mt-6 rounded-xl border border-dashed border-white/10 py-10 text-center text-sm text-zinc-400">
-                          <Youtube className="mx-auto h-7 w-7 text-zinc-500" />
-                          <p className="mt-2">
-                            Recherchez un morceau ou clip officiel sur YouTube.
-                          </p>
-                        </div>
-                      )
-                    )}
-                  </>
-                )}
-              </section>
+              <ClientYouTubeTab
+                youtubeEnabled={bar.configuration.youtubeEnabled}
+                ytQuery={ytQuery}
+                ytResults={ytResults}
+                ytLoading={ytLoading}
+                ytError={ytError}
+                ytCachedHint={ytCachedHint}
+                canSubmitNewRequest={canSubmitNewRequest}
+                submittingId={submittingId}
+                onYtQueryChange={setYtQuery}
+                onSearch={handleYouTubeSearch}
+                onRequestYouTube={handleRequestYouTube}
+              />
             )}
 
             {/* Tab 3: Live Queue */}
-            {activeTab === 'queue' && (
-              <section className="mt-4 rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
-                <h2 className="font-display text-lg font-semibold text-white">
-                  File d’attente officielle
-                </h2>
-                {queue.length === 0 ? (
-                  <div className="mt-6 rounded-xl border border-dashed border-white/10 py-10 text-center text-sm text-zinc-400">
-                    <Clock className="mx-auto h-7 w-7 text-zinc-500" />
-                    <p className="mt-2">Aucun passage en attente pour le moment.</p>
-                  </div>
-                ) : (
-                  <div className="mt-4 divide-y divide-white/10">
-                    {queue.map((item, idx) => (
-                      <div key={item.id} className="flex items-center gap-3 py-3.5">
-                        <span className="w-7 text-center font-mono text-sm font-bold text-red-400 tabular-nums">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
-                          <p className="truncate text-xs text-zinc-400">
-                            {item.artist} · Demandé par{' '}
-                            <span className="text-red-300">{item.clientName}</span>
-                          </p>
-                        </div>
-                        <span className="text-[11px] text-zinc-500">
-                          {item.source === 'youtube' ? 'YouTube' : 'Local'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
+            {activeTab === 'queue' && <ClientQueueTab queue={queue} />}
           </div>
         </div>
         <p className="mt-8 text-center text-[11px] text-zinc-600">

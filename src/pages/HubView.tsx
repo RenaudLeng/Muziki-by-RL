@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  FlaskConical,
   Lock,
   Plus,
   Radio,
@@ -125,6 +126,14 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             <PWAInstallButton compact />
             <button
               type="button"
+              onClick={() => onNavigate('sandbox', '')}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              <span>Test pré-prod</span>
+            </button>
+            <button
+              type="button"
               onClick={handleOpenManagerWorkspace}
               className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -174,6 +183,15 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 <span>
                   {isManagerSignedIn ? 'Ouvrir mon espace' : 'Créer et essayer maintenant'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('sandbox', '')}
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-3 text-sm font-semibold text-amber-200 transition-colors hover:bg-amber-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FlaskConical className="h-4 w-4 text-amber-400" />
+                <span>Accès direct test pré-prod</span>
               </button>
 
               <a

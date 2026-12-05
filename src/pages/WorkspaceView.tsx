@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FlaskConical,
   LogOut,
   MonitorPlay,
   Plus,
@@ -238,14 +239,24 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
             <p className="mt-3 text-sm leading-relaxed text-zinc-300">
               Créez votre établissement en quelques secondes, générez votre QR Code de table et ouvrez votre Régie DJ ainsi que votre Écran TV synchronisé.
             </p>
-            <button
-              type="button"
-              onClick={() => void signInGoogle()}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-            >
-              <span>Continuer avec Google</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void signInGoogle()}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+              >
+                <span>Continuer avec Google</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sandbox', '')}
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+              >
+                <FlaskConical className="h-4 w-4 text-amber-400" />
+                <span>Tester sans connexion (Pré-prod)</span>
+              </button>
+            </div>
           </section>
         ) : (
           <div className="mt-8 space-y-8">

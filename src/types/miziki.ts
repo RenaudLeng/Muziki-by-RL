@@ -1,4 +1,4 @@
-export type AppMode = 'hub' | 'workspace' | 'client' | 'regie' | 'tv' | 'superadmin';
+export type AppMode = 'hub' | 'workspace' | 'client' | 'regie' | 'tv' | 'superadmin' | 'sandbox';
 
 export type TrackSource = 'local' | 'youtube' | 'ambient';
 export type RequestTrackSource = 'local' | 'youtube';

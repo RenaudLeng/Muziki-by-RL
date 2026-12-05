@@ -5,26 +5,23 @@ import {
   CheckCircle2,
   Lock,
   LogOut,
-  MonitorPlay,
-  Plus,
   RefreshCw,
-  Search,
   Shield,
   ShieldAlert,
   Sliders,
-  Smartphone,
-  Trash2,
   Users,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
+import {SuperAdminAdminsTab} from '../components/superadmin/SuperAdminAdminsTab';
+import {BarFilter, SuperAdminBarsTab} from '../components/superadmin/SuperAdminBarsTab';
+import {SuperAdminPlatformTab} from '../components/superadmin/SuperAdminPlatformTab';
 import {useAuthSession} from '../hooks/useAuthSession';
+import {DEFAULT_PLATFORM_CONFIG, fetchPlatformConfig} from '../services/mizikiEngine';
 import {
   addSuperAdminRecord,
   checkIsSuperAdmin,
-  DEFAULT_PLATFORM_CONFIG,
   deleteBarBySuperAdmin,
-  fetchPlatformConfig,
   listAdminLogs,
   listAllBarsForSuperAdmin,
   listSuperAdmins,
@@ -33,7 +30,7 @@ import {
   savePlatformConfigBySuperAdmin,
   setBarSuspendedBySuperAdmin,
   toggleBarQueueBySuperAdmin,
-} from '../services/mizikiEngine';
+} from '../services/superAdminService';
 import {
   AdminAuditLog,
   AppMode,
@@ -48,7 +45,6 @@ interface SuperAdminViewProps {
 }
 
 type AdminTab = 'bars' | 'platform' | 'admins';
-type BarFilter = 'all' | 'active' | 'suspended';
 
 export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExit}) => {
   const {user, authReady, authError, signInGoogle, signOutUser} = useAuthSession(false);
@@ -568,385 +564,48 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
 
         {/* TAB 1: Establishments */}
         {tab === 'bars' && (
-          <section className="mt-6 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="relative flex-1 sm:max-w-sm">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Filtrer par nom, slug, email..."
-                  className="w-full rounded-xl border border-white/15 bg-black py-2.5 pl-9 pr-3 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                {(
-                  [
-                    ['all', 'Tous'],
-                    ['active', 'Actifs'],
-                    ['suspended', 'Suspendus'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setBarFilter(id)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                      barFilter === id
-                        ? 'bg-red-600 text-white'
-                        : 'border border-white/10 bg-black text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredBars.length === 0 ? (
-              <div className="mt-6 rounded-xl border border-dashed border-white/10 py-12 text-center text-sm text-zinc-400">
-                Aucun établissement ne correspond à ce filtre.
-              </div>
-            ) : (
-              <div className="mt-5 divide-y divide-white/10">
-                {filteredBars.map((item) => {
-                  const {bar, ownerEmail, totalPlays} = item;
-                  const isBusy = busyBarId === bar.slug;
-                  return (
-                    <div
-                      key={bar.slug}
-                      className="flex flex-col justify-between gap-4 py-4 lg:flex-row lg:items-center"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-base font-bold text-white">
-                            {bar.name}
-                          </h3>
-                          <span className="font-mono text-xs text-red-400">{bar.slug}</span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                              bar.suspended
-                                ? 'bg-red-600/20 text-red-300 border border-red-500/40'
-                                : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            }`}
-                          >
-                            {bar.suspended ? 'Suspendu' : 'Actif'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-zinc-400">
-                          Gérant : <span className="text-zinc-200">{ownerEmail}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span className="font-mono tabular-nums">
-                            {bar.publicState.connectedClientsCount} connectés
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span className="font-mono tabular-nums">
-                            {bar.publicState.queueCount} en file
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span className="font-mono tabular-nums">{totalPlays} passages</span>
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('client', bar.slug)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-200 hover:border-red-500/50 cursor-pointer"
-                        >
-                          <Smartphone className="h-3.5 w-3.5" />
-                          <span>Client</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('tv', bar.slug)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-200 hover:border-red-500/50 cursor-pointer"
-                        >
-                          <MonitorPlay className="h-3.5 w-3.5" />
-                          <span>TV</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleToggleQueue(item)}
-                          className="rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-200 hover:border-red-500/50 disabled:opacity-50 cursor-pointer"
-                        >
-                          {bar.configuration.queueOpen ? 'Fermer file' : 'Ouvrir file'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleToggleSuspend(item)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer ${
-                            bar.suspended
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                              : 'border border-red-500/40 bg-red-600/15 text-red-300 hover:bg-red-600/25'
-                          }`}
-                        >
-                          {bar.suspended ? 'Réactiver' : 'Suspendre'}
-                        </button>
-
-                        {confirmDeleteSlug === bar.slug ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleDeleteBar(bar.slug)}
-                              className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-                            >
-                              Confirmer
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteSlug(null)}
-                              className="rounded-lg border border-white/15 px-2 py-1.5 text-xs text-zinc-300 cursor-pointer"
-                            >
-                              Annuler
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteSlug(bar.slug)}
-                            className="rounded-lg p-1.5 text-red-400 hover:bg-red-500/15 cursor-pointer"
-                            title="Supprimer définitivement"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          <SuperAdminBarsTab
+            bars={filteredBars}
+            searchTerm={searchTerm}
+            barFilter={barFilter}
+            busyBarId={busyBarId}
+            confirmDeleteSlug={confirmDeleteSlug}
+            onSearchTermChange={setSearchTerm}
+            onBarFilterChange={setBarFilter}
+            onSetConfirmDeleteSlug={setConfirmDeleteSlug}
+            onNavigate={onNavigate}
+            onToggleQueue={handleToggleQueue}
+            onToggleSuspend={handleToggleSuspend}
+            onDeleteBar={handleDeleteBar}
+          />
         )}
 
         {/* TAB 2: Platform Config */}
         {tab === 'platform' && (
-          <form
-            onSubmit={(e) => void handleSavePlatformConfig(e)}
-            className="mt-6 max-w-2xl rounded-2xl border border-white/10 bg-[#0A0A0C] p-6"
-          >
-            <h2 className="font-display text-lg font-bold text-white">
-              Paramètres globaux RL-Services Inc
-            </h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              Ces réglages définissent les valeurs par défaut des nouveaux établissements et l’état global de la plateforme.
-            </p>
-
-            <div className="mt-6 space-y-4">
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black p-4 cursor-pointer">
-                <div>
-                  <p className="text-sm font-semibold text-white">Mode maintenance global</p>
-                  <p className="text-xs text-zinc-400">
-                    Affiche un avis de maintenance sur l’accueil et les écrans clients.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={platformConfig.maintenanceMode}
-                  onChange={(e) =>
-                    setPlatformConfig({...platformConfig, maintenanceMode: e.target.checked})
-                  }
-                  className="h-4 w-4 accent-red-600"
-                />
-              </label>
-
-              <div>
-                <label className="block text-xs text-zinc-400">Message de maintenance</label>
-                <input
-                  type="text"
-                  maxLength={240}
-                  value={platformConfig.maintenanceMessage}
-                  onChange={(e) =>
-                    setPlatformConfig({...platformConfig, maintenanceMessage: e.target.value})
-                  }
-                  placeholder="Ex: Maintenance technique programmée par RL-Services Inc..."
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
-                />
-              </div>
-
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black p-4 cursor-pointer">
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    YouTube activé par défaut (nouveaux lieux)
-                  </p>
-                  <p className="text-xs text-zinc-400">
-                    Autorise la recherche YouTube dès la création d’un établissement.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={platformConfig.youtubeGloballyEnabled}
-                  onChange={(e) =>
-                    setPlatformConfig({
-                      ...platformConfig,
-                      youtubeGloballyEnabled: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 accent-red-600"
-                />
-              </label>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs text-zinc-400">Durée max défaut (s)</label>
-                  <input
-                    type="number"
-                    min={30}
-                    max={600}
-                    value={platformConfig.defaultMaxTrackDurationSec}
-                    onChange={(e) =>
-                      setPlatformConfig({
-                        ...platformConfig,
-                        defaultMaxTrackDurationSec: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 font-mono text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400">Récupération défaut (s)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={3600}
-                    value={platformConfig.defaultCooldownSec}
-                    onChange={(e) =>
-                      setPlatformConfig({
-                        ...platformConfig,
-                        defaultCooldownSec: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 font-mono text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400">File max défaut</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={platformConfig.defaultMaxQueueLength}
-                    onChange={(e) =>
-                      setPlatformConfig({
-                        ...platformConfig,
-                        defaultMaxQueueLength: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 font-mono text-sm text-white"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingConfig}
-              className="mt-6 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
-            >
-              {savingConfig ? 'Enregistrement...' : 'Enregistrer la configuration globale'}
-            </button>
-          </form>
+          <SuperAdminPlatformTab
+            platformConfig={platformConfig}
+            savingConfig={savingConfig}
+            onChange={setPlatformConfig}
+            onSubmit={handleSavePlatformConfig}
+          />
         )}
 
         {/* TAB 3: SuperAdmins & Audit Logs */}
         {tab === 'admins' && (
-          <div className="mt-6 grid gap-6 lg:grid-cols-12">
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 lg:col-span-5">
-              <h2 className="font-display text-lg font-bold text-white">
-                Opérateurs SuperAdmin
-              </h2>
-              <div className="mt-4 rounded-xl border border-red-500/30 bg-black p-3.5">
-                <p className="text-xs font-semibold text-red-400">SuperAdmin Principal (RL-Services Inc)</p>
-                <p className="mt-1 font-mono text-xs text-white">{PRIMARY_SUPERADMIN_EMAIL}</p>
-              </div>
-
-              <form onSubmit={(e) => void handleAddSuperAdmin(e)} className="mt-5 space-y-3">
-                <p className="text-xs font-semibold text-zinc-300">Ajouter un SuperAdmin délégué</p>
-                <input
-                  type="text"
-                  required
-                  value={newAdminUid}
-                  onChange={(e) => setNewAdminUid(e.target.value)}
-                  placeholder="UID Firebase de l’utilisateur"
-                  className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 font-mono text-xs text-white focus:border-red-500 focus:outline-none"
-                />
-                <input
-                  type="email"
-                  required
-                  value={newAdminEmail}
-                  onChange={(e) => setNewAdminEmail(e.target.value)}
-                  placeholder="Email Google"
-                  className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs text-white focus:border-red-500 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newAdminLabel}
-                  onChange={(e) => setNewAdminLabel(e.target.value)}
-                  placeholder="Rôle (ex: Support RL-Services)"
-                  className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs text-white focus:border-red-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={addingAdmin}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{addingAdmin ? 'Ajout...' : 'Autoriser cet UID'}</span>
-                </button>
-              </form>
-
-              <div className="mt-5 divide-y divide-white/10">
-                {superAdmins.map((sa) => (
-                  <div key={sa.uid} className="flex items-center justify-between gap-2 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-white">{sa.email}</p>
-                      <p className="truncate font-mono text-[11px] text-zinc-400">
-                        {sa.label} · {sa.uid}
-                      </p>
-                    </div>
-                    {sa.uid !== user.uid && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveSuperAdmin(sa.uid)}
-                        className="rounded-lg p-1.5 text-red-400 hover:bg-red-500/15 cursor-pointer"
-                        title="Révoquer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 lg:col-span-7">
-              <h2 className="font-display text-lg font-bold text-white">
-                Journal d’audit immuable
-              </h2>
-              {logs.length === 0 ? (
-                <p className="mt-4 text-sm text-zinc-400">Aucune action enregistrée.</p>
-              ) : (
-                <div className="mt-4 divide-y divide-white/10">
-                  {logs.map((log) => (
-                    <div key={log.id} className="py-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-red-400">{log.action}</span>
-                        <span className="font-mono text-zinc-500">{log.actorEmail}</span>
-                      </div>
-                      <p className="mt-1 text-zinc-200">{log.details}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
+          <SuperAdminAdminsTab
+            currentUserUid={user.uid}
+            superAdmins={superAdmins}
+            logs={logs}
+            newAdminUid={newAdminUid}
+            newAdminEmail={newAdminEmail}
+            newAdminLabel={newAdminLabel}
+            addingAdmin={addingAdmin}
+            onNewAdminUidChange={setNewAdminUid}
+            onNewAdminEmailChange={setNewAdminEmail}
+            onNewAdminLabelChange={setNewAdminLabel}
+            onAddSuperAdmin={handleAddSuperAdmin}
+            onRemoveSuperAdmin={handleRemoveSuperAdmin}
+          />
         )}
       </main>
 
