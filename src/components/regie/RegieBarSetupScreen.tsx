@@ -1,98 +1,89 @@
 import {LogOut} from 'lucide-react';
 import React from 'react';
-import {sanitizeBarSlug} from '../../services/mizikiEngine';
-import {BarDocument} from '../../types/miziki';
 import {BrandMark} from '../BrandMark';
+import {IdentifierLoginForm} from '../IdentifierLoginForm';
 
 interface RegieAuthGateProps {
   authError: string | null;
+  authBusy?: boolean;
+  onSignInCredentials: (identifier: string, password: string) => Promise<unknown>;
   onSignInGoogle: () => Promise<void>;
   onExit: () => void;
 }
 
 export const RegieAuthGate: React.FC<RegieAuthGateProps> = ({
   authError,
+  authBusy = false,
+  onSignInCredentials,
   onSignInGoogle,
   onExit,
 }) => {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#000000] p-6 text-zinc-100">
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0A0C] p-8 shadow-2xl">
-        <BrandMark size="md" />
+    <div className="flex min-h-screen items-center justify-center bg-[#000000] p-4 sm:p-6 text-zinc-100">
+      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8 shadow-2xl">
+        <BrandMark size="lg" />
         <div className="mt-4">
           <h1 className="font-display text-xl font-bold text-white">Régie DJ & Modération</h1>
-          <p className="text-xs text-zinc-400">Accès gestionnaire sécurisé</p>
+          <p className="text-xs text-zinc-400">Accès gérant & DJ sécurisé</p>
         </div>
-        <p className="mt-5 text-sm leading-relaxed text-zinc-300">
-          Connectez-vous avec votre compte Google pour ouvrir la régie de votre établissement, importer votre bibliothèque locale et contrôler la diffusion Bluetooth.
+        <p className="mt-4 text-sm leading-relaxed text-zinc-300">
+          Connectez-vous avec l’identifiant et le mot de passe créés par le SuperAdmin pour ouvrir la régie musicale.
         </p>
-        {authError && (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200">
-            {authError}
-          </div>
-        )}
-        <div className="mt-6 flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => void onSignInGoogle()}
-            className="w-full rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-          >
-            Se connecter avec Google
-          </button>
-          <button
-            type="button"
-            onClick={onExit}
-            className="w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
-          >
-            Retour à l’accueil
-          </button>
+
+        <div className="mt-5">
+          <IdentifierLoginForm
+            submitLabel="Ouvrir la Régie"
+            identifierPlaceholder="Ex : dj-salon ou gerant-salon"
+            busy={authBusy}
+            error={authError}
+            helperText="Compte gérant ou DJ créé depuis la console SuperAdmin."
+            onSubmit={async (identifier, password) => {
+              await onSignInCredentials(identifier, password);
+            }}
+            onOptionalGoogle={onSignInGoogle}
+            googleLabel="Ou continuer avec Google"
+          />
         </div>
+
+        <button
+          type="button"
+          onClick={onExit}
+          className="mt-3 w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+        >
+          Retour à l’accueil
+        </button>
       </div>
     </div>
   );
 };
 
 interface RegieBarSetupScreenProps {
-  barId: string;
-  bar: BarDocument | null;
-  ownerUid: string;
-  ownerBars: BarDocument[];
   newBarName: string;
-  newBarSlug: string;
   creatingBar: boolean;
   barError: string | null;
-  onSelectBar: (barId: string) => void;
   onNewBarNameChange: (name: string) => void;
-  onNewBarSlugChange: (slug: string) => void;
   onCreateOrOpenBar: (e: React.FormEvent) => Promise<void>;
   onSignOut: () => Promise<void>;
   onExit: () => void;
 }
 
 export const RegieBarSetupScreen: React.FC<RegieBarSetupScreenProps> = ({
-  barId,
-  bar,
-  ownerUid,
-  ownerBars,
   newBarName,
-  newBarSlug,
   creatingBar,
   barError,
-  onSelectBar,
   onNewBarNameChange,
-  onNewBarSlugChange,
   onCreateOrOpenBar,
   onSignOut,
   onExit,
 }) => {
   return (
     <div className="min-h-screen bg-[#000000] p-6 text-zinc-100">
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-xl">
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
-            <BrandMark size="sm" />
+            <BrandMark size="md" />
             <span className="font-display text-lg font-bold text-white">
-              Configuration de l’établissement
+              Activation de l’établissement
             </span>
           </div>
           <button
@@ -105,78 +96,39 @@ export const RegieBarSetupScreen: React.FC<RegieBarSetupScreenProps> = ({
           </button>
         </div>
 
-        {ownerBars.length > 0 && (
-          <div className="mt-6 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6">
-            <h2 className="font-display text-base font-semibold text-white">
-              Vos établissements existants
-            </h2>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {ownerBars.map((b) => (
-                <button
-                  key={b.slug}
-                  type="button"
-                  onClick={() => onSelectBar(b.slug)}
-                  className="flex items-center justify-between rounded-xl border border-white/10 bg-[#000000] px-4 py-3 text-left hover:border-red-500/40 cursor-pointer"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-white">{b.name}</p>
-                    <p className="font-mono text-xs text-zinc-400">{b.slug}</p>
-                  </div>
-                  <span className="text-xs font-semibold text-red-400">Ouvrir</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <form
           onSubmit={(e) => void onCreateOrOpenBar(e)}
-          className="mt-6 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6"
+          className="mt-8 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8"
         >
           <h2 className="font-display text-lg font-semibold text-white">
-            Créer un nouvel espace bar / lounge
+            Configurer votre établissement
           </h2>
-          {bar && bar.ownerUid !== ownerUid && (
-            <p className="mt-2 text-xs text-red-300">
-              L’identifiant « {barId} » est déjà géré par un autre compte. Choisissez un nouvel identifiant pour votre établissement.
-            </p>
-          )}
-          <div className="mt-4 space-y-4">
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            Renseignez le nom affiché aux clients et sur l’écran TV. L’accès direct sur le site et le QR Code seront prêts immédiatement.
+          </p>
+          <div className="mt-5 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-zinc-300">
-                Nom du bar ou restaurant
+              <label htmlFor="regie-setup-name" className="block text-xs font-medium text-zinc-300">
+                Nom de l’établissement
               </label>
               <input
+                id="regie-setup-name"
                 type="text"
                 required
                 value={newBarName}
-                onChange={(e) => {
-                  onNewBarNameChange(e.target.value);
-                  onNewBarSlugChange(sanitizeBarSlug(e.target.value));
-                }}
-                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-300">
-                Identifiant URL (slug unique)
-              </label>
-              <input
-                type="text"
-                required
-                value={newBarSlug}
-                onChange={(e) => onNewBarSlugChange(sanitizeBarSlug(e.target.value))}
-                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2.5 font-mono text-sm text-white focus:border-red-500 focus:outline-none"
+                onChange={(e) => onNewBarNameChange(e.target.value)}
+                placeholder="Ex : Le Mbolo Lounge"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
               />
             </div>
             {barError && <p className="text-xs text-red-400">{barError}</p>}
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
                 disabled={creatingBar}
                 className="rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-60 cursor-pointer"
               >
-                {creatingBar ? 'Création...' : 'Créer et ouvrir la Régie'}
+                {creatingBar ? 'Activation...' : 'Activer et ouvrir la Régie'}
               </button>
               <button
                 type="button"

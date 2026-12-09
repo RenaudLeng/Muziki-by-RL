@@ -1,5 +1,16 @@
-import {AlertCircle, AlertTriangle, ListMusic, Music2, Youtube} from 'lucide-react';
-import React, {useEffect, useMemo, useState} from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
+  Disc3,
+  ListMusic,
+  Music2,
+  UserCheck,
+  Users,
+  X,
+  Youtube,
+} from 'lucide-react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {ClientLocalCatalogTab} from '../components/client/ClientLocalCatalogTab';
 import {ClientQueueTab} from '../components/client/ClientQueueTab';
@@ -11,19 +22,31 @@ import {useBarPublicSync} from '../hooks/useBarSync';
 import {
   cancelClientRequest,
   submitClientRequest,
+  toggleQueueVote,
   updateClientNickname,
   upsertPresence,
 } from '../services/clientRequestService';
-import {computeElapsedSec, fetchPlatformConfig, formatDuration} from '../services/mizikiEngine';
+import {
+  computeElapsedSec,
+  fetchPlatformConfig,
+  findBlockedKeywordMatch,
+  findDuplicateTrackMatch,
+  formatDuration,
+} from '../services/mizikiEngine';
 import {searchYouTubeTracks, YouTubeSearchError} from '../services/youtubeSearch';
-import {LocalTrackMetaDocument, PlatformConfig, YouTubeSearchResult} from '../types/miziki';
+import {
+  LocalTrackMetaDocument,
+  PlatformConfig,
+  QueueItemDocument,
+  YouTubeSearchResult,
+} from '../types/miziki';
 
 interface ClientMobileViewProps {
   barId: string;
   onExit: () => void;
 }
 
-type ClientTab = 'local' | 'youtube' | 'queue';
+type ClientTab = 'local' | 'youtube' | 'queue' | 'status';
 
 export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit}) => {
   const {user, authReady, anonymousBlocked, authError, firebaseOnline, signInGoogle} =
@@ -36,11 +59,16 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     localLibrary,
     barUser,
     myRequests,
+    myVotedQueueIds,
+    recentHistory,
     syncConnected,
   } = useBarPublicSync(barId, user?.uid || null);
 
   const [nickname, setNickname] = useState(() => {
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
+  });
+  const [tableLabel, setTableLabel] = useState(() => {
+    return localStorage.getItem(`rl_miziki_table_${barId}`) || '';
   });
   const [dedication, setDedication] = useState('');
   const [nickSavedToast, setNickSavedToast] = useState(false);
@@ -57,9 +85,21 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [ytCachedHint, setYtCachedHint] = useState(false);
 
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [votingId, setVotingId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{type: 'ok' | 'err'; text: string} | null>(
     null
   );
+  const [turnAlert, setTurnAlert] = useState<{
+    title: string;
+    subtitle: string;
+    urgent: boolean;
+  } | null>(null);
+  const hasInitTurnRef = useRef(false);
+  const prevTurnRef = useRef<{
+    requestId: string | null;
+    status: string | null;
+    queueIndex: number;
+  }>({requestId: null, status: null, queueIndex: -1});
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -81,7 +121,6 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     }
   }, [barUser?.nickname, nickname]);
 
-  // Default to YouTube search when the DJ has no local tracks loaded yet
   useEffect(() => {
     if (barLoading || !bar || userPickedTab) return;
     const availableCount = localLibrary.filter((t) => t.available).length;
@@ -90,7 +129,6 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     }
   }, [barLoading, bar, localLibrary, userPickedTab]);
 
-  // Presence heartbeat
   useEffect(() => {
     if (!bar || !user) return;
     let active = true;
@@ -133,6 +171,110 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
   const maxDur = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
   const progressPct = maxDur > 0 ? Math.min(100, (elapsedSec / maxDur) * 100) : 0;
+
+  useEffect(() => {
+    if (barLoading) return;
+    const nextSnapshot = {
+      requestId: activeRequest?.id || null,
+      status: activeRequest?.status || null,
+      queueIndex,
+    };
+
+    if (!hasInitTurnRef.current) {
+      hasInitTurnRef.current = true;
+      prevTurnRef.current = nextSnapshot;
+      return;
+    }
+
+    const prev = prevTurnRef.current;
+    prevTurnRef.current = nextSnapshot;
+
+    if (!activeRequest) {
+      if (prev.requestId) {
+        setTurnAlert(null);
+      }
+      return;
+    }
+
+    const sameRequest = prev.requestId === activeRequest.id;
+    const vibrate = (pattern: number[]) => {
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(pattern);
+        }
+      } catch {
+        // Ignore vibrate restrictions
+      }
+    };
+
+    if (activeRequest.status === 'playing' && (!sameRequest || prev.status !== 'playing')) {
+      vibrate([220, 90, 220]);
+      setTurnAlert({
+        title: 'C’est votre tour !',
+        subtitle: `Votre titre « ${activeRequest.title} » passe en ce moment.`,
+        urgent: true,
+      });
+      return;
+    }
+
+    if (activeRequest.status === 'queued') {
+      if (!sameRequest || prev.status !== 'queued') {
+        vibrate(queueIndex === 0 ? [180, 70, 180] : [120, 60, 120]);
+        setTurnAlert(
+          queueIndex === 0
+            ? {
+                title: 'C’est bientôt votre tour !',
+                subtitle: `« ${activeRequest.title} » est validé et passe juste après.`,
+                urgent: true,
+              }
+            : {
+                title: 'Titre validé par le DJ !',
+                subtitle: `« ${activeRequest.title} » est ajouté en file${
+                  queueIndex > 0 ? ` (position #${queueIndex + 1})` : ''
+                }.`,
+                urgent: false,
+              }
+        );
+      } else if (queueIndex === 0 && prev.queueIndex !== 0) {
+        vibrate([180, 80, 180]);
+        setTurnAlert({
+          title: 'Préparez-vous : c’est juste après !',
+          subtitle: `Votre titre « ${activeRequest.title} » est le prochain sur la liste.`,
+          urgent: true,
+        });
+      }
+    }
+  }, [barLoading, activeRequest?.id, activeRequest?.status, activeRequest?.title, queueIndex]);
+
+  const getLocalDuplicateStatus = useCallback(
+    (track: LocalTrackMetaDocument) =>
+      findDuplicateTrackMatch(
+        {
+          source: 'local',
+          localTrackId: track.id,
+          title: track.title,
+          artist: track.artist,
+        },
+        currentTrack,
+        queue
+      ),
+    [currentTrack, queue]
+  );
+
+  const getYouTubeDuplicateStatus = useCallback(
+    (item: YouTubeSearchResult) =>
+      findDuplicateTrackMatch(
+        {
+          source: 'youtube',
+          youtubeVideoId: item.videoId,
+          title: item.title,
+          artist: item.channelTitle,
+        },
+        currentTrack,
+        queue
+      ),
+    [currentTrack, queue]
+  );
 
   const genres = useMemo(() => {
     const set = new Set<string>(['Tous']);
@@ -178,6 +320,9 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const handleSaveNickname = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = nickname.trim().slice(0, 40);
+    const cleanTable = tableLabel.trim().slice(0, 24);
+    localStorage.setItem(`rl_miziki_table_${barId}`, cleanTable);
+    setTableLabel(cleanTable);
     if (!clean) return;
     localStorage.setItem(`rl_miziki_nick_${barId}`, clean);
     setNickname(clean);
@@ -196,18 +341,45 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const handleRequestLocal = async (track: LocalTrackMetaDocument) => {
     if (!user || !bar) return;
     if (!nickname.trim()) {
-      setActionFeedback({type: 'err', text: 'Entrez votre prénom ou pseudonyme avant de choisir.'});
+      setActionFeedback({type: 'err', text: 'Indiquez d’abord votre prénom ci-dessus.'});
       return;
     }
+    const duplicate = getLocalDuplicateStatus(track);
+    if (duplicate) {
+      setActionFeedback({
+        type: 'err',
+        text:
+          duplicate === 'playing'
+            ? 'Ce titre est déjà en cours de lecture.'
+            : 'Ce titre est déjà dans la file d’attente.',
+      });
+      return;
+    }
+    const blockedMatch = findBlockedKeywordMatch(
+      bar.configuration.blockedKeywordsText,
+      track.title,
+      track.artist,
+      dedication
+    );
+    if (blockedMatch) {
+      setActionFeedback({
+        type: 'err',
+        text: 'Ce titre ou cette dédicace contient un mot bloqué par l’établissement.',
+      });
+      return;
+    }
+    const cleanTable = tableLabel.trim().slice(0, 24);
     setSubmittingId(track.id);
     setActionFeedback(null);
     localStorage.setItem(`rl_miziki_nick_${barId}`, nickname.trim());
+    localStorage.setItem(`rl_miziki_table_${barId}`, cleanTable);
     try {
       await submitClientRequest({
         barId,
         ownerUid: bar.ownerUid,
         uid: user.uid,
         nickname: nickname.trim(),
+        tableLabel: cleanTable,
         title: track.title,
         artist: track.artist,
         source: 'local',
@@ -216,11 +388,11 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         durationSec: track.durationSec,
       });
       setDedication('');
-      setActionFeedback({type: 'ok', text: `Demande envoyée pour « ${track.title} ».`});
+      setActionFeedback({type: 'ok', text: `Titre envoyé : « ${track.title} ».`});
     } catch (err) {
       setActionFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Impossible d’envoyer votre demande.',
+        text: err instanceof Error ? err.message : 'Envoi impossible.',
       });
     } finally {
       setSubmittingId(null);
@@ -230,25 +402,52 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const handleRequestYouTube = async (item: YouTubeSearchResult) => {
     if (!user || !bar) return;
     if (!nickname.trim()) {
-      setActionFeedback({type: 'err', text: 'Entrez votre prénom ou pseudonyme avant de choisir.'});
+      setActionFeedback({type: 'err', text: 'Indiquez d’abord votre prénom ci-dessus.'});
       return;
     }
     if (!item.embeddable) {
       setActionFeedback({
         type: 'err',
-        text: 'Cette vidéo YouTube bloque la lecture intégrée. Choisissez un autre résultat.',
+        text: 'Cette vidéo bloque la lecture intégrée. Choisissez un autre résultat.',
       });
       return;
     }
+    const duplicate = getYouTubeDuplicateStatus(item);
+    if (duplicate) {
+      setActionFeedback({
+        type: 'err',
+        text:
+          duplicate === 'playing'
+            ? 'Ce titre est déjà en cours de lecture.'
+            : 'Ce titre est déjà dans la file d’attente.',
+      });
+      return;
+    }
+    const blockedMatch = findBlockedKeywordMatch(
+      bar.configuration.blockedKeywordsText,
+      item.title,
+      item.channelTitle,
+      dedication
+    );
+    if (blockedMatch) {
+      setActionFeedback({
+        type: 'err',
+        text: 'Ce titre ou cette dédicace contient un mot bloqué par l’établissement.',
+      });
+      return;
+    }
+    const cleanTable = tableLabel.trim().slice(0, 24);
     setSubmittingId(item.videoId);
     setActionFeedback(null);
     localStorage.setItem(`rl_miziki_nick_${barId}`, nickname.trim());
+    localStorage.setItem(`rl_miziki_table_${barId}`, cleanTable);
     try {
       await submitClientRequest({
         barId,
         ownerUid: bar.ownerUid,
         uid: user.uid,
         nickname: nickname.trim(),
+        tableLabel: cleanTable,
         title: item.title,
         artist: item.channelTitle,
         source: 'youtube',
@@ -258,14 +457,35 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         durationSec: item.durationSec || bar.configuration.maxTrackDurationSec,
       });
       setDedication('');
-      setActionFeedback({type: 'ok', text: `Demande YouTube envoyée pour « ${item.title} ».`});
+      setActionFeedback({type: 'ok', text: `Demande envoyée : « ${item.title} ».`});
     } catch (err) {
       setActionFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Impossible d’envoyer votre demande.',
+        text: err instanceof Error ? err.message : 'Envoi impossible.',
       });
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleToggleVote = async (item: QueueItemDocument) => {
+    if (!user || votingId) return;
+    setVotingId(item.id);
+    try {
+      await toggleQueueVote({
+        barId,
+        queueItemId: item.id,
+        uid: user.uid,
+        currentLikesCount: item.likesCount || 0,
+        hasVoted: myVotedQueueIds.has(item.id),
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Vote impossible pour le moment.',
+      });
+    } finally {
+      setVotingId(null);
     }
   };
 
@@ -279,7 +499,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
       setYtResults(res.items);
       setYtCachedHint(res.cached);
       if (res.items.length === 0) {
-        setYtError('Aucun résultat vidéo trouvé pour cette recherche.');
+        setYtError('Aucun résultat trouvé pour cette recherche.');
       }
     } catch (err) {
       setYtError(
@@ -296,7 +516,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     if (!user || !activeRequest || activeRequest.status !== 'pending') return;
     try {
       await cancelClientRequest({barId, uid: user.uid, requestId: activeRequest.id});
-      setActionFeedback({type: 'ok', text: 'Votre demande en attente a été annulée.'});
+      setActionFeedback({type: 'ok', text: 'Demande annulée.'});
     } catch (err) {
       setActionFeedback({
         type: 'err',
@@ -308,7 +528,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   if (barLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#000000] text-zinc-300">
-        Connexion à l’établissement...
+        Connexion à la salle...
       </div>
     );
   }
@@ -317,16 +537,16 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
         <BrandMark size="lg" />
-        <h1 className="mt-4 font-display text-2xl font-bold text-white">
-          Établissement introuvable
+        <h1 className="mt-5 font-display text-2xl font-bold text-white">
+          Session musicale non ouverte
         </h1>
         <p className="mt-2 max-w-sm text-sm text-zinc-400">
-          Aucun bar actif ne correspond à l’identifiant <span className="font-mono text-red-400">{barId}</span>. Demandez au gérant d’ouvrir la Régie DJ.
+          L’établissement n’a pas encore activé sa file d’attente. Demandez au gérant d’ouvrir la Régie DJ.
         </p>
         <button
           type="button"
           onClick={onExit}
-          className="mt-6 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+          className="mt-6 min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
         >
           Retour à l’accueil
         </button>
@@ -342,15 +562,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           <AlertTriangle className="h-6 w-6" />
         </div>
         <h1 className="mt-4 font-display text-2xl font-bold text-white">
-          Établissement temporairement suspendu
+          Salle temporairement suspendue
         </h1>
         <p className="mt-2 max-w-sm text-sm text-zinc-400">
-          L’espace musical de <span className="font-semibold text-white">{bar.name}</span> est temporairement suspendu par RL-Services Inc.
+          L’espace musical de <span className="font-semibold text-white">{bar.name}</span> est suspendu par RL-Services Inc.
         </p>
         <button
           type="button"
           onClick={onExit}
-          className="mt-6 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+          className="mt-6 min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
         >
           Retour à l’accueil
         </button>
@@ -358,18 +578,20 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     );
   }
 
+  const desktopRightTab = activeTab === 'status' ? 'local' : activeTab;
+
   return (
-    <div className="min-h-screen bg-[#000000] pb-20 text-zinc-100 md:pb-10">
-      {/* Compact Header (non-sticky on mobile to keep sticky footprint <= 15%) */}
+    <div className="min-h-screen bg-[#000000] pb-20 text-zinc-100 lg:pb-10">
+      {/* Compact Header (non-sticky on mobile) */}
       <header className="border-b border-white/10 bg-black">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <button
             type="button"
             onClick={onExit}
-            className="flex items-center gap-3 text-left cursor-pointer"
+            className="flex min-w-0 items-center gap-3 text-left cursor-pointer"
           >
             <BrandMark size="sm" />
-            <span className="h-5 w-px bg-white/15" aria-hidden="true" />
+            <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
             <span className="truncate font-display text-sm font-semibold text-white">
               {bar.name}
             </span>
@@ -377,34 +599,33 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
           <div className="flex items-center gap-3 shrink-0">
             <span className="hidden text-xs text-zinc-400 sm:inline">
-              {firebaseOnline && syncConnected ? 'Temps réel actif' : 'Reconnexion...'}
+              {firebaseOnline && syncConnected ? 'En direct' : 'Reconnexion...'}
             </span>
             <PWAInstallButton compact />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
         {platformConfig?.maintenanceMode && (
-          <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-950/25 p-4 text-xs text-amber-200">
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-950/25 p-4 text-xs text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>
-              <p className="font-semibold text-amber-100">Information plateforme</p>
+              <p className="font-semibold text-amber-100">Information service</p>
               <p className="mt-0.5">{platformConfig.maintenanceMessage}</p>
             </div>
           </div>
         )}
 
-        {/* Auth Notice if Anonymous Auth is not yet enabled in Firebase Console */}
         {authReady && anonymousBlocked && !user && (
-          <div className="mb-5 rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-4">
+          <div className="mb-4 rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
                 <div className="text-sm text-zinc-200">
-                  <p className="font-semibold text-white">Connexion requise</p>
+                  <p className="font-semibold text-white">Connexion rapide requise</p>
                   <p className="mt-0.5 text-xs text-zinc-300">
-                    L’authentification anonyme n’est pas encore activée dans la console Firebase (Authentication → Sign-in method → Anonyme). Connectez-vous avec Google pour commander un titre dès maintenant.
+                    L’accès anonyme n’est pas encore activé côté Firebase. Connectez-vous avec Google pour envoyer votre chanson.
                   </p>
                 </div>
               </div>
@@ -425,31 +646,163 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left Column: Now Playing + Nickname + Status */}
-          <ClientStatusSidebar
-            bar={bar}
-            nickname={nickname}
-            dedication={dedication}
-            nickSavedToast={nickSavedToast}
-            activeRequest={activeRequest}
-            queueLength={queue.length}
-            queueIndex={queueIndex}
-            estimatedWaitMin={estimatedWaitMin}
-            cooldownRemainingSec={cooldownRemainingSec}
-            elapsedSec={elapsedSec}
-            maxDur={maxDur}
-            progressPct={progressPct}
-            onNicknameChange={setNickname}
-            onDedicationChange={setDedication}
-            onSaveNickname={handleSaveNickname}
-            onCancelPending={handleCancelPending}
-          />
+        {turnAlert && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`mb-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 shadow-lg ${
+              turnAlert.urgent
+                ? 'border-red-500/50 bg-red-950/50 text-white'
+                : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-50'
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <div
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  turnAlert.urgent ? 'bg-red-600 text-white' : 'bg-emerald-500/20 text-emerald-300'
+                }`}
+              >
+                <Bell className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-white">{turnAlert.title}</p>
+                <p className="mt-0.5 text-xs text-zinc-200">{turnAlert.subtitle}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTurnAlert(null)}
+              aria-label="Fermer l’alerte"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
-          {/* Right Column: Sources & Queue */}
-          <div className="lg:col-span-7">
+        {/* Mobile-Only Compact Now Playing Strip (keeps music picker above the fold) */}
+        <section className="mb-4 rounded-2xl border border-white/10 bg-[#0A0A0C] p-3.5 lg:hidden">
+          <div className="flex items-center gap-3">
+            {currentTrack ? (
+              <>
+                <img
+                  src={
+                    currentTrack.thumbnailUrl ||
+                    '/src/assets/images/vinyl_lounge_cover_1796374918858.jpg'
+                  }
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold text-red-400">
+                    {currentTrack.status === 'paused' ? 'En pause' : 'En ce moment'} ·{' '}
+                    <span className="text-zinc-300">
+                      {currentTrack.clientName}
+                      {currentTrack.tableLabel ? ` · ${currentTrack.tableLabel}` : ''}
+                    </span>
+                  </p>
+                  <p className="truncate font-display text-sm font-bold text-white">
+                    {currentTrack.title}
+                  </p>
+                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-red-600 transition-all duration-500"
+                      style={{width: `${progressPct}%`}}
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-1 items-center gap-2.5 text-xs text-zinc-400">
+                <Disc3 className="h-6 w-6 shrink-0 text-red-500/70" />
+                <span>Aucun titre en lecture — lancez la soirée !</span>
+              </div>
+            )}
+            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-zinc-400 tabular-nums">
+              <Users className="h-3.5 w-3.5 text-red-400" />
+              {bar.publicState.connectedClientsCount}
+            </span>
+          </div>
+        </section>
+
+        {/* Mobile-Only Quick Nickname Inline Prompt if empty */}
+        {activeTab !== 'status' && nickname.trim() === '' && (
+          <form
+            onSubmit={(e) => void handleSaveNickname(e)}
+            className="mb-4 flex items-center gap-2 rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-3 lg:hidden"
+          >
+            <input
+              type="text"
+              maxLength={40}
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              placeholder="Votre prénom pour choisir un titre..."
+              className="min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="min-h-[44px] shrink-0 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white cursor-pointer"
+            >
+              OK
+            </button>
+          </form>
+        )}
+
+        {/* Mobile-Only Compact Active Request Banner */}
+        {activeTab !== 'status' && activeRequest && (
+          <button
+            type="button"
+            onClick={() => {
+              setUserPickedTab(true);
+              setActiveTab('status');
+            }}
+            className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-950/25 px-4 py-3 text-left text-xs lg:hidden cursor-pointer"
+          >
+            <span className="truncate text-zinc-100">
+              <strong className="text-red-400">
+                {activeRequest.status === 'playing'
+                  ? 'En lecture :'
+                  : activeRequest.status === 'queued'
+                  ? `#${queueIndex >= 0 ? queueIndex + 1 : '-'} en file :`
+                  : 'En attente :'}
+              </strong>{' '}
+              {activeRequest.title}
+            </span>
+            <span className="shrink-0 font-semibold text-red-300">Suivre →</span>
+          </button>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Desktop Left Column / Mobile "Mon tour" Tab */}
+          <div className={activeTab === 'status' ? 'block lg:col-span-5' : 'hidden lg:block lg:col-span-5'}>
+            <ClientStatusSidebar
+              bar={bar}
+              nickname={nickname}
+              tableLabel={tableLabel}
+              dedication={dedication}
+              nickSavedToast={nickSavedToast}
+              activeRequest={activeRequest}
+              queueLength={queue.length}
+              queueIndex={queueIndex}
+              estimatedWaitMin={estimatedWaitMin}
+              cooldownRemainingSec={cooldownRemainingSec}
+              elapsedSec={elapsedSec}
+              maxDur={maxDur}
+              progressPct={progressPct}
+              hideNowPlayingOnMobile={false}
+              onNicknameChange={setNickname}
+              onTableLabelChange={setTableLabel}
+              onDedicationChange={setDedication}
+              onSaveNickname={handleSaveNickname}
+              onCancelPending={handleCancelPending}
+            />
+          </div>
+
+          {/* Right Column: Music Sources & Queue */}
+          <div className={activeTab === 'status' ? 'hidden lg:block lg:col-span-7' : 'lg:col-span-7'}>
             {/* Desktop Segmented Switch */}
-            <div className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#0A0A0C] p-1 md:inline-flex">
+            <div className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#0A0A0C] p-1 lg:inline-flex">
               <button
                 type="button"
                 onClick={() => {
@@ -457,12 +810,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   setActiveTab('local');
                 }}
                 className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === 'local'
+                  desktopRightTab === 'local'
                     ? 'bg-red-600 text-white'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                Bibliothèque DJ ({localLibrary.filter((t) => t.available).length})
+                Musiques du DJ ({localLibrary.filter((t) => t.available).length})
               </button>
               <button
                 type="button"
@@ -471,7 +824,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   setActiveTab('youtube');
                 }}
                 className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === 'youtube'
+                  desktopRightTab === 'youtube'
                     ? 'bg-red-600 text-white'
                     : 'text-zinc-300 hover:text-white'
                 }`}
@@ -485,45 +838,46 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   setActiveTab('queue');
                 }}
                 className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  activeTab === 'queue'
+                  desktopRightTab === 'queue'
                     ? 'bg-red-600 text-white'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                File d’attente ({queue.length})
+                À suivre ({queue.length})
               </button>
             </div>
 
-            {activeTab !== 'queue' && nickname.trim() === '' && canSubmitNewRequest && (
+            {desktopRightTab !== 'queue' && nickname.trim() === '' && canSubmitNewRequest && (
               <button
                 type="button"
                 onClick={() => document.getElementById('client-nickname')?.focus()}
-                className="mt-4 flex w-full items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-950/20 px-4 py-3 text-left text-xs text-red-200 hover:bg-red-950/35 cursor-pointer"
+                className="mt-4 hidden w-full items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-950/20 px-4 py-3 text-left text-xs text-red-200 hover:bg-red-950/35 lg:flex cursor-pointer"
               >
                 <span>
-                  Entrez votre prénom ou pseudonyme pour activer le bouton <strong className="text-white">Choisir</strong>.
+                  Entrez votre prénom à gauche pour activer le bouton{' '}
+                  <strong className="text-white">Choisir</strong>.
                 </span>
                 <span className="shrink-0 font-semibold text-red-400">Renseigner →</span>
               </button>
             )}
 
-            {activeTab !== 'queue' && !canSubmitNewRequest && (
-              <div className="mt-4 rounded-xl border border-white/10 bg-[#0A0A0C] px-4 py-3 text-xs text-zinc-300">
+            {desktopRightTab !== 'queue' && !canSubmitNewRequest && (
+              <div className="mb-4 rounded-xl border border-white/10 bg-[#0A0A0C] px-4 py-3 text-xs text-zinc-300 lg:mt-4 lg:mb-0">
                 {!user
-                  ? 'Connexion invité requise pour envoyer une demande musicale.'
+                  ? 'Connexion invité requise pour envoyer une demande.'
                   : activeRequest
-                  ? 'Vous avez déjà une demande active. Suivez son passage dans « Mon suivi ».'
+                  ? 'Vous avez déjà un titre en cours. Attendez son passage.'
                   : cooldownRemainingSec > 0
-                  ? `Récupération en cours (${formatDuration(cooldownRemainingSec)}) avant votre prochaine demande.`
+                  ? `Pause entre deux choix : encore ${formatDuration(cooldownRemainingSec)}.`
                   : !bar.configuration.queueOpen
-                  ? 'La file d’attente est temporairement fermée par le DJ.'
-                  : `La file est complète (${bar.configuration.maxQueueLength} morceaux maximum).`}
+                  ? 'Les demandes sont momentanément en pause.'
+                  : `La file est pleine (${bar.configuration.maxQueueLength} titres).`}
               </div>
             )}
 
             {actionFeedback && (
               <div
-                className={`mt-4 rounded-xl border px-4 py-3 text-xs font-medium ${
+                className={`mb-4 rounded-xl border px-4 py-3 text-xs font-medium lg:mt-4 lg:mb-0 ${
                   actionFeedback.type === 'ok'
                     ? 'border-emerald-500/30 bg-emerald-950/30 text-emerald-200'
                     : 'border-red-500/30 bg-red-950/30 text-red-200'
@@ -533,8 +887,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               </div>
             )}
 
-            {/* Tab 1: Local DJ Catalog */}
-            {activeTab === 'local' && (
+            {desktopRightTab === 'local' && (
               <ClientLocalCatalogTab
                 totalLocalCount={localLibrary.length}
                 filteredTracks={filteredLocalTracks}
@@ -544,6 +897,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                 youtubeEnabled={bar.configuration.youtubeEnabled}
                 canSubmitNewRequest={canSubmitNewRequest}
                 submittingId={submittingId}
+                getDuplicateStatus={getLocalDuplicateStatus}
                 onLocalFilterChange={setLocalFilter}
                 onGenreFilterChange={setGenreFilter}
                 onSwitchToYouTube={() => {
@@ -554,8 +908,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               />
             )}
 
-            {/* Tab 2: YouTube Search */}
-            {activeTab === 'youtube' && (
+            {desktopRightTab === 'youtube' && (
               <ClientYouTubeTab
                 youtubeEnabled={bar.configuration.youtubeEnabled}
                 ytQuery={ytQuery}
@@ -565,14 +918,22 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                 ytCachedHint={ytCachedHint}
                 canSubmitNewRequest={canSubmitNewRequest}
                 submittingId={submittingId}
+                getDuplicateStatus={getYouTubeDuplicateStatus}
                 onYtQueryChange={setYtQuery}
                 onSearch={handleYouTubeSearch}
                 onRequestYouTube={handleRequestYouTube}
               />
             )}
 
-            {/* Tab 3: Live Queue */}
-            {activeTab === 'queue' && <ClientQueueTab queue={queue} />}
+            {desktopRightTab === 'queue' && (
+              <ClientQueueTab
+                queue={queue}
+                myVotedQueueIds={myVotedQueueIds}
+                recentHistory={recentHistory}
+                votingId={votingId}
+                onToggleVote={handleToggleVote}
+              />
+            )}
           </div>
         </div>
         <p className="mt-8 text-center text-[11px] text-zinc-600">
@@ -580,10 +941,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         </p>
       </main>
 
-      {/* Mobile Bottom Thumb-Zone Navigation (56px height, < 8% viewport) */}
+      {/* Mobile Bottom Thumb-Zone Navigation (56px height) */}
       <nav
         aria-label="Navigation client"
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-3 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-md md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-md lg:hidden"
       >
         <button
           type="button"
@@ -596,7 +957,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           }`}
         >
           <Music2 className="h-5 w-5" />
-          <span>Catalogue</span>
+          <span>Musiques</span>
         </button>
         <button
           type="button"
@@ -623,6 +984,19 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         >
           <ListMusic className="h-5 w-5" />
           <span>File ({queue.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setUserPickedTab(true);
+            setActiveTab('status');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            activeTab === 'status' ? 'text-red-400' : 'text-zinc-400'
+          }`}
+        >
+          <UserCheck className="h-5 w-5" />
+          <span>{activeRequest ? 'Mon tour •' : 'Mon tour'}</span>
         </button>
       </nav>
     </div>

@@ -12,6 +12,7 @@ interface ClientLocalCatalogTabProps {
   youtubeEnabled: boolean;
   canSubmitNewRequest: boolean;
   submittingId: string | null;
+  getDuplicateStatus?: (track: LocalTrackMetaDocument) => 'playing' | 'queued' | null;
   onLocalFilterChange: (val: string) => void;
   onGenreFilterChange: (val: string) => void;
   onSwitchToYouTube: () => void;
@@ -27,6 +28,7 @@ export const ClientLocalCatalogTab: React.FC<ClientLocalCatalogTabProps> = ({
   youtubeEnabled,
   canSubmitNewRequest,
   submittingId,
+  getDuplicateStatus,
   onLocalFilterChange,
   onGenreFilterChange,
   onSwitchToYouTube,
@@ -35,7 +37,7 @@ export const ClientLocalCatalogTab: React.FC<ClientLocalCatalogTabProps> = ({
   return (
     <section className="mt-4 rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-display text-lg font-semibold text-white">Bibliothèque locale du DJ</h2>
+        <h2 className="font-display text-lg font-semibold text-white">Musiques du DJ</h2>
         <div className="relative flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <input
@@ -88,36 +90,53 @@ export const ClientLocalCatalogTab: React.FC<ClientLocalCatalogTabProps> = ({
         </div>
       ) : (
         <div className="mt-4 divide-y divide-white/10">
-          {filteredTracks.map((track) => (
-            <div key={track.id} className="flex items-center justify-between gap-3 py-3.5">
-              <div className="flex min-w-0 items-center gap-3">
-                <img
-                  src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
-                  alt={track.title}
-                  referrerPolicy="no-referrer"
-                  className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-white">{track.title}</p>
-                  <p className="truncate text-xs text-zinc-400">
-                    {track.artist} · {track.genre} ·{' '}
-                    <span className="font-mono tabular-nums">
-                      {formatDuration(track.durationSec)}
-                    </span>
-                  </p>
+          {filteredTracks.map((track) => {
+            const dup = getDuplicateStatus ? getDuplicateStatus(track) : null;
+            return (
+              <div key={track.id} className="flex items-center justify-between gap-3 py-3.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <img
+                    src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
+                    alt={track.title}
+                    referrerPolicy="no-referrer"
+                    className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">{track.title}</p>
+                    <p className="truncate text-xs text-zinc-400">
+                      {track.artist} · {track.genre} ·{' '}
+                      <span className="font-mono tabular-nums">
+                        {formatDuration(track.durationSec)}
+                      </span>
+                      {dup && (
+                        <span className="text-amber-300">
+                          {' · '}
+                          {dup === 'playing' ? 'En cours' : 'Déjà en file'}
+                        </span>
+                      )}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  disabled={!canSubmitNewRequest || Boolean(dup) || submittingId === track.id}
+                  onClick={() => void onRequestLocal(track)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-400 whitespace-nowrap cursor-pointer"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>
+                    {dup === 'playing'
+                      ? 'En cours'
+                      : dup === 'queued'
+                      ? 'En file'
+                      : submittingId === track.id
+                      ? '...'
+                      : 'Choisir'}
+                  </span>
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={!canSubmitNewRequest || submittingId === track.id}
-                onClick={() => void onRequestLocal(track)}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-500 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>{submittingId === track.id ? '...' : 'Choisir'}</span>
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

@@ -1,12 +1,83 @@
-import {initializeApp} from 'firebase/app';
-import {getAuth, GoogleAuthProvider} from 'firebase/auth';
+import {getApp, getApps, initializeApp} from 'firebase/app';
+import {Auth, getAuth, GoogleAuthProvider} from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().some((a) => a.name === '[DEFAULT]')
+  ? getApp()
+  : initializeApp(firebaseConfig);
+
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+/**
+ * Secondary Firebase Auth instance used solely by SuperAdmin to create
+ * manager/DJ accounts without signing out the active SuperAdmin session.
+ */
+export function getSecondaryAuth(): Auth {
+  const existing = getApps().find((a) => a.name === 'staff-creator');
+  const secondaryApp = existing || initializeApp(firebaseConfig, 'staff-creator');
+  return getAuth(secondaryApp);
+}
+
+/**
+ * Normalizes a human-friendly identifier (e.g. "gerant-mbolo") into an internal
+ * email address for Firebase Email/Password auth, or preserves valid emails as-is.
+ */
+export function identifierToAuthEmail(rawIdentifier: string): string {
+  const trimmed = rawIdentifier.trim().toLowerCase();
+  if (!trimmed) return '';
+  if (trimmed.includes('@')) {
+    return trimmed;
+  }
+  const cleanHandle = trimmed
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleanHandle ? `${cleanHandle}@rl-miziki.app` : '';
+}
+
+export function formatAccountLabel(
+  emailOrHandle: string | null | undefined,
+  username?: string | null
+): string {
+  if (username && username.trim()) return username.trim();
+  if (!emailOrHandle) return '';
+  return emailOrHandle.endsWith('@rl-miziki.app')
+    ? emailOrHandle.slice(0, -'@rl-miziki.app'.length)
+    : emailOrHandle;
+}
+
+export function translateFirebaseAuthError(err: unknown): string {
+  const code = (err as {code?: string})?.code || '';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'Domaine non autorisé pour la connexion Google. Utilisez la connexion par identifiant et mot de passe, ou ajoutez ce domaine dans Firebase Console.';
+    case 'auth/operation-not-allowed':
+    case 'auth/configuration-not-found':
+      return 'La connexion par identifiant/mot de passe n’est pas encore activée dans Firebase Console (Authentication → Sign-in method → Adresse e-mail/Mot de passe).';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Identifiant ou mot de passe incorrect.';
+    case 'auth/invalid-email':
+      return 'Identifiant invalide (utilisez des lettres, chiffres, tirets ou une adresse e-mail).';
+    case 'auth/email-already-in-use':
+      return 'Cet identifiant est déjà utilisé par un autre compte.';
+    case 'auth/weak-password':
+      return 'Le mot de passe doit contenir au moins 6 caractères.';
+    case 'auth/too-many-requests':
+      return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
+    case 'auth/popup-closed-by-user':
+      return 'Connexion Google annulée.';
+    case 'auth/requires-recent-login':
+      return 'Par sécurité, vérifiez votre mot de passe actuel pour effectuer cette modification.';
+    default:
+      return err instanceof Error ? err.message : 'Erreur de connexion.';
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

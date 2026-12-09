@@ -1,7 +1,11 @@
 import {
   AlertTriangle,
   Disc3,
+  Heart,
+  Maximize2,
+  Megaphone,
   MessageSquareQuote,
+  Minimize2,
   MonitorPlay,
   Music2,
   Users,
@@ -9,12 +13,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {YouTubePlayer} from '../components/YouTubePlayer';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
-import {computeElapsedSec, formatDuration} from '../services/mizikiEngine';
+import {computeElapsedSec, DEFAULT_VENUE_SLUG, formatDuration} from '../services/mizikiEngine';
 
 interface TvScreenViewProps {
   barId: string;
@@ -29,11 +33,51 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tvMuted, setTvMuted] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const [showControls, setShowControls] = useState(true);
+  const hideTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const bumpControls = useCallback(() => {
+    setShowControls(true);
+    if (hideTimerRef.current) {
+      window.clearTimeout(hideTimerRef.current);
+    }
+    hideTimerRef.current = window.setTimeout(() => {
+      setShowControls(false);
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    bumpControls();
+    return () => {
+      if (hideTimerRef.current) {
+        window.clearTimeout(hideTimerRef.current);
+      }
+    };
+  }, [bumpControls]);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fullscreen may be restricted by embed sandbox
+    }
+  };
 
   const currentTrack = bar?.currentTrack || null;
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
@@ -41,7 +85,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
   const remainingSec = Math.max(0, maxDurationSec - elapsedSec);
   const progressPct = maxDurationSec > 0 ? Math.min(100, (elapsedSec / maxDurationSec) * 100) : 0;
 
-  const clientUrl = `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
+  const clientUrl =
+    barId === DEFAULT_VENUE_SLUG
+      ? `${window.location.origin}/?mode=client`
+      : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
   const nextThree = queue.slice(0, 3);
 
   if (barLoading) {
@@ -57,10 +104,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-8 text-center">
         <MonitorPlay className="h-12 w-12 text-red-400" />
         <h1 className="mt-4 font-display text-2xl font-bold text-white">
-          Établissement introuvable ({barId})
+          Écran TV en attente d’activation
         </h1>
         <p className="mt-2 text-sm text-zinc-400">
-          Créez ou ouvrez cet établissement depuis la Régie DJ avant d’afficher l’écran TV.
+          Ouvrez d’abord votre établissement depuis l’Espace Gérant ou la Régie DJ pour afficher la salle en direct.
         </p>
         <button
           type="button"
@@ -95,8 +142,15 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
     );
   }
 
+  const announcement = bar.configuration.tvAnnouncement?.trim() || '';
+
   return (
-    <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#000000] p-6 text-zinc-100 lg:p-10">
+    <div
+      onMouseMove={bumpControls}
+      onTouchStart={bumpControls}
+      onClick={bumpControls}
+      className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#000000] p-6 text-zinc-100 lg:p-10"
+    >
       {/* Subtle lounge backdrop */}
       <div className="pointer-events-none absolute inset-0 opacity-20">
         <img
@@ -123,30 +177,59 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4">
           <div className="hidden items-center gap-2 text-sm text-zinc-300 sm:flex font-mono tabular-nums">
             <Users className="h-4 w-4 text-red-400" />
             <span>{bar.publicState.connectedClientsCount} connectés</span>
           </div>
-          {currentTrack?.source === 'youtube' && (
+          <div
+            className={`flex items-center gap-3 transition-opacity duration-300 ${
+              showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            {currentTrack?.source === 'youtube' && (
+              <button
+                type="button"
+                onClick={() => setTvMuted((m) => !m)}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+              >
+                {tvMuted ? (
+                  <VolumeX className="h-4 w-4 text-red-400" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-red-400" />
+                )}
+                <span>{tvMuted ? 'Son TV coupé (enceinte Régie)' : 'Son TV actif'}</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setTvMuted((m) => !m)}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+              onClick={() => void toggleFullscreen()}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
             >
-              {tvMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4 text-red-400" />}
-              <span>{tvMuted ? 'Son TV coupé (enceinte Régie)' : 'Son TV actif'}</span>
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4 text-red-400" />
+              ) : (
+                <Maximize2 className="h-4 w-4 text-red-400" />
+              )}
+              <span>{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onExit}
-            className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10 cursor-pointer"
-          >
-            Quitter TV
-          </button>
+            <button
+              type="button"
+              onClick={onExit}
+              className="min-h-[42px] rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+            >
+              Quitter TV
+            </button>
+          </div>
         </div>
       </header>
+
+      {announcement && (
+        <div className="relative z-10 mt-4 flex items-center gap-3 rounded-2xl border border-red-500/40 bg-red-950/35 px-5 py-3.5 text-base font-medium text-white shadow-lg">
+          <Megaphone className="h-5 w-5 shrink-0 text-red-400" />
+          <p className="leading-snug">{announcement}</p>
+        </div>
+      )}
 
       {anonymousBlocked && !user && (
         <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-[#0A0A0C]/90 px-5 py-3 text-sm text-red-200">
@@ -185,6 +268,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
                 </div>
                 <div className="text-base font-medium text-white">
                   Choisi par <span className="text-red-400">{currentTrack.clientName}</span>
+                  {currentTrack.tableLabel ? (
+                    <span className="text-zinc-300"> · {currentTrack.tableLabel}</span>
+                  ) : null}
                 </div>
               </div>
 
@@ -287,6 +373,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
                       </p>
                       <p className="truncate text-sm text-zinc-400">
                         {item.artist} · <span className="text-red-300">{item.clientName}</span>
+                        {item.tableLabel ? ` · ${item.tableLabel}` : ''}
+                        {(item.likesCount || 0) > 0 && (
+                          <span className="ml-2 inline-flex items-center gap-1 font-mono text-xs text-red-300 tabular-nums">
+                            · <Heart className="inline h-3.5 w-3.5 fill-red-400 text-red-400" />{' '}
+                            {item.likesCount}
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -309,7 +402,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
             <div>
               <BrandMark size="sm" className="mb-2" />
               <h3 className="font-display text-xl font-bold text-white">
-                Scannez le QR Code
+                Scannez ou ouvrez le site
               </h3>
               <p className="mt-1.5 text-sm leading-snug text-zinc-300">
                 1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max par passage

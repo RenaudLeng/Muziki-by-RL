@@ -1,4 +1,4 @@
-import {User} from 'firebase/auth';
+import {createUserWithEmailAndPassword, signOut, User} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -13,26 +13,207 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {
+  db,
+  getSecondaryAuth,
+  handleFirestoreError,
+  identifierToAuthEmail,
+  OperationType,
+  translateFirebaseAuthError,
+} from '../lib/firebase';
+import {DEFAULT_VENUE_SLUG, sanitizeBarSlug} from './mizikiEngine';
 import {
   AdminAuditLog,
   AdminLogAction,
   BarDocument,
   PlatformConfig,
+  StaffAccountRecord,
+  StaffRole,
   SuperAdminBarOverview,
   SuperAdminRecord,
 } from '../types/miziki';
 
-export const PRIMARY_SUPERADMIN_EMAIL = 'devehnissy2024@gmail.com';
+export const PRIMARY_SUPERADMIN_EMAIL = 'ecolesure3@gmail.com';
+export const PRIMARY_SUPERADMIN_EMAILS = ['devehnissy2024@gmail.com', 'ecolesure3@gmail.com'];
 
 export async function checkIsSuperAdmin(user: User | null): Promise<boolean> {
-  if (!user || user.isAnonymous || !user.emailVerified) return false;
-  if (user.email?.toLowerCase() === PRIMARY_SUPERADMIN_EMAIL) return true;
+  if (!user || user.isAnonymous) return false;
+  if (
+    user.emailVerified &&
+    user.email &&
+    PRIMARY_SUPERADMIN_EMAILS.includes(user.email.toLowerCase())
+  ) {
+    return true;
+  }
   try {
     const snap = await getDoc(doc(db, 'superadmins', user.uid));
     return snap.exists();
   } catch {
     return false;
+  }
+}
+
+export async function isSuperAdminBootstrapped(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'systemLock', 'superadminBootstrapped'));
+    return snap.exists() && snap.data()?.bootstrapped === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function bootstrapFirstSuperAdmin(params: {
+  uid: string;
+  email: string;
+  label: string;
+}): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'systemLock', 'superadminBootstrapped'), {
+      bootstrapped: true,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'superadmins', params.uid), {
+      uid: params.uid,
+      email: params.email.trim().slice(0, 160),
+      label: params.label.trim().slice(0, 80) || 'SuperAdmin Principal',
+      addedByUid: params.uid,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `superadmins/${params.uid}`);
+  }
+}
+
+export async function fetchStaffAccount(uid: string): Promise<StaffAccountRecord | null> {
+  try {
+    const snap = await getDoc(doc(db, 'staffAccounts', uid));
+    return snap.exists() ? (snap.data() as StaffAccountRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listStaffAccounts(): Promise<StaffAccountRecord[]> {
+  try {
+    const snap = await getDocs(collection(db, 'staffAccounts'));
+    const list = snap.docs.map((d) => d.data() as StaffAccountRecord);
+    return list.sort((a, b) => a.username.localeCompare(b.username));
+  } catch {
+    return [];
+  }
+}
+
+export async function createStaffAccount(params: {
+  username: string;
+  password: string;
+  displayName: string;
+  role: StaffRole;
+  assignedBarSlug?: string;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<StaffAccountRecord> {
+  const cleanUsername = params.username
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .slice(0, 64);
+  if (cleanUsername.length < 2) {
+    throw new Error('L’identifiant doit contenir au moins 2 caractères.');
+  }
+  if (params.password.length < 6) {
+    throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
+  }
+
+  const authEmail = identifierToAuthEmail(cleanUsername);
+  if (!authEmail) {
+    throw new Error('Identifiant invalide.');
+  }
+
+  const barSlug = sanitizeBarSlug(params.assignedBarSlug || DEFAULT_VENUE_SLUG) || DEFAULT_VENUE_SLUG;
+  const displayName = (params.displayName.trim() || cleanUsername).slice(0, 80);
+
+  const secondaryAuth = getSecondaryAuth();
+  let createdUid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, params.password);
+    createdUid = cred.user.uid;
+  } catch (err) {
+    throw new Error(translateFirebaseAuthError(err));
+  } finally {
+    await signOut(secondaryAuth).catch(() => {
+      /* ignore signOut cleanup */
+    });
+  }
+
+  const record: StaffAccountRecord = {
+    uid: createdUid,
+    username: cleanUsername,
+    authEmail,
+    displayName,
+    role: params.role,
+    assignedBarSlug: barSlug,
+    active: true,
+    createdByUid: params.actorUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'staffAccounts', createdUid), record);
+    await writeAdminLog({
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'create_staff_account',
+      targetId: createdUid,
+      details: `Compte ${params.role === 'dj' ? 'DJ' : 'Gérant'} créé : ${cleanUsername} (${barSlug}).`,
+    });
+    return record;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `staffAccounts/${createdUid}`);
+  }
+}
+
+export async function toggleStaffAccountActive(params: {
+  account: StaffAccountRecord;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<void> {
+  const nextActive = !params.account.active;
+  try {
+    await updateDoc(doc(db, 'staffAccounts', params.account.uid), {
+      active: nextActive,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAdminLog({
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'toggle_staff_account',
+      targetId: params.account.uid,
+      details: `Compte ${params.account.username} ${nextActive ? 'activé' : 'désactivé'}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `staffAccounts/${params.account.uid}`);
+  }
+}
+
+export async function deleteStaffAccountRecord(params: {
+  account: StaffAccountRecord;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'staffAccounts', params.account.uid));
+    await writeAdminLog({
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'delete_staff_account',
+      targetId: params.account.uid,
+      details: `Accès supprimé pour ${params.account.username}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `staffAccounts/${params.account.uid}`);
   }
 }
 

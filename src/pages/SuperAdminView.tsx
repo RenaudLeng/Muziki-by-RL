@@ -3,38 +3,52 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  KeyRound,
   Lock,
   LogOut,
   RefreshCw,
   Shield,
   ShieldAlert,
   Sliders,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
+import {ChangePasswordModal} from '../components/ChangePasswordModal';
+import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
 import {SuperAdminAdminsTab} from '../components/superadmin/SuperAdminAdminsTab';
 import {BarFilter, SuperAdminBarsTab} from '../components/superadmin/SuperAdminBarsTab';
 import {SuperAdminPlatformTab} from '../components/superadmin/SuperAdminPlatformTab';
+import {SuperAdminStaffTab} from '../components/superadmin/SuperAdminStaffTab';
 import {useAuthSession} from '../hooks/useAuthSession';
+import {formatAccountLabel, identifierToAuthEmail} from '../lib/firebase';
 import {DEFAULT_PLATFORM_CONFIG, fetchPlatformConfig} from '../services/mizikiEngine';
 import {
   addSuperAdminRecord,
+  bootstrapFirstSuperAdmin,
   checkIsSuperAdmin,
+  createStaffAccount,
   deleteBarBySuperAdmin,
+  deleteStaffAccountRecord,
+  isSuperAdminBootstrapped,
   listAdminLogs,
   listAllBarsForSuperAdmin,
+  listStaffAccounts,
   listSuperAdmins,
   PRIMARY_SUPERADMIN_EMAIL,
   removeSuperAdminRecord,
   savePlatformConfigBySuperAdmin,
   setBarSuspendedBySuperAdmin,
   toggleBarQueueBySuperAdmin,
+  toggleStaffAccountActive,
 } from '../services/superAdminService';
 import {
   AdminAuditLog,
   AppMode,
   PlatformConfig,
+  StaffAccountRecord,
+  StaffRole,
   SuperAdminBarOverview,
   SuperAdminRecord,
 } from '../types/miziki';
@@ -44,16 +58,36 @@ interface SuperAdminViewProps {
   onExit: () => void;
 }
 
-type AdminTab = 'bars' | 'platform' | 'admins';
+type AdminTab = 'bars' | 'staff' | 'platform' | 'admins';
 
 export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExit}) => {
-  const {user, authReady, authError, signInGoogle, signOutUser} = useAuthSession(false);
+  const {
+    user,
+    authReady,
+    authBusy,
+    authError,
+    isPasswordUser,
+    signInWithCredentials,
+    registerWithCredentials,
+    changeOwnPassword,
+    signInGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useAuthSession(false);
+
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const [checkingRole, setCheckingRole] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
+  const [setupMode, setSetupMode] = useState(false);
+  const [setupLabel, setSetupLabel] = useState('SuperAdmin Principal');
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<AdminTab>('bars');
   const [bars, setBars] = useState<SuperAdminBarOverview[]>([]);
+  const [staffAccounts, setStaffAccounts] = useState<StaffAccountRecord[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
   const [superAdmins, setSuperAdmins] = useState<SuperAdminRecord[]>([]);
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
@@ -69,12 +103,19 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
   const [busyBarId, setBusyBarId] = useState<string | null>(null);
 
+  const [creatingStaff, setCreatingStaff] = useState(false);
+  const [busyStaffUid, setBusyStaffUid] = useState<string | null>(null);
+
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [newAdminUid, setNewAdminUid] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminLabel, setNewAdminLabel] = useState('');
   const [addingAdmin, setAddingAdmin] = useState(false);
+
+  useEffect(() => {
+    void isSuperAdminBootstrapped().then(setBootstrapped);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -101,13 +142,15 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
     if (!isAuthorized) return;
     setLoadingData(true);
     try {
-      const [barsList, cfg, adminsList, logsList] = await Promise.all([
+      const [barsList, staffList, cfg, adminsList, logsList] = await Promise.all([
         listAllBarsForSuperAdmin(),
+        listStaffAccounts(),
         fetchPlatformConfig(),
         listSuperAdmins(),
         listAdminLogs(),
       ]);
       setBars(barsList);
+      setStaffAccounts(staffList);
       setPlatformConfig(cfg);
       setSuperAdmins(adminsList);
       setLogs(logsList);
@@ -319,6 +362,109 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
     }
   };
 
+  const handleCreateStaff = async (params: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: StaffRole;
+    assignedBarSlug: string;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    setCreatingStaff(true);
+    setFeedback(null);
+    try {
+      const created = await createStaffAccount({
+        ...params,
+        actorUid: user.uid,
+        actorEmail: user.email || PRIMARY_SUPERADMIN_EMAIL,
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Compte ${created.role === 'dj' ? 'DJ' : 'Gérant'} « ${created.username} » créé avec succès.`,
+      });
+      await loadAll();
+      return true;
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Création impossible.',
+      });
+      return false;
+    } finally {
+      setCreatingStaff(false);
+    }
+  };
+
+  const handleToggleStaff = async (account: StaffAccountRecord) => {
+    if (!user) return;
+    setBusyStaffUid(account.uid);
+    setFeedback(null);
+    try {
+      await toggleStaffAccountActive({
+        account,
+        actorUid: user.uid,
+        actorEmail: user.email || PRIMARY_SUPERADMIN_EMAIL,
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Compte « ${account.username} » ${account.active ? 'désactivé' : 'réactivé'}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Action impossible.',
+      });
+    } finally {
+      setBusyStaffUid(null);
+    }
+  };
+
+  const handleDeleteStaff = async (account: StaffAccountRecord) => {
+    if (!user) return;
+    setBusyStaffUid(account.uid);
+    setFeedback(null);
+    try {
+      await deleteStaffAccountRecord({
+        account,
+        actorUid: user.uid,
+        actorEmail: user.email || PRIMARY_SUPERADMIN_EMAIL,
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Accès retiré pour « ${account.username} ».`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Suppression impossible.',
+      });
+    } finally {
+      setBusyStaffUid(null);
+    }
+  };
+
+  const handleFirstSuperAdminSetup = async (identifier: string, password: string) => {
+    setSetupError(null);
+    setSetupBusy(true);
+    try {
+      const createdUser = await registerWithCredentials(identifier, password);
+      if (!createdUser) return;
+      await bootstrapFirstSuperAdmin({
+        uid: createdUser.uid,
+        email: createdUser.email || identifierToAuthEmail(identifier),
+        label: setupLabel,
+      });
+      setBootstrapped(true);
+      setIsAuthorized(true);
+    } catch (err) {
+      setSetupError(err instanceof Error ? err.message : 'Initialisation impossible.');
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
   // Gate: Auth loading or not signed in
   if (!authReady || checkingRole) {
     return (
@@ -330,8 +476,8 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
 
   if (!user || user.isAnonymous) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-black p-6 text-zinc-100">
-        <div className="w-full max-w-md rounded-2xl border border-red-600/35 bg-[#0A0A0C] p-8 shadow-2xl">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-black p-4 sm:p-6 text-zinc-100">
+        <div className="w-full max-w-md rounded-2xl border border-red-600/35 bg-[#0A0A0C] p-6 sm:p-8 shadow-2xl">
           <div className="flex items-center justify-between">
             <BrandMark size="md" />
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-500/35 bg-red-600/15 text-red-400">
@@ -342,32 +488,77 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
             Console SuperAdmin
           </h1>
           <p className="mt-1 text-xs font-semibold text-red-400">RL-Services Inc · Accès restreint</p>
-          <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-            Authentifiez-vous avec le compte administrateur autorisé pour superviser l’ensemble des établissements, les quotas et les paramètres globaux de RL-Miziki.
+          <p className="mt-3 text-sm leading-relaxed text-zinc-300">
+            {setupMode
+              ? 'Première installation : définissez l’identifiant et le mot de passe du compte SuperAdmin principal.'
+              : 'Connectez-vous avec votre identifiant SuperAdmin pour gérer les comptes Gérants/DJ et la plateforme.'}
           </p>
 
-          {authError && (
-            <div className="mt-4 rounded-xl border border-red-500/35 bg-red-950/30 p-3 text-xs text-red-200">
-              {authError}
+          {setupMode ? (
+            <div className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="superadmin-label" className="block text-xs font-medium text-zinc-300">
+                  Nom affiché
+                </label>
+                <input
+                  id="superadmin-label"
+                  type="text"
+                  value={setupLabel}
+                  onChange={(e) => setSetupLabel(e.target.value)}
+                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
+                />
+              </div>
+              <IdentifierLoginForm
+                submitLabel="Créer le SuperAdmin"
+                identifierPlaceholder="Ex : superadmin ou votre email"
+                passwordPlaceholder="Choisissez un mot de passe (min. 6)"
+                busy={authBusy || setupBusy}
+                error={setupError || authError}
+                onSubmit={handleFirstSuperAdminSetup}
+              />
+            </div>
+          ) : (
+            <div className="mt-5">
+              <IdentifierLoginForm
+                submitLabel="Déverrouiller la console"
+                identifierPlaceholder="Identifiant ou e-mail SuperAdmin"
+                busy={authBusy}
+                error={authError}
+                onSubmit={async (identifier, password) => {
+                  await signInWithCredentials(identifier, password);
+                }}
+                onOptionalGoogle={signInGoogle}
+                googleLabel="Ou déverrouiller avec Google"
+              />
             </div>
           )}
 
-          <div className="mt-6 flex flex-col gap-3">
+          {bootstrapped === false && (
             <button
               type="button"
-              onClick={() => void signInGoogle()}
-              className="w-full rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+              onClick={() => {
+                clearAuthError();
+                setSetupError(null);
+                setSetupMode((v) => !v);
+              }}
+              className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-600/10 px-4 py-2 text-xs font-semibold text-red-200 hover:bg-red-600/20 cursor-pointer"
             >
-              Déverrouiller avec Google
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>
+                {setupMode
+                  ? 'J’ai déjà un compte SuperAdmin'
+                  : 'Première installation : Créer le compte SuperAdmin'}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={onExit}
-              className="w-full rounded-xl border border-white/15 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
-            >
-              Retour à l’accueil
-            </button>
-          </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onExit}
+            className="mt-3 w-full rounded-xl border border-white/15 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+          >
+            Retour à l’accueil
+          </button>
         </div>
       </div>
     );
@@ -380,15 +571,50 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
           <ShieldAlert className="mx-auto h-11 w-11 text-red-500" />
           <h1 className="mt-4 font-display text-xl font-bold text-white">Accès refusé</h1>
           <p className="mt-2 text-sm text-zinc-300">
-            Le compte <span className="font-mono text-red-300">{user.email}</span> ne dispose pas des privilèges SuperAdmin RL-Services Inc.
+            Le compte{' '}
+            <span className="font-mono text-red-300">
+              {formatAccountLabel(user.email) || user.uid}
+            </span>{' '}
+            ne dispose pas des privilèges SuperAdmin RL-Services Inc.
           </p>
+
+          {bootstrapped === false && (
+            <button
+              type="button"
+              disabled={setupBusy}
+              onClick={() => {
+                setSetupBusy(true);
+                void bootstrapFirstSuperAdmin({
+                  uid: user.uid,
+                  email: user.email || `${user.uid}@rl-miziki.app`,
+                  label: setupLabel,
+                })
+                  .then(() => {
+                    setBootstrapped(true);
+                    setIsAuthorized(true);
+                  })
+                  .catch((err) => {
+                    setSetupError(err instanceof Error ? err.message : 'Erreur d’initialisation.');
+                  })
+                  .finally(() => setSetupBusy(false));
+              }}
+              className="mt-5 w-full rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 cursor-pointer"
+            >
+              {setupBusy ? 'Activation...' : 'Activer ce compte comme premier SuperAdmin'}
+            </button>
+          )}
+
+          {setupError && (
+            <p className="mt-3 text-xs text-red-300">{setupError}</p>
+          )}
+
           <div className="mt-6 flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={() => void signInGoogle()}
-              className="w-full rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+              onClick={() => void signOutUser()}
+              className="w-full rounded-xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
             >
-              Changer de compte Google
+              Changer d’identifiant
             </button>
             <button
               type="button"
@@ -419,16 +645,28 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
                   SuperAdmin RL-Services Inc
                 </span>
               </div>
-              <p className="font-mono text-[11px] text-zinc-400">{user.email}</p>
+              <p className="font-mono text-[11px] text-zinc-400">
+                {formatAccountLabel(user.email)}
+              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isPasswordUser && (
+              <button
+                type="button"
+                onClick={() => setShowChangePassword(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0C] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 whitespace-nowrap cursor-pointer"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-red-400" />
+                <span>Mot de passe</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void loadAll()}
               disabled={loadingData}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0C] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0C] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? 'animate-spin' : ''}`} />
               <span>Actualiser</span>
@@ -436,14 +674,14 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
             <button
               type="button"
               onClick={onExit}
-              className="rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+              className="rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5 whitespace-nowrap cursor-pointer"
             >
               Accueil SaaS
             </button>
             <button
               type="button"
               onClick={() => void signOutUser()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 whitespace-nowrap cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Déconnexion</span>
@@ -523,6 +761,18 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
           </button>
           <button
             type="button"
+            onClick={() => setTab('staff')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${
+              tab === 'staff'
+                ? 'bg-red-600 text-white'
+                : 'border border-white/10 bg-[#0A0A0C] text-zinc-300 hover:text-white'
+            }`}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Comptes Gérants & DJ ({staffAccounts.length})</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('platform')}
             className={`rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${
               tab === 'platform'
@@ -580,7 +830,20 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
           />
         )}
 
-        {/* TAB 2: Platform Config */}
+        {/* TAB 2: Staff Accounts (Gérants & DJ) */}
+        {tab === 'staff' && (
+          <SuperAdminStaffTab
+            staffAccounts={staffAccounts}
+            bars={bars.map((b) => b.bar)}
+            busyUid={busyStaffUid}
+            creating={creatingStaff}
+            onCreateAccount={handleCreateStaff}
+            onToggleActive={handleToggleStaff}
+            onDeleteAccount={handleDeleteStaff}
+          />
+        )}
+
+        {/* TAB 3: Platform Config */}
         {tab === 'platform' && (
           <SuperAdminPlatformTab
             platformConfig={platformConfig}
@@ -613,6 +876,14 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
         <span>RL-Miziki · Console SuperAdmin</span>
         <span>Application conçue par RL-Services Inc</span>
       </footer>
+
+      {showChangePassword && user && (
+        <ChangePasswordModal
+          accountLabel={formatAccountLabel(user.email)}
+          onChangePassword={changeOwnPassword}
+          onClose={() => setShowChangePassword(false)}
+        />
+      )}
     </div>
   );
 };

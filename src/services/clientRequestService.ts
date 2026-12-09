@@ -7,6 +7,7 @@ export async function submitClientRequest(params: {
   ownerUid: string;
   uid: string;
   nickname: string;
+  tableLabel?: string;
   title: string;
   artist: string;
   source: RequestTrackSource;
@@ -20,6 +21,7 @@ export async function submitClientRequest(params: {
   if (!cleanNickname) {
     throw new Error('Veuillez saisir votre prénom ou pseudonyme.');
   }
+  const cleanTable = params.tableLabel ? params.tableLabel.trim().slice(0, 24) : '';
   const cleanDedication = params.dedication ? params.dedication.trim().slice(0, 140) : '';
   const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const barUserRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
@@ -67,6 +69,9 @@ export async function submitClientRequest(params: {
       }
       if (params.thumbnailUrl) {
         requestPayload.thumbnailUrl = params.thumbnailUrl.slice(0, 512);
+      }
+      if (cleanTable) {
+        requestPayload.tableLabel = cleanTable;
       }
       if (cleanDedication) {
         requestPayload.dedication = cleanDedication;
@@ -167,5 +172,39 @@ export async function upsertPresence(params: {
     });
   } catch {
     // Heartbeat failures shouldn't crash client UX
+  }
+}
+
+export async function toggleQueueVote(params: {
+  barId: string;
+  queueItemId: string;
+  uid: string;
+  currentLikesCount: number;
+  hasVoted: boolean;
+}): Promise<void> {
+  const voteId = `${params.queueItemId}_${params.uid}`;
+  const voteRef = doc(db, 'bars', params.barId, 'queueVotes', voteId);
+  const queueRef = doc(db, 'bars', params.barId, 'queue', params.queueItemId);
+  try {
+    const batch = writeBatch(db);
+    if (params.hasVoted) {
+      batch.delete(voteRef);
+      batch.update(queueRef, {
+        likesCount: Math.max(0, params.currentLikesCount - 1),
+      });
+    } else {
+      batch.set(voteRef, {
+        barId: params.barId,
+        queueItemId: params.queueItemId,
+        uid: params.uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(queueRef, {
+        likesCount: Math.min(500, Math.max(0, params.currentLikesCount) + 1),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/queueVotes/${voteId}`);
   }
 }

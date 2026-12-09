@@ -1,18 +1,30 @@
 import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInAnonymously,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   User,
 } from 'firebase/auth';
 import {useCallback, useEffect, useState} from 'react';
-import {auth, googleProvider, testFirestoreConnection} from '../lib/firebase';
+import {
+  auth,
+  googleProvider,
+  identifierToAuthEmail,
+  testFirestoreConnection,
+  translateFirebaseAuthError,
+} from '../lib/firebase';
 
 export function useAuthSession(autoAnonymous: boolean) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [anonymousBlocked, setAnonymousBlocked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [firebaseOnline, setFirebaseOnline] = useState(true);
 
   useEffect(() => {
@@ -43,9 +55,7 @@ export function useAuthSession(autoAnonymous: boolean) {
           ) {
             setAnonymousBlocked(true);
           } else {
-            setAuthError(
-              err instanceof Error ? err.message : 'Erreur de session Firebase.'
-            );
+            setAuthError(translateFirebaseAuthError(err));
           }
           setUser(null);
         } finally {
@@ -60,16 +70,87 @@ export function useAuthSession(autoAnonymous: boolean) {
     return () => unsub();
   }, [autoAnonymous]);
 
+  const signInWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<User | null> => {
+      const authEmail = identifierToAuthEmail(identifier);
+      if (!authEmail || !password) {
+        setAuthError('Veuillez saisir votre identifiant et votre mot de passe.');
+        return null;
+      }
+      setAuthError(null);
+      setAuthBusy(true);
+      try {
+        const cred = await signInWithEmailAndPassword(auth, authEmail, password);
+        setUser(cred.user);
+        setAnonymousBlocked(false);
+        return cred.user;
+      } catch (err: unknown) {
+        setAuthError(translateFirebaseAuthError(err));
+        return null;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    []
+  );
+
+  const registerWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<User | null> => {
+      const authEmail = identifierToAuthEmail(identifier);
+      if (!authEmail || password.length < 6) {
+        setAuthError(
+          'Saisissez un identifiant valide et un mot de passe d’au moins 6 caractères.'
+        );
+        return null;
+      }
+      setAuthError(null);
+      setAuthBusy(true);
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
+        setUser(cred.user);
+        setAnonymousBlocked(false);
+        return cred.user;
+      } catch (err: unknown) {
+        setAuthError(translateFirebaseAuthError(err));
+        return null;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    []
+  );
+
+  const changeOwnPassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<{ok: boolean; message: string}> => {
+      if (!auth.currentUser || !auth.currentUser.email) {
+        return {ok: false, message: 'Aucun compte connecté par mot de passe.'};
+      }
+      if (newPassword.length < 6) {
+        return {ok: false, message: 'Le nouveau mot de passe doit contenir au moins 6 caractères.'};
+      }
+      try {
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await updatePassword(auth.currentUser, newPassword);
+        return {ok: true, message: 'Mot de passe mis à jour avec succès.'};
+      } catch (err: unknown) {
+        return {ok: false, message: translateFirebaseAuthError(err)};
+      }
+    },
+    []
+  );
+
   const signInGoogle = useCallback(async () => {
     setAuthError(null);
+    setAuthBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       setUser(cred.user);
       setAnonymousBlocked(false);
     } catch (err: unknown) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Connexion Google annulée ou bloquée.'
-      );
+      setAuthError(translateFirebaseAuthError(err));
+    } finally {
+      setAuthBusy(false);
     }
   }, []);
 
@@ -78,13 +159,27 @@ export function useAuthSession(autoAnonymous: boolean) {
     setUser(null);
   }, []);
 
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const isPasswordUser = Boolean(
+    user?.providerData?.some((provider) => provider.providerId === 'password')
+  );
+
   return {
     user,
     authReady,
+    authBusy,
     anonymousBlocked,
     authError,
     firebaseOnline,
+    isPasswordUser,
+    signInWithCredentials,
+    registerWithCredentials,
+    changeOwnPassword,
     signInGoogle,
     signOutUser,
+    clearAuthError,
   };
 }

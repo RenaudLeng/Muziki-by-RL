@@ -176,6 +176,10 @@
           "type": "string",
           "maxLength": 140
         },
+        "tableLabel": {
+          "type": "string",
+          "maxLength": 24
+        },
         "status": {
           "type": "string",
           "enum": ["pending", "queued", "playing", "completed", "rejected", "cancelled"]
@@ -254,7 +258,14 @@
           "type": "string",
           "maxLength": 140
         },
+        "tableLabel": {
+          "type": "string",
+          "maxLength": 24
+        },
         "order": {
+          "type": "number"
+        },
+        "likesCount": {
           "type": "number"
         },
         "createdAt": {
@@ -263,6 +274,33 @@
         }
       },
       "required": ["barId", "ownerUid", "requestId", "clientUid", "clientName", "title", "artist", "source", "durationSec", "order", "createdAt"]
+    },
+    "QueueVote": {
+      "title": "QueueVote",
+      "description": "Single upvote record per client per queued song.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "queueItemId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "queueItemId", "uid", "createdAt"]
     },
     "LocalTrackMeta": {
       "title": "LocalTrackMeta",
@@ -546,7 +584,18 @@
         },
         "action": {
           "type": "string",
-          "enum": ["suspend_bar", "reactivate_bar", "delete_bar", "update_config", "add_superadmin", "remove_superadmin", "toggle_bar_queue"]
+          "enum": [
+            "suspend_bar",
+            "reactivate_bar",
+            "delete_bar",
+            "update_config",
+            "add_superadmin",
+            "remove_superadmin",
+            "toggle_bar_queue",
+            "create_staff_account",
+            "toggle_staff_account",
+            "delete_staff_account"
+          ]
         },
         "targetId": {
           "type": "string",
@@ -562,6 +611,75 @@
         }
       },
       "required": ["actorUid", "actorEmail", "action", "targetId", "details", "createdAt"]
+    },
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Manager or DJ account created and controlled by SuperAdmin for password-based venue login.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "authEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager", "dj"]
+        },
+        "assignedBarSlug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "authEmail", "displayName", "role", "assignedBarSlug", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SystemBootstrapLock": {
+      "title": "SystemBootstrapLock",
+      "description": "One-time lock recording that the primary SuperAdmin account has been initialized.",
+      "type": "object",
+      "properties": {
+        "bootstrapped": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bootstrapped", "createdAt"]
     }
   },
   "firestore": {
@@ -584,6 +702,10 @@
     "/bars/{barId}/queue/{queueItemId}": {
       "schema": { "$ref": "#/entities/QueueItem" },
       "description": "Official DJ-validated playback queue ordered by FIFO integer order."
+    },
+    "/bars/{barId}/queueVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/QueueVote" },
+      "description": "Atomic per-user upvotes on queued tracks."
     },
     "/bars/{barId}/localLibrary/{trackId}": {
       "schema": { "$ref": "#/entities/LocalTrackMeta" },
@@ -608,6 +730,14 @@
     "/superadmins/{uid}": {
       "schema": { "$ref": "#/entities/SuperAdmin" },
       "description": "Authorized SuperAdmin accounts for RL-Services Inc platform management."
+    },
+    "/staffAccounts/{uid}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "SuperAdmin-provisioned manager and DJ accounts."
+    },
+    "/systemLock/{lockId}": {
+      "schema": { "$ref": "#/entities/SystemBootstrapLock" },
+      "description": "One-time bootstrap sentinel locking initial SuperAdmin creation."
     },
     "/platformConfig/{configId}": {
       "schema": { "$ref": "#/entities/PlatformConfig" },

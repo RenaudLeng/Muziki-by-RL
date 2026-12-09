@@ -8,7 +8,7 @@ import {SandboxPanelMode, SandboxView} from './pages/SandboxView';
 import {SuperAdminView} from './pages/SuperAdminView';
 import {TvScreenView} from './pages/TvScreenView';
 import {WorkspaceView} from './pages/WorkspaceView';
-import {sanitizeBarSlug} from './services/mizikiEngine';
+import {DEFAULT_VENUE_SLUG, sanitizeBarSlug} from './services/mizikiEngine';
 import {AppMode} from './types/miziki';
 
 function parseSandboxPanel(raw: string | null): SandboxPanelMode {
@@ -25,7 +25,8 @@ function parseLocationState(): {
   const path = window.location.pathname.toLowerCase();
   const rawMode = params.get('mode') || '';
   const rawBar = params.get('bar') || '';
-  const barId = sanitizeBarSlug(rawBar);
+  const cleanBar = sanitizeBarSlug(rawBar);
+  const barId = cleanBar || DEFAULT_VENUE_SLUG;
   const sandboxPanel = parseSandboxPanel(params.get('panel'));
 
   if (
@@ -52,7 +53,7 @@ function parseLocationState(): {
   if (rawMode === 'tv' || path.startsWith('/tv')) {
     return {mode: 'tv', barId, sandboxPanel};
   }
-  return {mode: 'hub', barId, sandboxPanel};
+  return {mode: 'hub', barId: cleanBar, sandboxPanel};
 }
 
 export default function App() {
@@ -65,7 +66,7 @@ export default function App() {
   }, []);
 
   const navigateTo = (mode: AppMode, barId: string) => {
-    const cleanBar = sanitizeBarSlug(barId);
+    const cleanBar = sanitizeBarSlug(barId) || DEFAULT_VENUE_SLUG;
     const nextUrl =
       mode === 'hub'
         ? '/'
@@ -75,11 +76,15 @@ export default function App() {
         ? '/?mode=superadmin'
         : mode === 'workspace'
         ? '/?mode=workspace'
-        : cleanBar
+        : cleanBar !== DEFAULT_VENUE_SLUG
         ? `/?mode=${encodeURIComponent(mode)}&bar=${encodeURIComponent(cleanBar)}`
         : `/?mode=${encodeURIComponent(mode)}`;
     window.history.pushState({}, '', nextUrl);
-    setRoute({mode, barId: cleanBar, sandboxPanel: 'regie'});
+    setRoute({
+      mode,
+      barId: mode === 'hub' ? sanitizeBarSlug(barId) : cleanBar,
+      sandboxPanel: 'regie',
+    });
   };
 
   return (

@@ -15,6 +15,7 @@ import {
   HistoryEntryDocument,
   LocalTrackMetaDocument,
   QueueItemDocument,
+  QueueVoteDocument,
   TrackRequestDocument,
 } from '../types/miziki';
 
@@ -33,6 +34,8 @@ export function useBarPublicSync(barId: string, uid: string | null) {
   const [localLibrary, setLocalLibrary] = useState<LocalTrackMetaDocument[]>([]);
   const [barUser, setBarUser] = useState<BarUserDocument | null>(null);
   const [myRequests, setMyRequests] = useState<TrackRequestDocument[]>([]);
+  const [myVotedQueueIds, setMyVotedQueueIds] = useState<Set<string>>(new Set());
+  const [recentHistory, setRecentHistory] = useState<HistoryEntryDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
@@ -70,6 +73,8 @@ export function useBarPublicSync(barId: string, uid: string | null) {
       setLocalLibrary([]);
       setBarUser(null);
       setMyRequests([]);
+      setMyVotedQueueIds(new Set());
+      setRecentHistory([]);
       return;
     }
 
@@ -125,11 +130,49 @@ export function useBarPublicSync(barId: string, uid: string | null) {
       (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/requests`)
     );
 
+    const qMyVotes = query(
+      collection(db, 'bars', barId, 'queueVotes'),
+      where('barId', '==', barId),
+      where('uid', '==', uid)
+    );
+    const unsubVotes = onSnapshot(
+      qMyVotes,
+      (snap) => {
+        const next = new Set<string>();
+        snap.docs.forEach((d) => {
+          const data = d.data() as QueueVoteDocument;
+          if (data.queueItemId) next.add(data.queueItemId);
+        });
+        setMyVotedQueueIds(next);
+      },
+      () => {
+        // Non-blocking fallback if vote rules aren't published yet
+      }
+    );
+
+    const qRecentHistory = query(
+      collection(db, 'bars', barId, 'history'),
+      where('barId', '==', barId)
+    );
+    const unsubHistory = onSnapshot(
+      qRecentHistory,
+      (snap) => {
+        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as HistoryEntryDocument));
+        list.sort((a, b) => timestampToMs(b.playedAt) - timestampToMs(a.playedAt));
+        setRecentHistory(list.slice(0, 8));
+      },
+      () => {
+        // Non-blocking fallback for recent history
+      }
+    );
+
     return () => {
       unsubQueue();
       unsubLib();
       unsubUser();
       unsubReqs();
+      unsubVotes();
+      unsubHistory();
     };
   }, [barId, uid, barLoading, barNotFound, bar?.slug]);
 
@@ -141,11 +184,17 @@ export function useBarPublicSync(barId: string, uid: string | null) {
     localLibrary,
     barUser,
     myRequests,
+    myVotedQueueIds,
+    recentHistory,
     syncConnected,
   };
 }
 
-export function useBarRegieSync(barId: string, ownerUid: string | null) {
+export function useBarRegieSync(
+  barId: string,
+  operatorUid: string | null,
+  assignedBarSlug?: string | null
+) {
   const [bar, setBar] = useState<BarDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState<TrackRequestDocument[]>([]);
@@ -158,7 +207,7 @@ export function useBarRegieSync(barId: string, ownerUid: string | null) {
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
-    if (!barId || !ownerUid) {
+    if (!barId || !operatorUid) {
       setBar(null);
       setLoading(false);
       return;
@@ -182,12 +231,17 @@ export function useBarRegieSync(barId: string, ownerUid: string | null) {
     return () => {
       unsubBar();
     };
-  }, [barId, ownerUid]);
+  }, [barId, operatorUid]);
 
-  const isOwnedBar = Boolean(bar && ownerUid && bar.ownerUid === ownerUid);
+  const barOwnerUid = bar?.ownerUid || null;
+  const isOwnedBar = Boolean(
+    bar &&
+      operatorUid &&
+      (bar.ownerUid === operatorUid || (assignedBarSlug && assignedBarSlug === bar.slug))
+  );
 
   useEffect(() => {
-    if (!barId || !ownerUid || !isOwnedBar) {
+    if (!barId || !operatorUid || !barOwnerUid || !isOwnedBar) {
       setRequests([]);
       setQueue([]);
       setLocalLibrary([]);
@@ -202,7 +256,7 @@ export function useBarRegieSync(barId: string, ownerUid: string | null) {
       query(
         collection(db, 'bars', barId, 'requests'),
         where('barId', '==', barId),
-        where('ownerUid', '==', ownerUid)
+        where('ownerUid', '==', barOwnerUid)
       ),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as TrackRequestDocument));
@@ -264,7 +318,7 @@ export function useBarRegieSync(barId: string, ownerUid: string | null) {
       query(
         collection(db, 'bars', barId, 'presence'),
         where('barId', '==', barId),
-        where('ownerUid', '==', ownerUid)
+        where('ownerUid', '==', barOwnerUid)
       ),
       (snap) => {
         const cutoff = Date.now() - 120_000;
@@ -289,7 +343,7 @@ export function useBarRegieSync(barId: string, ownerUid: string | null) {
       unsubStats();
       unsubPresence();
     };
-  }, [barId, ownerUid, isOwnedBar]);
+  }, [barId, operatorUid, barOwnerUid, isOwnedBar]);
 
   return {
     bar,

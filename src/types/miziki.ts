@@ -14,6 +14,10 @@ export interface BarConfiguration {
   globalPaused: boolean;
   ambientEnabled: boolean;
   volume: number;
+  autoAcceptRequests?: boolean;
+  crossfadeEnabled?: boolean;
+  blockedKeywordsText?: string;
+  tvAnnouncement?: string;
 }
 
 export interface BarPublicState {
@@ -31,6 +35,7 @@ export interface CurrentTrackState {
   thumbnailUrl?: string;
   clientUid?: string;
   clientName: string;
+  tableLabel?: string;
   dedication?: string;
   startedAtMs: number;
   durationSec: number;
@@ -67,6 +72,7 @@ export interface TrackRequestDocument {
   ownerUid: string;
   uid: string;
   nickname: string;
+  tableLabel?: string;
   title: string;
   artist: string;
   source: RequestTrackSource;
@@ -87,6 +93,7 @@ export interface QueueItemDocument {
   requestId: string;
   clientUid: string;
   clientName: string;
+  tableLabel?: string;
   title: string;
   artist: string;
   source: RequestTrackSource;
@@ -96,6 +103,15 @@ export interface QueueItemDocument {
   dedication?: string;
   durationSec: number;
   order: number;
+  likesCount?: number;
+  createdAt?: unknown;
+}
+
+export interface QueueVoteDocument {
+  id: string;
+  barId: string;
+  queueItemId: string;
+  uid: string;
   createdAt?: unknown;
 }
 
@@ -188,7 +204,25 @@ export type AdminLogAction =
   | 'update_config'
   | 'add_superadmin'
   | 'remove_superadmin'
-  | 'toggle_bar_queue';
+  | 'toggle_bar_queue'
+  | 'create_staff_account'
+  | 'toggle_staff_account'
+  | 'delete_staff_account';
+
+export type StaffRole = 'manager' | 'dj';
+
+export interface StaffAccountRecord {
+  uid: string;
+  username: string;
+  authEmail: string;
+  displayName: string;
+  role: StaffRole;
+  assignedBarSlug: string;
+  active: boolean;
+  createdByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export interface AdminAuditLog {
   id: string;

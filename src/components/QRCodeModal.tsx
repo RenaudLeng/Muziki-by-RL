@@ -1,6 +1,7 @@
-import {Check, Copy, ExternalLink, Printer, X} from 'lucide-react';
+import {Check, Copy, ExternalLink, FileText, Printer, QrCode, X} from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useState} from 'react';
+import {DEFAULT_VENUE_SLUG} from '../services/mizikiEngine';
 import {BrandMark} from './BrandMark';
 
 interface QRCodeModalProps {
@@ -11,7 +12,15 @@ interface QRCodeModalProps {
 
 export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose}) => {
   const [copied, setCopied] = useState(false);
-  const clientUrl = `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
+  const [viewMode, setViewMode] = useState<'quick' | 'poster'>('poster');
+  const [tableLabel, setTableLabel] = useState('');
+
+  const clientUrl =
+    barId === DEFAULT_VENUE_SLUG
+      ? `${window.location.origin}/?mode=client`
+      : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
+
+  const cleanTableLabel = tableLabel.trim().slice(0, 24);
 
   const handleCopy = async () => {
     try {
@@ -24,10 +33,10 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 shadow-2xl">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm print:bg-white print:p-0">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 shadow-2xl sm:p-6 print:max-h-none print:overflow-visible print:border-none print:bg-white print:p-0 print:shadow-none">
+        <div className="flex items-center justify-between gap-3 print:hidden">
+          <div className="flex min-w-0 items-center gap-3">
             <BrandMark size="sm" />
             <div className="min-w-0">
               <h3 className="font-display text-base font-semibold text-white">QR Code client</h3>
@@ -44,44 +53,172 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
           </button>
         </div>
 
-        <div className="mt-5 overflow-hidden rounded-2xl border border-red-600/35 bg-white">
-          <div className="flex items-center justify-between bg-black px-5 py-3">
-            <BrandMark size="sm" />
-            <span className="truncate font-display text-xs font-semibold text-white">{barName}</span>
+        {/* Mode Switch & Optional Table Input */}
+        <div className="mt-4 space-y-3 print:hidden">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('poster')}
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'poster'
+                  ? 'bg-red-600 text-white'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>Affiche à imprimer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('quick')}
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'quick'
+                  ? 'bg-red-600 text-white'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span>Aperçu simple</span>
+            </button>
           </div>
-          <div className="flex flex-col items-center p-6">
-            <QRCodeSVG
-              value={clientUrl}
-              size={212}
-              bgColor="#FFFFFF"
-              fgColor="#000000"
-              level="M"
-            />
-            <p className="mt-3 font-display text-sm font-bold tracking-tight text-black">
-              Scannez pour proposer votre titre
+
+          {viewMode === 'poster' && (
+            <div>
+              <label
+                htmlFor="qr-table-label"
+                className="block text-[11px] font-medium text-zinc-400"
+              >
+                Numéro de table ou zone à afficher (optionnel)
+              </label>
+              <input
+                id="qr-table-label"
+                type="text"
+                maxLength={24}
+                value={tableLabel}
+                onChange={(e) => setTableLabel(e.target.value)}
+                placeholder="Ex : Table 4, Terrasse, Comptoir..."
+                className="mt-1 min-h-[40px] w-full rounded-xl border border-white/15 bg-black px-3 text-xs text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Printable Affiche Poster */}
+        <div
+          id="rl-qr-print-poster"
+          className="mt-4 overflow-hidden rounded-2xl border border-red-600/35 bg-white text-black"
+        >
+          <div className="flex items-center justify-between gap-3 border-b-2 border-red-600 bg-black px-5 py-3">
+            <BrandMark size="sm" />
+            <div className="min-w-0 text-right">
+              <p className="truncate font-display text-sm font-bold text-white">{barName}</p>
+              {cleanTableLabel && (
+                <p className="truncate text-[11px] font-semibold text-red-400">
+                  {cleanTableLabel}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center px-5 py-5 text-center">
+            <p
+              className={
+                viewMode === 'poster'
+                  ? 'font-display text-lg font-extrabold tracking-tight text-black'
+                  : 'hidden print:block font-display text-lg font-extrabold tracking-tight text-black'
+              }
+            >
+              Choisissez la musique !
             </p>
-            <p className="text-[11px] text-zinc-600">Sans application à installer</p>
+            <p
+              className={
+                viewMode === 'poster'
+                  ? 'mt-0.5 text-xs text-zinc-600'
+                  : 'hidden print:block mt-0.5 text-xs text-zinc-600'
+              }
+            >
+              Scannez ce code avec votre téléphone
+            </p>
+
+            <div className="mt-3 rounded-xl border border-zinc-200 bg-white p-3">
+              <QRCodeSVG
+                value={clientUrl}
+                size={196}
+                bgColor="#FFFFFF"
+                fgColor="#000000"
+                level="M"
+              />
+            </div>
+
+            {viewMode === 'quick' && (
+              <div className="mt-3 print:hidden">
+                <p className="font-display text-sm font-bold tracking-tight text-black">
+                  Scannez pour proposer votre titre
+                </p>
+                <p className="text-[11px] text-zinc-600">Sans application à installer</p>
+              </div>
+            )}
+
+            <div
+              className={
+                viewMode === 'poster'
+                  ? 'mt-4 w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left'
+                  : 'hidden print:block mt-4 w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left'
+              }
+            >
+              <p className="text-[11px] font-bold uppercase tracking-wider text-red-600">
+                Mode d’emploi
+              </p>
+              <ol className="mt-1.5 space-y-1 text-xs text-zinc-800">
+                <li>
+                  <strong className="font-semibold text-black">1.</strong> Ouvrez l’appareil photo et
+                  scannez ce QR Code.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">2.</strong> Indiquez votre prénom
+                  (aucune appli à installer).
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">3.</strong> Proposez votre morceau et
+                  suivez votre tour en direct.
+                </li>
+              </ol>
+            </div>
+
+            <p
+              className={
+                viewMode === 'poster'
+                  ? 'mt-3 max-w-full truncate font-mono text-[10px] text-zinc-500'
+                  : 'hidden print:block mt-3 max-w-full truncate font-mono text-[10px] text-zinc-500'
+              }
+            >
+              {clientUrl}
+            </p>
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-white/10 bg-black px-3 py-2.5 text-xs text-zinc-300 font-mono truncate">
+        <div className="mt-4 rounded-xl border border-white/10 bg-black px-3 py-2.5 text-xs text-zinc-300 font-mono truncate print:hidden">
           {clientUrl}
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-3 gap-2 print:hidden">
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
             <span>{copied ? 'Copié' : 'Copier'}</span>
           </button>
           <a
             href={clientUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-white/10"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Ouvrir</span>
@@ -89,7 +226,7 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
             <span>Imprimer</span>

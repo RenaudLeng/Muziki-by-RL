@@ -12,6 +12,7 @@ interface ClientYouTubeTabProps {
   ytCachedHint: boolean;
   canSubmitNewRequest: boolean;
   submittingId: string | null;
+  getDuplicateStatus?: (item: YouTubeSearchResult) => 'playing' | 'queued' | null;
   onYtQueryChange: (val: string) => void;
   onSearch: (e: React.FormEvent) => Promise<void>;
   onRequestYouTube: (item: YouTubeSearchResult) => Promise<void>;
@@ -26,6 +27,7 @@ export const ClientYouTubeTab: React.FC<ClientYouTubeTabProps> = ({
   ytCachedHint,
   canSubmitNewRequest,
   submittingId,
+  getDuplicateStatus,
   onYtQueryChange,
   onSearch,
   onRequestYouTube,
@@ -39,7 +41,7 @@ export const ClientYouTubeTab: React.FC<ClientYouTubeTabProps> = ({
 
       {!youtubeEnabled ? (
         <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-5 text-sm text-zinc-300">
-          Les demandes YouTube sont actuellement désactivées par la régie. Parcourez la bibliothèque locale du DJ.
+          La recherche YouTube est désactivée pour le moment. Choisissez parmi les musiques du DJ.
         </div>
       ) : (
         <>
@@ -48,7 +50,7 @@ export const ClientYouTubeTab: React.FC<ClientYouTubeTabProps> = ({
               type="text"
               value={ytQuery}
               onChange={(e) => onYtQueryChange(e.target.value)}
-              placeholder="Titre, artiste, clip gabonais, afrobeats..."
+              placeholder="Nom de la chanson ou de l’artiste..."
               className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
             />
             <button
@@ -69,60 +71,76 @@ export const ClientYouTubeTab: React.FC<ClientYouTubeTabProps> = ({
 
           {ytResults.length > 0 ? (
             <div className="mt-4 divide-y divide-white/10">
-              {ytResults.map((item) => (
-                <div key={item.videoId} className="flex items-center justify-between gap-3 py-3.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    {item.thumbnailUrl ? (
-                      <img
-                        src={item.thumbnailUrl}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="h-12 w-20 shrink-0 rounded-lg border border-white/10 object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#000000]">
-                        <Youtube className="h-5 w-5 text-red-400" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="line-clamp-2 text-sm font-semibold text-white">{item.title}</p>
-                      <p className="mt-0.5 truncate text-xs text-zinc-400">
-                        {item.channelTitle}
-                        {item.durationSec > 0 && (
-                          <>
-                            {' · '}
-                            <span className="font-mono tabular-nums">
-                              {formatDuration(item.durationSec)}
+              {ytResults.map((item) => {
+                const dup = getDuplicateStatus ? getDuplicateStatus(item) : null;
+                return (
+                  <div key={item.videoId} className="flex items-center justify-between gap-3 py-3.5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.thumbnailUrl ? (
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="h-12 w-20 shrink-0 rounded-lg border border-white/10 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#000000]">
+                          <Youtube className="h-5 w-5 text-red-400" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 text-sm font-semibold text-white">{item.title}</p>
+                        <p className="mt-0.5 truncate text-xs text-zinc-400">
+                          {item.channelTitle}
+                          {item.durationSec > 0 && (
+                            <>
+                              {' · '}
+                              <span className="font-mono tabular-nums">
+                                {formatDuration(item.durationSec)}
+                              </span>
+                            </>
+                          )}
+                          {!item.embeddable && (
+                            <span className="text-red-400">
+                              {' · '}Lecture intégrée bloquée par l’auteur
                             </span>
-                          </>
-                        )}
-                        {!item.embeddable && (
-                          <span className="text-red-400">
-                            {' · '}Lecture intégrée bloquée par l’auteur
-                          </span>
-                        )}
-                      </p>
+                          )}
+                          {dup && (
+                            <span className="text-amber-300">
+                              {' · '}
+                              {dup === 'playing' ? 'En cours' : 'Déjà en file'}
+                            </span>
+                          )}
+                        </p>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      disabled={
+                        !canSubmitNewRequest ||
+                        !item.embeddable ||
+                        Boolean(dup) ||
+                        submittingId === item.videoId
+                      }
+                      onClick={() => void onRequestYouTube(item)}
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-400 whitespace-nowrap cursor-pointer"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>
+                        {!item.embeddable
+                          ? 'Bloqué'
+                          : dup === 'playing'
+                          ? 'En cours'
+                          : dup === 'queued'
+                          ? 'En file'
+                          : submittingId === item.videoId
+                          ? '...'
+                          : 'Choisir'}
+                      </span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={
-                      !canSubmitNewRequest || !item.embeddable || submittingId === item.videoId
-                    }
-                    onClick={() => void onRequestYouTube(item)}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-zinc-500 cursor-pointer"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>
-                      {!item.embeddable
-                        ? 'Bloqué'
-                        : submittingId === item.videoId
-                        ? '...'
-                        : 'Choisir'}
-                    </span>
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             !ytError && (

@@ -1,4 +1,4 @@
-import {Disc3, MessageSquareQuote, Timer, User, Users} from 'lucide-react';
+import {Disc3, MapPin, MessageSquareQuote, Timer, User, Users} from 'lucide-react';
 import React from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
 import {BarDocument, TrackRequestDocument} from '../../types/miziki';
@@ -6,6 +6,7 @@ import {BarDocument, TrackRequestDocument} from '../../types/miziki';
 interface ClientStatusSidebarProps {
   bar: BarDocument;
   nickname: string;
+  tableLabel?: string;
   dedication: string;
   nickSavedToast: boolean;
   activeRequest: TrackRequestDocument | null;
@@ -16,7 +17,9 @@ interface ClientStatusSidebarProps {
   elapsedSec: number;
   maxDur: number;
   progressPct: number;
+  hideNowPlayingOnMobile?: boolean;
   onNicknameChange: (val: string) => void;
+  onTableLabelChange?: (val: string) => void;
   onDedicationChange: (val: string) => void;
   onSaveNickname: (e: React.FormEvent) => Promise<void>;
   onCancelPending: () => Promise<void>;
@@ -25,6 +28,7 @@ interface ClientStatusSidebarProps {
 export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   bar,
   nickname,
+  tableLabel = '',
   dedication,
   nickSavedToast,
   activeRequest,
@@ -35,7 +39,9 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   elapsedSec,
   maxDur,
   progressPct,
+  hideNowPlayingOnMobile = false,
   onNicknameChange,
+  onTableLabelChange,
   onDedicationChange,
   onSaveNickname,
   onCancelPending,
@@ -43,12 +49,16 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   const currentTrack = bar.currentTrack || null;
 
   return (
-    <div className="space-y-5 lg:col-span-5">
+    <div className="space-y-4 lg:col-span-5">
       {/* Now Playing */}
-      <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+      <section
+        className={`rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 ${
+          hideNowPlayingOnMobile ? 'hidden lg:block' : ''
+        }`}
+      >
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <span className="font-semibold text-red-400">
-            {currentTrack?.status === 'paused' ? 'En pause' : 'À l’antenne'}
+            {currentTrack?.status === 'paused' ? 'En pause' : 'En ce moment'}
           </span>
           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
             <Users className="h-3.5 w-3.5 text-red-400" />
@@ -74,13 +84,14 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                 </h2>
                 <p className="truncate text-sm text-zinc-300">{currentTrack.artist}</p>
                 <p className="mt-1 truncate text-xs text-zinc-400">
-                  Main actuelle : <span className="text-red-300">{currentTrack.clientName}</span>
+                  Choisi par <span className="text-red-300">{currentTrack.clientName}</span>
+                  {currentTrack.tableLabel ? ` · ${currentTrack.tableLabel}` : ''}
                   <span aria-hidden="true"> · </span>
                   {currentTrack.source === 'youtube'
                     ? 'YouTube'
                     : currentTrack.source === 'ambient'
                     ? 'Ambiance'
-                    : 'Bibliothèque DJ'}
+                    : 'DJ'}
                 </p>
               </div>
             </div>
@@ -106,7 +117,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
         ) : (
           <div className="mt-4 flex items-center gap-3 py-2 text-sm text-zinc-400">
             <Disc3 className="h-8 w-8 shrink-0 text-red-500/60" />
-            <span>Aucun morceau en cours. Proposez le prochain titre.</span>
+            <span>Rien ne joue pour l’instant. Choisissez le premier titre.</span>
           </div>
         )}
       </section>
@@ -119,7 +130,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
             className="flex items-center gap-2 text-xs font-medium text-zinc-300"
           >
             <User className="h-3.5 w-3.5 text-red-400" />
-            <span>Votre prénom ou pseudonyme (affiché à l’écran)</span>
+            <span>Votre prénom (affiché sur l’écran TV)</span>
           </label>
           <div className="mt-2.5 flex gap-2">
             <input
@@ -138,13 +149,33 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
               {nickSavedToast ? 'Enregistré' : 'Valider'}
             </button>
           </div>
+          {onTableLabelChange && (
+            <div className="mt-3">
+              <label
+                htmlFor="client-table-label"
+                className="flex items-center gap-2 text-xs font-medium text-zinc-400"
+              >
+                <MapPin className="h-3.5 w-3.5 text-red-400" />
+                <span>Table ou zone (facultatif)</span>
+              </label>
+              <input
+                id="client-table-label"
+                type="text"
+                maxLength={24}
+                value={tableLabel}
+                onChange={(e) => onTableLabelChange(e.target.value)}
+                placeholder="Ex : Table 4, Terrasse, VIP..."
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+              />
+            </div>
+          )}
         </form>
 
         <div className="mt-4 border-t border-white/10 pt-4">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
             <label htmlFor="client-dedication" className="flex items-center gap-2">
               <MessageSquareQuote className="h-3.5 w-3.5 text-red-400" />
-              <span>Message dédicace à l’écran (optionnel)</span>
+              <span>Petit mot dédicace (facultatif)</span>
             </label>
             <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
               {dedication.length}/140
@@ -165,7 +196,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
       {/* Client Request Tracking & Fairness Rules */}
       <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-white">Mon suivi</h2>
+          <h2 className="font-display text-base font-semibold text-white">Mon tour</h2>
           <span className="font-mono text-xs text-zinc-400 tabular-nums">
             {queueLength} / {bar.configuration.maxQueueLength} en file
           </span>
@@ -176,14 +207,17 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-red-400">
-                  {activeRequest.status === 'pending' && 'En attente d’acceptation par le DJ'}
-                  {activeRequest.status === 'queued' && 'Accepté · Dans la file officielle'}
+                  {activeRequest.status === 'pending' && 'En attente de validation du DJ'}
+                  {activeRequest.status === 'queued' && 'Validé · Dans la file'}
                   {activeRequest.status === 'playing' && 'Votre morceau passe en ce moment'}
                 </p>
                 <p className="mt-1 truncate font-display text-base font-bold text-white">
                   {activeRequest.title}
                 </p>
-                <p className="truncate text-xs text-zinc-400">{activeRequest.artist}</p>
+                <p className="truncate text-xs text-zinc-400">
+                  {activeRequest.artist}
+                  {activeRequest.tableLabel ? ` · ${activeRequest.tableLabel}` : ''}
+                </p>
                 {activeRequest.dedication && (
                   <p className="mt-1.5 text-xs italic text-red-200/90">
                     Dédicace : « {activeRequest.dedication} »
@@ -194,7 +228,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => void onCancelPending()}
-                  className="min-h-[40px] rounded-lg border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
+                  className="min-h-[44px] rounded-lg border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
                 >
                   Annuler
                 </button>
@@ -213,7 +247,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                   <p className="text-lg font-bold text-white">
                     {queueIndex >= 0 ? queueIndex : '-'}
                   </p>
-                  <p className="text-[11px] text-zinc-400">Devant vous</p>
+                  <p className="text-[11px] text-zinc-400">Avant vous</p>
                 </div>
                 <div>
                   <p className="text-lg font-bold text-white">~{estimatedWaitMin}m</p>
@@ -227,36 +261,36 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
             <Timer className="h-5 w-5 shrink-0 text-red-400" />
             <div>
               <p className="text-sm font-medium text-white">
-                Temps de récupération :{' '}
+                Pause avant votre prochain titre :{' '}
                 <span className="font-mono text-red-400 tabular-nums">
                   {formatDuration(cooldownRemainingSec)}
                 </span>
               </p>
               <p className="text-xs text-zinc-400">
-                Laissez passer d’autres clients avant votre prochaine demande.
+                Chacun son tour : patientez quelques instants.
               </p>
             </div>
           </div>
         ) : !bar.configuration.queueOpen ? (
           <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-4 text-sm text-red-300">
-            La file d’attente est temporairement fermée par le DJ.
+            Les demandes sont momentanément en pause.
           </div>
         ) : queueLength >= bar.configuration.maxQueueLength ? (
           <div className="mt-4 rounded-xl border border-white/10 bg-[#000000] p-4 text-sm text-red-300">
-            La file est actuellement complète ({bar.configuration.maxQueueLength} morceaux). Patientez quelques minutes.
+            La file est pleine ({bar.configuration.maxQueueLength} titres). Réessayez dans un instant.
           </div>
         ) : (
           <p className="mt-3 text-sm text-zinc-300">
-            Vous pouvez proposer 1 morceau depuis le catalogue DJ ou YouTube.
+            Choisissez 1 morceau dans les musiques du DJ ou sur YouTube.
           </p>
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-white/10 pt-3 text-xs text-zinc-400">
-          <span>1 passage actif max</span>
+          <span>1 titre à la fois</span>
           <span aria-hidden="true">·</span>
-          <span>Durée max {Math.round(bar.configuration.maxTrackDurationSec / 60)} min</span>
+          <span>Max {Math.round(bar.configuration.maxTrackDurationSec / 60)} min / chanson</span>
           <span aria-hidden="true">·</span>
-          <span>Récupération {Math.round(bar.configuration.cooldownSec / 60)} min</span>
+          <span>Pause {Math.round(bar.configuration.cooldownSec / 60)} min</span>
         </div>
       </section>
     </div>

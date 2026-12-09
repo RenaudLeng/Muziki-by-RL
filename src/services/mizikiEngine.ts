@@ -21,6 +21,7 @@ import {
   PlatformConfig,
   QueueItemDocument,
   TopTrackStat,
+  TrackRequestDocument,
 } from '../types/miziki';
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
@@ -42,7 +43,105 @@ export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   globalPaused: false,
   ambientEnabled: true,
   volume: 80,
+  autoAcceptRequests: false,
+  crossfadeEnabled: true,
+  blockedKeywordsText: '',
+  tvAnnouncement: '',
 };
+
+export function findBlockedKeywordMatch(
+  blockedKeywordsText: string | undefined,
+  ...fields: Array<string | undefined>
+): string | null {
+  if (!blockedKeywordsText || !blockedKeywordsText.trim()) return null;
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  const haystack = normalize(fields.filter(Boolean).join(' '));
+  if (!haystack) return null;
+
+  const keywords = blockedKeywordsText
+    .split(/[,;\n]+/)
+    .map((k) => normalize(k.trim()))
+    .filter((k) => k.length >= 2)
+    .slice(0, 30);
+
+  for (const kw of keywords) {
+    if (haystack.includes(kw)) {
+      return kw;
+    }
+  }
+  return null;
+}
+
+function normalizeTrackToken(value: string | undefined): string {
+  return (value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function findDuplicateTrackMatch(
+  candidate: {
+    source: 'local' | 'youtube';
+    localTrackId?: string;
+    youtubeVideoId?: string;
+    title: string;
+    artist: string;
+  },
+  currentTrack: CurrentTrackState | null | undefined,
+  queue: QueueItemDocument[]
+): 'playing' | 'queued' | null {
+  const candidateTitle = normalizeTrackToken(candidate.title);
+  const candidateArtist = normalizeTrackToken(candidate.artist);
+
+  const matchesItem = (item: {
+    source?: string;
+    localTrackId?: string;
+    youtubeVideoId?: string;
+    title: string;
+    artist: string;
+  }) => {
+    if (
+      candidate.source === 'youtube' &&
+      candidate.youtubeVideoId &&
+      item.youtubeVideoId &&
+      candidate.youtubeVideoId === item.youtubeVideoId
+    ) {
+      return true;
+    }
+    if (
+      candidate.source === 'local' &&
+      candidate.localTrackId &&
+      item.localTrackId &&
+      candidate.localTrackId === item.localTrackId
+    ) {
+      return true;
+    }
+    if (candidateTitle && normalizeTrackToken(item.title) === candidateTitle) {
+      if (!candidateArtist || !item.artist) return true;
+      return normalizeTrackToken(item.artist) === candidateArtist;
+    }
+    return false;
+  };
+
+  if (currentTrack && currentTrack.status !== 'stopped' && matchesItem(currentTrack)) {
+    return 'playing';
+  }
+
+  if (queue.some((q) => matchesItem(q))) {
+    return 'queued';
+  }
+
+  return null;
+}
+
+export const DEFAULT_VENUE_SLUG = 'etablissement-principal';
+export const DEFAULT_VENUE_NAME = 'Mon Établissement';
 
 export function sanitizeBarSlug(raw: string): string {
   return raw
@@ -178,6 +277,21 @@ export async function fetchBarBySlug(slug: string): Promise<BarDocument | null> 
   }
 }
 
+export async function resolvePrimaryPublicBar(preferredSlug?: string): Promise<BarDocument | null> {
+  const candidates = Array.from(
+    new Set(
+      [preferredSlug, DEFAULT_VENUE_SLUG, 'le-mbolo-lounge']
+        .map((s) => sanitizeBarSlug(s || ''))
+        .filter((s) => s.length >= 2)
+    )
+  );
+  for (const slug of candidates) {
+    const found = await fetchBarBySlug(slug);
+    if (found) return found;
+  }
+  return null;
+}
+
 
 export async function advancePlayback(params: {
   barId: string;
@@ -301,6 +415,7 @@ export async function advancePlayback(params: {
         if (nextItem.youtubeVideoId) nextCurrent.youtubeVideoId = nextItem.youtubeVideoId;
         if (nextItem.localTrackId) nextCurrent.localTrackId = nextItem.localTrackId;
         if (nextItem.thumbnailUrl) nextCurrent.thumbnailUrl = nextItem.thumbnailUrl;
+        if (nextItem.tableLabel) nextCurrent.tableLabel = nextItem.tableLabel.trim().slice(0, 24);
         if (nextItem.dedication) nextCurrent.dedication = nextItem.dedication.trim().slice(0, 140);
       } else if (params.bar.configuration.ambientEnabled && params.ambientTracks.length > 0) {
         const currentAmbientIdx = prevTrack?.source === 'ambient'
@@ -366,6 +481,33 @@ export async function toggleTrackPlayPause(params: {
   }
 }
 
+export function sanitizeBarConfiguration(config: BarConfiguration): BarConfiguration {
+  const clampInt = (val: number, min: number, max: number, fallback: number): number => {
+    if (!Number.isFinite(val)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(val)));
+  };
+
+  return {
+    maxTrackDurationSec: clampInt(
+      config.maxTrackDurationSec,
+      30,
+      600,
+      DEFAULT_BAR_CONFIG.maxTrackDurationSec
+    ),
+    cooldownSec: clampInt(config.cooldownSec, 0, 3600, DEFAULT_BAR_CONFIG.cooldownSec),
+    maxQueueLength: clampInt(config.maxQueueLength, 1, 50, DEFAULT_BAR_CONFIG.maxQueueLength),
+    youtubeEnabled: Boolean(config.youtubeEnabled),
+    queueOpen: Boolean(config.queueOpen),
+    globalPaused: Boolean(config.globalPaused),
+    ambientEnabled: Boolean(config.ambientEnabled),
+    volume: clampInt(config.volume, 0, 100, DEFAULT_BAR_CONFIG.volume),
+    autoAcceptRequests: Boolean(config.autoAcceptRequests),
+    crossfadeEnabled: config.crossfadeEnabled !== false,
+    blockedKeywordsText: (config.blockedKeywordsText || '').trim().slice(0, 500),
+    tvAnnouncement: (config.tvAnnouncement || '').trim().slice(0, 140),
+  };
+}
+
 export async function updateBarConfiguration(params: {
   barId: string;
   config: BarConfiguration;
@@ -374,7 +516,7 @@ export async function updateBarConfiguration(params: {
   const barRef = doc(db, 'bars', params.barId);
   try {
     const payload: Record<string, unknown> = {
-      configuration: params.config,
+      configuration: sanitizeBarConfiguration(params.config),
       updatedAt: serverTimestamp(),
     };
     if (params.name && params.name.trim().length >= 2) {
@@ -476,5 +618,129 @@ export async function clearSingleHistory(params: {barId: string; historyId: stri
   }
 }
 
+export async function closeEveningSession(params: {
+  barId: string;
+  ownerUid: string;
+  pendingRequests: TrackRequestDocument[];
+  queueItems: QueueItemDocument[];
+}): Promise<void> {
+  const barRef = doc(db, 'bars', params.barId);
+  try {
+    const batch = writeBatch(db);
+    const affectedUserUids = new Set<string>();
 
+    for (const item of params.queueItems) {
+      batch.delete(doc(db, 'bars', params.barId, 'queue', item.id));
+      affectedUserUids.add(item.clientUid);
+      const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
+      const reqSnap = await getDoc(reqRef);
+      if (reqSnap.exists() && ['pending', 'queued', 'playing'].includes(reqSnap.data()?.status)) {
+        batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+      }
+    }
 
+    for (const req of params.pendingRequests) {
+      affectedUserUids.add(req.uid);
+      const reqRef = doc(db, 'bars', params.barId, 'requests', req.id);
+      batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+    }
+
+    const barSnap = await getDoc(barRef);
+    const barData = barSnap.exists() ? (barSnap.data() as BarDocument) : null;
+    if (barData?.currentTrack && barData.currentTrack.source !== 'ambient') {
+      if (barData.currentTrack.clientUid) {
+        affectedUserUids.add(barData.currentTrack.clientUid);
+      }
+      const playingReqRef = doc(db, 'bars', params.barId, 'requests', barData.currentTrack.id);
+      const playingReqSnap = await getDoc(playingReqRef);
+      if (playingReqSnap.exists() && playingReqSnap.data()?.status === 'playing') {
+        batch.update(playingReqRef, {status: 'completed', updatedAt: serverTimestamp()});
+      }
+    }
+
+    for (const clientUid of affectedUserUids) {
+      const userRef = doc(db, 'bars', params.barId, 'barUsers', clientUid);
+      const userSnap = await getDoc(userRef);
+      if (userSnap.exists()) {
+        batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
+      }
+    }
+
+    const presenceSnap = await getDocs(
+      query(
+        collection(db, 'bars', params.barId, 'presence'),
+        where('barId', '==', params.barId),
+        where('ownerUid', '==', params.ownerUid)
+      )
+    );
+    presenceSnap.docs.forEach((d) => batch.delete(d.ref));
+
+    batch.update(barRef, {
+      currentTrack: null,
+      'publicState.queueCount': 0,
+      'publicState.connectedClientsCount': 0,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}`);
+  }
+}
+export async function batchUpdateLocalTracks(params: {
+  barId: string;
+  ownerUid: string;
+  tracks: LocalTrackMetaDocument[];
+  existingAmbient: AmbientTrackDocument[];
+  patch: {inAmbient?: boolean; available?: boolean};
+}): Promise<void> {
+  if (params.tracks.length === 0) return;
+  let nextAmbientOrder =
+    params.existingAmbient.reduce((max, item) => Math.max(max, item.order), -1) + 1;
+
+  try {
+    const chunkSize = 180;
+    for (let i = 0; i < params.tracks.length; i += chunkSize) {
+      const slice = params.tracks.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const track of slice) {
+        const trackRef = doc(db, 'bars', params.barId, 'localLibrary', track.id);
+        const nextAvailable =
+          params.patch.available !== undefined ? params.patch.available : track.available;
+        const nextInAmbient =
+          params.patch.inAmbient !== undefined ? params.patch.inAmbient : track.inAmbient;
+
+        batch.update(trackRef, {
+          title: track.title.slice(0, 160),
+          artist: track.artist.slice(0, 120),
+          genre: track.genre.slice(0, 50),
+          durationSec: Math.max(1, Math.min(7200, Math.round(track.durationSec))),
+          available: nextAvailable,
+          inAmbient: nextInAmbient,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (params.patch.inAmbient !== undefined) {
+          const ambientRef = doc(db, 'bars', params.barId, 'ambientPlaylist', track.id);
+          if (params.patch.inAmbient) {
+            const existingEntry = params.existingAmbient.find((a) => a.localTrackId === track.id);
+            batch.set(ambientRef, {
+              barId: params.barId,
+              ownerUid: params.ownerUid,
+              localTrackId: track.id,
+              title: track.title.slice(0, 160),
+              artist: track.artist.slice(0, 120),
+              durationSec: Math.max(1, Math.min(7200, Math.round(track.durationSec))),
+              order: existingEntry ? existingEntry.order : nextAmbientOrder++,
+            });
+          } else {
+            batch.delete(ambientRef);
+          }
+        }
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/localLibrary`);
+  }
+}

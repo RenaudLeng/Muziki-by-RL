@@ -30,19 +30,44 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isSignedInNonAnon() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedInNonAnon() && request.auth.token.email_verified == true;
     }
 
     function isPrimarySuperAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'devehnissy2024@gmail.com';
+      return isVerifiedUser() && (
+        request.auth.token.email == 'devehnissy2024@gmail.com' ||
+        request.auth.token.email == 'ecolesure3@gmail.com'
+      );
     }
 
     function isSuperAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'devehnissy2024@gmail.com' ||
+      return isSignedInNonAnon() && (
+        (request.auth.token.email_verified == true && (
+          request.auth.token.email == 'devehnissy2024@gmail.com' ||
+          request.auth.token.email == 'ecolesure3@gmail.com'
+        )) ||
         exists(/databases/$(database)/documents/superadmins/$(request.auth.uid))
       );
+    }
+
+    function isStaffAccount() {
+      return isSignedInNonAnon()
+        && exists(/databases/$(database)/documents/staffAccounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staffAccounts/$(request.auth.uid)).data.active == true;
+    }
+
+    function isAuthorizedOperator() {
+      return isVerifiedUser() || isStaffAccount() || isSuperAdmin();
+    }
+
+    function isAssignedStaffForBar(barId) {
+      return isStaffAccount()
+        && get(/databases/$(database)/documents/staffAccounts/$(request.auth.uid)).data.assignedBarSlug == barId;
     }
 
     function barDoc(barId) {
@@ -54,7 +79,10 @@ service cloud.firestore {
     }
 
     function isBarOwner(barId) {
-      return isVerifiedUser() && barExists(barId) && barDoc(barId).data.ownerUid == request.auth.uid;
+      return isAuthorizedOperator() && barExists(barId) && (
+        barDoc(barId).data.ownerUid == request.auth.uid ||
+        isAssignedStaffForBar(barId)
+      );
     }
 
     function isValidOptionalString(data, key, maxLen) {
@@ -71,7 +99,7 @@ service cloud.firestore {
         && (!('suspended' in data) || data.suspended is bool)
         && data.configuration is map
         && data.configuration.keys().hasAll(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
-        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
+        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement'])
         && data.configuration.maxTrackDurationSec is int && data.configuration.maxTrackDurationSec >= 30 && data.configuration.maxTrackDurationSec <= 600
         && data.configuration.cooldownSec is int && data.configuration.cooldownSec >= 0 && data.configuration.cooldownSec <= 3600
         && data.configuration.maxQueueLength is int && data.configuration.maxQueueLength >= 1 && data.configuration.maxQueueLength <= 50
@@ -80,6 +108,10 @@ service cloud.firestore {
         && data.configuration.globalPaused is bool
         && data.configuration.ambientEnabled is bool
         && data.configuration.volume is int && data.configuration.volume >= 0 && data.configuration.volume <= 100
+        && (!('autoAcceptRequests' in data.configuration) || data.configuration.autoAcceptRequests is bool)
+        && (!('crossfadeEnabled' in data.configuration) || data.configuration.crossfadeEnabled is bool)
+        && isValidOptionalString(data.configuration, 'blockedKeywordsText', 500)
+        && isValidOptionalString(data.configuration, 'tvAnnouncement', 140)
         && data.publicState is map
         && data.publicState.keys().hasAll(['connectedClientsCount', 'queueCount'])
         && data.publicState.keys().hasOnly(['connectedClientsCount', 'queueCount'])
@@ -88,7 +120,7 @@ service cloud.firestore {
         && (!('currentTrack' in data) || data.currentTrack == null || (
           data.currentTrack is map
           && data.currentTrack.keys().hasAll(['id', 'title', 'artist', 'source', 'clientName', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
-          && data.currentTrack.keys().hasOnly(['id', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'clientUid', 'clientName', 'dedication', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
+          && data.currentTrack.keys().hasOnly(['id', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'clientUid', 'clientName', 'tableLabel', 'dedication', 'startedAtMs', 'durationSec', 'maxDurationSec', 'status', 'elapsedBeforePauseMs'])
           && data.currentTrack.id is string && data.currentTrack.id.size() <= 128
           && data.currentTrack.title is string && data.currentTrack.title.size() >= 1 && data.currentTrack.title.size() <= 160
           && data.currentTrack.artist is string && data.currentTrack.artist.size() >= 1 && data.currentTrack.artist.size() <= 120
@@ -103,6 +135,7 @@ service cloud.firestore {
           && isValidOptionalString(data.currentTrack, 'localTrackId', 128)
           && isValidOptionalString(data.currentTrack, 'thumbnailUrl', 512)
           && isValidOptionalString(data.currentTrack, 'clientUid', 128)
+          && isValidOptionalString(data.currentTrack, 'tableLabel', 24)
           && isValidOptionalString(data.currentTrack, 'dedication', 140)
         ))
         && data.createdAt is timestamp
@@ -132,11 +165,12 @@ service cloud.firestore {
 
     function isValidTrackRequest(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'durationSec', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && isValidOptionalString(data, 'tableLabel', 24)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
         && data.source in ['local', 'youtube']
@@ -152,12 +186,13 @@ service cloud.firestore {
 
     function isValidQueueItem(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'durationSec', 'order', 'createdAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'order', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'order', 'likesCount', 'createdAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.requestId)
         && isValidId(data.clientUid)
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 40
+        && isValidOptionalString(data, 'tableLabel', 24)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
         && data.source in ['local', 'youtube']
@@ -167,6 +202,16 @@ service cloud.firestore {
         && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.order is number && data.order >= 0
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQueueVote(data) {
+      return data.keys().hasAll(['barId', 'queueItemId', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'queueItemId', 'uid', 'createdAt'])
+        && isValidId(data.barId)
+        && isValidId(data.queueItemId)
+        && isValidId(data.uid)
         && data.createdAt is timestamp;
     }
 
@@ -243,6 +288,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidStaffAccount(data) {
+      return data.keys().hasAll(['uid', 'username', 'authEmail', 'displayName', 'role', 'assignedBarSlug', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'authEmail', 'displayName', 'role', 'assignedBarSlug', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.authEmail is string && data.authEmail.size() >= 5 && data.authEmail.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.role in ['manager', 'dj']
+        && data.assignedBarSlug is string && data.assignedBarSlug.size() >= 2 && data.assignedBarSlug.size() <= 64 && data.assignedBarSlug.matches('^[a-z0-9-]+$')
+        && data.active is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemLock(data) {
+      return data.keys().hasAll(['bootstrapped', 'createdAt'])
+        && data.keys().hasOnly(['bootstrapped', 'createdAt'])
+        && data.bootstrapped is bool
+        && data.createdAt is timestamp;
+    }
+
     function isValidPlatformConfig(data) {
       return data.keys().hasAll(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
         && data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
@@ -261,24 +328,68 @@ service cloud.firestore {
         && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetId', 'details', 'createdAt'])
         && isValidId(data.actorUid)
         && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
-        && data.action in ['suspend_bar', 'reactivate_bar', 'delete_bar', 'update_config', 'add_superadmin', 'remove_superadmin', 'toggle_bar_queue']
+        && data.action in ['suspend_bar', 'reactivate_bar', 'delete_bar', 'update_config', 'add_superadmin', 'remove_superadmin', 'toggle_bar_queue', 'create_staff_account', 'toggle_staff_account', 'delete_staff_account']
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
         && data.details is string && data.details.size() >= 1 && data.details.size() <= 280
         && data.createdAt is timestamp;
     }
 
     // --- Collection Rules ---
+    match /systemLock/{lockId} {
+      allow get: if lockId == 'superadminBootstrapped';
+      allow list: if false;
+      allow create: if isSignedInNonAnon()
+        && lockId == 'superadminBootstrapped'
+        && !exists(/databases/$(database)/documents/systemLock/superadminBootstrapped)
+        && isValidSystemLock(incoming())
+        && incoming().bootstrapped == true
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/superadmins/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
     match /superadmins/{uid} {
-      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isSuperAdmin());
-      allow list: if isPrimarySuperAdmin();
-      allow create: if isSuperAdmin()
-        && isValidId(uid)
+      allow get: if isValidId(uid) && isSignedInNonAnon() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
         && isValidSuperAdminRecord(incoming())
         && incoming().uid == uid
-        && incoming().addedByUid == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          (isSuperAdmin() && incoming().addedByUid == request.auth.uid) ||
+          (
+            isSignedInNonAnon()
+            && request.auth.uid == uid
+            && !exists(/databases/$(database)/documents/systemLock/superadminBootstrapped)
+            && incoming().addedByUid == uid
+            && existsAfter(/databases/$(database)/documents/systemLock/superadminBootstrapped)
+          )
+        );
       allow update: if false;
       allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /staffAccounts/{uid} {
+      allow get: if isValidId(uid) && isSignedInNonAnon() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidStaffAccount(incoming())
+        && incoming().uid == uid
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(uid)
+        && isValidStaffAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().authEmail == existing().authEmail
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedBarSlug', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid);
     }
 
     match /platformConfig/{configId} {
@@ -305,8 +416,12 @@ service cloud.firestore {
 
     match /bars/{barId} {
       allow get: if isValidId(barId);
-      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
-      allow create: if isVerifiedUser()
+      allow list: if isAuthorizedOperator() && (
+        resource.data.ownerUid == request.auth.uid ||
+        isAssignedStaffForBar(resource.data.slug) ||
+        isSuperAdmin()
+      );
+      allow create: if isAuthorizedOperator()
         && isValidId(barId)
         && isValidBar(incoming())
         && incoming().ownerUid == request.auth.uid
@@ -314,7 +429,7 @@ service cloud.firestore {
         && (!('suspended' in incoming()) || incoming().suspended == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isAuthorizedOperator()
         && isValidId(barId)
         && isValidBar(incoming())
         && incoming().ownerUid == existing().ownerUid
@@ -324,7 +439,7 @@ service cloud.firestore {
         && (
           isSuperAdmin() ||
           (
-            existing().ownerUid == request.auth.uid
+            (existing().ownerUid == request.auth.uid || isAssignedStaffForBar(barId))
             && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
@@ -336,7 +451,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidId(barId) && ((isVerifiedUser() && existing().ownerUid == request.auth.uid) || isSuperAdmin());
+      allow delete: if isValidId(barId) && ((isAuthorizedOperator() && existing().ownerUid == request.auth.uid) || isSuperAdmin());
 
       match /private/{docId} {
         allow get: if isValidId(barId) && isValidId(docId) && (isBarOwner(barId) || isSuperAdmin());
@@ -344,7 +459,7 @@ service cloud.firestore {
         allow create: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
           && isValidBarPrivate(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == request.auth.uid
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().updatedAt == request.time;
         allow update: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
           && isValidBarPrivate(incoming())
@@ -357,7 +472,7 @@ service cloud.firestore {
 
       match /barUsers/{uid} {
         allow get: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
-        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isAssignedStaffForBar(barId) || isSuperAdmin());
         allow create: if isSignedIn()
           && isValidId(barId) && isValidId(uid)
           && request.auth.uid == uid
@@ -410,7 +525,7 @@ service cloud.firestore {
 
       match /requests/{requestId} {
         allow get: if isSignedIn() && isValidId(barId) && isValidId(requestId) && (existing().uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
-        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isAssignedStaffForBar(barId) || isSuperAdmin());
         allow create: if isSignedIn()
           && isValidId(barId) && isValidId(requestId)
           && isValidTrackRequest(incoming())
@@ -461,13 +576,62 @@ service cloud.firestore {
           && incoming().barId == barId
           && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().createdAt == request.time;
-        allow update: if isValidId(barId) && isValidId(queueItemId) && (isBarOwner(barId) || isSuperAdmin())
+        allow update: if isValidId(barId) && isValidId(queueItemId)
           && isValidQueueItem(incoming())
           && incoming().barId == existing().barId
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['order']);
+          && (
+            (
+              (isBarOwner(barId) || isSuperAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['order'])
+            ) || (
+              isSignedIn()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+              && incoming().likesCount is int
+              && (
+                (
+                  incoming().likesCount == ((!('likesCount' in existing()) ? 0 : existing().likesCount) + 1)
+                  && !exists(/databases/$(database)/documents/bars/$(barId)/queueVotes/$(queueItemId + '_' + request.auth.uid))
+                  && existsAfter(/databases/$(database)/documents/bars/$(barId)/queueVotes/$(queueItemId + '_' + request.auth.uid))
+                ) || (
+                  ('likesCount' in existing())
+                  && existing().likesCount > 0
+                  && incoming().likesCount == existing().likesCount - 1
+                  && exists(/databases/$(database)/documents/bars/$(barId)/queueVotes/$(queueItemId + '_' + request.auth.uid))
+                  && !existsAfter(/databases/$(database)/documents/bars/$(barId)/queueVotes/$(queueItemId + '_' + request.auth.uid))
+                )
+              )
+            )
+          );
         allow delete: if isValidId(barId) && isValidId(queueItemId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /queueVotes/{voteId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(voteId) && (resource == null || resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(voteId)
+          && isValidQueueVote(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && voteId == incoming().queueItemId + '_' + request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/bars/$(barId)/queue/$(incoming().queueItemId))
+          && getAfter(/databases/$(database)/documents/bars/$(barId)/queue/$(incoming().queueItemId)).data.likesCount == ((!('likesCount' in get(/databases/$(database)/documents/bars/$(barId)/queue/$(incoming().queueItemId)).data) ? 0 : get(/databases/$(database)/documents/bars/$(barId)/queue/$(incoming().queueItemId)).data.likesCount) + 1);
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidId(barId) && isValidId(voteId)
+          && (
+            isBarOwner(barId) || isSuperAdmin() ||
+            (
+              existing().uid == request.auth.uid
+              && (
+                !exists(/databases/$(database)/documents/bars/$(barId)/queue/$(existing().queueItemId)) ||
+                getAfter(/databases/$(database)/documents/bars/$(barId)/queue/$(existing().queueItemId)).data.likesCount == get(/databases/$(database)/documents/bars/$(barId)/queue/$(existing().queueItemId)).data.likesCount - 1
+              )
+            )
+          );
       }
 
       match /localLibrary/{trackId} {
@@ -476,7 +640,7 @@ service cloud.firestore {
         allow create: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
           && isValidLocalTrackMeta(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == request.auth.uid
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
@@ -495,7 +659,7 @@ service cloud.firestore {
         allow create: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
           && isValidAmbientTrack(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == request.auth.uid;
+          && incoming().ownerUid == barDoc(barId).data.ownerUid;
         allow update: if isValidId(barId) && isValidId(trackId) && isBarOwner(barId)
           && isValidAmbientTrack(incoming())
           && incoming().barId == existing().barId
@@ -510,7 +674,7 @@ service cloud.firestore {
         allow create: if isValidId(barId) && isValidId(historyId) && isBarOwner(barId)
           && isValidHistoryEntry(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == request.auth.uid
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().playedAt == request.time;
         allow update: if false;
         allow delete: if isValidId(barId) && isValidId(historyId) && (isBarOwner(barId) || isSuperAdmin());
@@ -522,7 +686,7 @@ service cloud.firestore {
         allow create: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
           && isValidBarStatistics(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == request.auth.uid
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().updatedAt == request.time;
         allow update: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
           && isValidBarStatistics(incoming())
@@ -535,7 +699,7 @@ service cloud.firestore {
 
       match /presence/{uid} {
         allow get: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
-        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.ownerUid == request.auth.uid || isAssignedStaffForBar(barId) || isSuperAdmin());
         allow create: if isSignedIn() && isValidId(barId) && isValidId(uid)
           && request.auth.uid == uid
           && isValidPresence(incoming())
@@ -552,7 +716,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().lastSeenAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastSeenAt']);
-        allow delete: if isSignedIn() && isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
+        allow delete: if isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
       }
     }
   }

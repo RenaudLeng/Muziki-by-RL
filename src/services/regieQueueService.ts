@@ -32,6 +32,7 @@ export async function acceptRequestToQueue(params: {
       source: params.request.source,
       durationSec: params.request.durationSec,
       order: params.nextOrder,
+      likesCount: 0,
       createdAt: serverTimestamp(),
     };
     const queuePayload: Record<string, unknown> = {
@@ -45,8 +46,16 @@ export async function acceptRequestToQueue(params: {
       source: queueItem.source,
       durationSec: queueItem.durationSec,
       order: queueItem.order,
+      likesCount: 0,
       createdAt: queueItem.createdAt,
     };
+    if (params.request.tableLabel) {
+      const cleanTable = params.request.tableLabel.trim().slice(0, 24);
+      if (cleanTable) {
+        queuePayload.tableLabel = cleanTable;
+        queueItem.tableLabel = cleanTable;
+      }
+    }
     if (params.request.youtubeVideoId) {
       queuePayload.youtubeVideoId = params.request.youtubeVideoId;
       queueItem.youtubeVideoId = params.request.youtubeVideoId;
@@ -117,6 +126,34 @@ export async function swapQueueOrder(params: {
     batch.update(firstRef, {order: params.second.order});
     batch.update(secondRef, {order: params.first.order});
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}/queue`);
+  }
+}
+
+export async function sortQueueByLikes(params: {
+  barId: string;
+  queue: QueueItemDocument[];
+}): Promise<boolean> {
+  if (params.queue.length < 2) return false;
+  const sorted = [...params.queue].sort((a, b) => {
+    const diff = (b.likesCount || 0) - (a.likesCount || 0);
+    if (diff !== 0) return diff;
+    return a.order - b.order;
+  });
+
+  const changed = sorted.some((item, idx) => item.id !== params.queue[idx]?.id);
+  if (!changed) return false;
+
+  try {
+    const batch = writeBatch(db);
+    sorted.forEach((item, idx) => {
+      batch.update(doc(db, 'bars', params.barId, 'queue', item.id), {
+        order: idx + 1,
+      });
+    });
+    await batch.commit();
+    return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}/queue`);
   }
@@ -221,8 +258,13 @@ export async function acceptAllPendingRequests(params: {
       source: req.source,
       durationSec: req.durationSec,
       order: nextOrder++,
+      likesCount: 0,
       createdAt: serverTimestamp(),
     };
+    if (req.tableLabel) {
+      const cleanTable = req.tableLabel.trim().slice(0, 24);
+      if (cleanTable) queuePayload.tableLabel = cleanTable;
+    }
     if (req.youtubeVideoId) queuePayload.youtubeVideoId = req.youtubeVideoId;
     if (req.localTrackId) queuePayload.localTrackId = req.localTrackId;
     if (req.thumbnailUrl) queuePayload.thumbnailUrl = req.thumbnailUrl;
