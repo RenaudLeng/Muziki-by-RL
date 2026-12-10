@@ -10,6 +10,7 @@ import {
   Menu,
   Music2,
   Radio,
+  Share2,
   ShieldCheck,
   Sliders,
   Smartphone,
@@ -20,6 +21,13 @@ import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {HeroGabonShowcase} from '../components/HeroGabonShowcase';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {
+  FacebookRoundLogo,
+  ShareAppModal,
+  ShareDropdown,
+  TikTokRoundLogo,
+  YouTubeRoundLogo,
+} from '../components/SocialAndShare';
 import {WiringManualSection} from '../components/WiringManualSection';
 import {
   StepCatalogSearchScene,
@@ -31,6 +39,7 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {
   DEFAULT_VENUE_SLUG,
   fetchPlatformConfig,
+  normalizeExternalUrl,
   resolvePrimaryPublicBar,
 } from '../services/mizikiEngine';
 import {AppMode, BarDocument, PlatformConfig} from '../types/miziki';
@@ -48,6 +57,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
   const [wiringExpanded, setWiringExpanded] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   const scrollToSection = (sectionId: string, expandWiring = false) => {
     setMobileMenuOpen(false);
@@ -85,6 +95,12 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
   const handleOpenClientDirect = () => {
     onNavigate('client', targetBarSlug);
   };
+
+  const publicShareUrl =
+    typeof window !== 'undefined' ? window.location.origin : 'https://rl-miziki.app';
+  const facebookUrl = normalizeExternalUrl(platformConfig?.facebookUrl);
+  const tiktokUrl = normalizeExternalUrl(platformConfig?.tiktokUrl);
+  const youtubeUrl = normalizeExternalUrl(platformConfig?.youtubeUrl);
 
   return (
     <div className="min-h-screen bg-black text-zinc-100">
@@ -308,6 +324,15 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 <FlaskConical className="h-4 w-4 text-red-400" />
                 <span>Tester l’app</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-500/40 hover:text-white sm:w-auto whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Share2 className="h-4 w-4 text-red-400" />
+                <span>Partager l’app</span>
+              </button>
             </div>
           </div>
 
@@ -501,6 +526,42 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 <UserCog className="h-4 w-4 text-red-500" />
                 <span>Espace Gérant</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-semibold text-zinc-100 hover:border-red-500/50 hover:text-white whitespace-nowrap cursor-pointer"
+              >
+                <Share2 className="h-4 w-4 text-red-400" />
+                <span>Partager</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: Share & Spread RL-Miziki */}
+        <section
+          id="partager"
+          className="mt-8 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-7"
+        >
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="max-w-lg">
+              <p className="text-xs font-semibold text-red-500">Vulgarisation · Partage rapide</p>
+              <h2 className="mt-1 font-display text-lg font-bold text-white sm:text-xl">
+                Faites connaître RL-Miziki autour de vous
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                Cliquez sur le bouton de partage pour diffuser le lien direct vers WhatsApp, Facebook, Telegram, X, LinkedIn ou vos applis mobiles.
+              </p>
+            </div>
+
+            <div className="shrink-0">
+              <ShareDropdown
+                url={publicShareUrl}
+                title="RL-Miziki — Jukebox connecté pour bars & lounges"
+                text="Découvrez RL-Miziki : chacun choisit sa musique à tour de rôle depuis son téléphone, sans téléchargement !"
+                buttonLabel="Partager l’app"
+                align="right"
+              />
             </div>
           </div>
         </section>
@@ -515,16 +576,91 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
           <span>© 2026</span>
         </p>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('superadmin', '')}
-          aria-label="Accès SuperAdmin RL-Services Inc"
-          title="SuperAdmin RL-Services Inc"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#0A0A0C] text-zinc-400 transition-colors hover:border-red-500/50 hover:text-red-400 cursor-pointer"
-        >
-          <Lock className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-3">
+          {facebookUrl ? (
+            <a
+              href={facebookUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Page Facebook RL-Miziki"
+              title="Facebook"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full transition-transform hover:scale-110"
+            >
+              <FacebookRoundLogo className="h-8 w-8" />
+            </a>
+          ) : (
+            <span
+              title="Lien Facebook à renseigner dans SuperAdmin"
+              aria-label="Facebook (lien non renseigné)"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full opacity-40 grayscale"
+            >
+              <FacebookRoundLogo className="h-8 w-8" />
+            </span>
+          )}
+
+          {tiktokUrl ? (
+            <a
+              href={tiktokUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Compte TikTok RL-Miziki"
+              title="TikTok"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full transition-transform hover:scale-110"
+            >
+              <TikTokRoundLogo className="h-8 w-8" />
+            </a>
+          ) : (
+            <span
+              title="Lien TikTok à renseigner dans SuperAdmin"
+              aria-label="TikTok (lien non renseigné)"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full opacity-40 grayscale"
+            >
+              <TikTokRoundLogo className="h-8 w-8" />
+            </span>
+          )}
+
+          {youtubeUrl ? (
+            <a
+              href={youtubeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Chaîne YouTube RL-Miziki"
+              title="YouTube"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full transition-transform hover:scale-110"
+            >
+              <YouTubeRoundLogo className="h-8 w-8" />
+            </a>
+          ) : (
+            <span
+              title="Lien YouTube à renseigner dans SuperAdmin"
+              aria-label="YouTube (lien non renseigné)"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full opacity-40 grayscale"
+            >
+              <YouTubeRoundLogo className="h-8 w-8" />
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onNavigate('superadmin', '')}
+            aria-label="Accès SuperAdmin RL-Services Inc"
+            title="SuperAdmin RL-Services Inc"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-zinc-400 transition-colors hover:bg-red-600/20 hover:text-red-400 cursor-pointer"
+          >
+            <Lock className="h-4 w-4" />
+          </button>
+        </div>
       </footer>
+
+      {shareModalOpen && (
+        <ShareAppModal
+          url={publicShareUrl}
+          title="Partager RL-Miziki"
+          description="Envoyez le lien de l’application à vos amis, DJs et gérants d’établissements."
+          shareText="Découvrez RL-Miziki : chacun choisit sa musique à tour de rôle depuis son téléphone, sans téléchargement !"
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -202,6 +202,9 @@ export interface PlatformConfig {
   defaultMaxTrackDurationSec: number;
   defaultCooldownSec: number;
   defaultMaxQueueLength: number;
+  facebookUrl?: string;
+  tiktokUrl?: string;
+  youtubeUrl?: string;
   updatedByUid: string;
   updatedAt?: unknown;
 }

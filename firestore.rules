@@ -324,13 +324,16 @@ service cloud.firestore {
 
     function isValidPlatformConfig(data) {
       return data.keys().hasAll(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
-        && data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'youtubeGloballyEnabled', 'defaultMaxTrackDurationSec', 'defaultCooldownSec', 'defaultMaxQueueLength', 'facebookUrl', 'tiktokUrl', 'youtubeUrl', 'updatedByUid', 'updatedAt'])
         && data.maintenanceMode is bool
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 240
         && data.youtubeGloballyEnabled is bool
         && data.defaultMaxTrackDurationSec is int && data.defaultMaxTrackDurationSec >= 30 && data.defaultMaxTrackDurationSec <= 600
         && data.defaultCooldownSec is int && data.defaultCooldownSec >= 0 && data.defaultCooldownSec <= 3600
         && data.defaultMaxQueueLength is int && data.defaultMaxQueueLength >= 1 && data.defaultMaxQueueLength <= 50
+        && isValidOptionalString(data, 'facebookUrl', 240)
+        && isValidOptionalString(data, 'tiktokUrl', 240)
+        && isValidOptionalString(data, 'youtubeUrl', 240)
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }

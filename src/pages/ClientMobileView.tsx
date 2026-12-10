@@ -10,6 +10,7 @@ import {
   ListMusic,
   MessageCircle,
   Music2,
+  Share2,
   Tag,
   Ticket,
   UserCheck,
@@ -30,6 +31,7 @@ import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {LoyaltyVipModal} from '../components/client/LoyaltyVipModal';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {ShareAppModal} from '../components/SocialAndShare';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
@@ -123,6 +125,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [duelVoting, setDuelVoting] = useState(false);
   const [promosExpanded, setPromosExpanded] = useState(false);
   const [showLoyaltyModal, setShowLoyaltyModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [useLoyaltyPriority, setUseLoyaltyPriority] = useState(true);
   const hasCheckedInRef = useRef<string | null>(null);
   const [nickSavedToast, setNickSavedToast] = useState(false);
@@ -874,6 +877,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               </button>
             )}
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              aria-label="Partager cette salle"
+              title="Partager"
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:border-red-500/50 hover:text-white cursor-pointer"
+            >
+              <Share2 className="h-4 w-4 text-red-400" />
+            </button>
           </div>
         </div>
       </header>
@@ -1514,6 +1526,16 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           useLoyaltyPriority={useLoyaltyPriority}
           onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
           onClose={() => setShowLoyaltyModal(false)}
+        />
+      )}
+
+      {showShareModal && (
+        <ShareAppModal
+          url={`${window.location.origin}/?mode=client&bar=${encodeURIComponent(bar.slug)}`}
+          title={`Partager · ${bar.name}`}
+          description="Invitez vos amis à choisir la musique en direct avec vous."
+          shareText={`Rejoignez ${bar.name} sur RL-Miziki pour choisir vos morceaux en direct depuis votre téléphone !`}
+          onClose={() => setShowShareModal(false)}
         />
       )}
     </div>

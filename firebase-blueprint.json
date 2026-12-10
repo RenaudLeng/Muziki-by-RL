@@ -572,6 +572,18 @@
         "defaultMaxQueueLength": {
           "type": "number"
         },
+        "facebookUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "tiktokUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
         "updatedByUid": {
           "type": "string",
           "maxLength": 128,

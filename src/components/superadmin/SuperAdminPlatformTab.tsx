@@ -1,5 +1,6 @@
 import React from 'react';
 import {PlatformConfig} from '../../types/miziki';
+import {FacebookLogoIcon, TikTokLogoIcon, YouTubeLogoIcon} from '../SocialAndShare';
 
 interface SuperAdminPlatformTabProps {
   platformConfig: PlatformConfig;
@@ -121,6 +122,77 @@ export const SuperAdminPlatformTab: React.FC<SuperAdminPlatformTabProps> = ({
               }
               className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 font-mono text-sm text-white"
             />
+          </div>
+        </div>
+
+        <div className="border-t border-white/10 pt-5">
+          <h3 className="font-display text-sm font-bold text-white">
+            Réseaux sociaux officiels (pied de page)
+          </h3>
+          <p className="mt-1 text-xs text-zinc-400">
+            Renseignez les liens de vos pages officielles pour activer les logos Facebook, TikTok et YouTube au pied de page de l’accueil.
+          </p>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label
+                htmlFor="platform-facebook-url"
+                className="flex items-center gap-2 text-xs font-medium text-zinc-300"
+              >
+                <FacebookLogoIcon className="h-3.5 w-3.5 text-blue-400" />
+                <span>Facebook (URL de page ou profil)</span>
+              </label>
+              <input
+                id="platform-facebook-url"
+                type="text"
+                inputMode="url"
+                maxLength={240}
+                value={platformConfig.facebookUrl || ''}
+                onChange={(e) => onChange({...platformConfig, facebookUrl: e.target.value})}
+                placeholder="https://www.facebook.com/rlmiziki"
+                className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-red-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="platform-tiktok-url"
+                className="flex items-center gap-2 text-xs font-medium text-zinc-300"
+              >
+                <TikTokLogoIcon className="h-3.5 w-3.5 text-white" />
+                <span>TikTok (URL du compte)</span>
+              </label>
+              <input
+                id="platform-tiktok-url"
+                type="text"
+                inputMode="url"
+                maxLength={240}
+                value={platformConfig.tiktokUrl || ''}
+                onChange={(e) => onChange({...platformConfig, tiktokUrl: e.target.value})}
+                placeholder="https://www.tiktok.com/@rlmiziki"
+                className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-red-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="platform-youtube-url"
+                className="flex items-center gap-2 text-xs font-medium text-zinc-300"
+              >
+                <YouTubeLogoIcon className="h-3.5 w-3.5 text-red-500" />
+                <span>YouTube (URL de la chaîne)</span>
+              </label>
+              <input
+                id="platform-youtube-url"
+                type="text"
+                inputMode="url"
+                maxLength={240}
+                value={platformConfig.youtubeUrl || ''}
+                onChange={(e) => onChange({...platformConfig, youtubeUrl: e.target.value})}
+                placeholder="https://www.youtube.com/@rlmiziki"
+                className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-red-500 focus:outline-none"
+              />
+            </div>
           </div>
         </div>
       </div>

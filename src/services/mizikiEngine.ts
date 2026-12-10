@@ -31,8 +31,22 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   defaultMaxTrackDurationSec: 180,
   defaultCooldownSec: 180,
   defaultMaxQueueLength: 15,
+  facebookUrl: '',
+  tiktokUrl: '',
+  youtubeUrl: '',
   updatedByUid: 'system',
 };
+
+export function normalizeExternalUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim().slice(0, 240);
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return '';
+}
 
 export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   maxTrackDurationSec: 180,

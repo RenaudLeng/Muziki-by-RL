@@ -3,6 +3,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import React, {useState} from 'react';
 import {DEFAULT_VENUE_SLUG} from '../services/mizikiEngine';
 import {BrandMark} from './BrandMark';
+import {ShareDropdown} from './SocialAndShare';
 
 interface QRCodeModalProps {
   barId: string;
@@ -238,6 +239,18 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
             <Printer className="h-3.5 w-3.5" />
             <span>Imprimer</span>
           </button>
+        </div>
+
+        <div className="mt-4 border-t border-white/10 pt-3.5 print:hidden">
+          <ShareDropdown
+            direction="up"
+            align="left"
+            fullWidth
+            url={clientUrl}
+            title={`Choisissez la musique en direct · ${barName}`}
+            text={`Rejoignez la salle ${barName} sur RL-Miziki et proposez votre chanson depuis votre téléphone !`}
+            buttonLabel="Partager le lien d’accès"
+          />
         </div>
       </div>
     </div>

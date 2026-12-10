@@ -21,7 +21,7 @@ import {
   OperationType,
   translateFirebaseAuthError,
 } from '../lib/firebase';
-import {DEFAULT_VENUE_SLUG, sanitizeBarSlug} from './mizikiEngine';
+import {DEFAULT_VENUE_SLUG, normalizeExternalUrl, sanitizeBarSlug} from './mizikiEngine';
 import {
   AdminAuditLog,
   AdminLogAction,
@@ -380,6 +380,9 @@ export async function savePlatformConfigBySuperAdmin(params: {
       defaultMaxTrackDurationSec: Math.min(600, Math.max(30, Math.round(params.config.defaultMaxTrackDurationSec))),
       defaultCooldownSec: Math.min(3600, Math.max(0, Math.round(params.config.defaultCooldownSec))),
       defaultMaxQueueLength: Math.min(50, Math.max(1, Math.round(params.config.defaultMaxQueueLength))),
+      facebookUrl: normalizeExternalUrl(params.config.facebookUrl),
+      tiktokUrl: normalizeExternalUrl(params.config.tiktokUrl),
+      youtubeUrl: normalizeExternalUrl(params.config.youtubeUrl),
       updatedByUid: params.actorUid,
       updatedAt: serverTimestamp(),
     });
