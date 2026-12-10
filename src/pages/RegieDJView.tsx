@@ -10,15 +10,18 @@ import {
   Radio,
   Settings,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
+import {EveningSummaryModal} from '../components/regie/EveningSummaryModal';
 import {RegieAnalyticsSection} from '../components/regie/RegieAnalyticsSection';
 import {RegieAuthGate, RegieBarSetupScreen} from '../components/regie/RegieBarSetupScreen';
 import {RegieConsoleSection} from '../components/regie/RegieConsoleSection';
+import {RegieDynamicToolsSection} from '../components/regie/RegieDynamicToolsSection';
 import {RegieLibrarySection} from '../components/regie/RegieLibrarySection';
 import {RegiePlayerDeck} from '../components/regie/RegiePlayerDeck';
 import {RegieSettingsSection} from '../components/regie/RegieSettingsSection';
@@ -59,8 +62,15 @@ import {
 } from '../services/regieQueueService';
 import {fetchStaffAccount} from '../services/superAdminService';
 import {
+  buildEveningSummaryReport,
+  getActiveScheduleSlot,
+  getTvShowDedications,
+  setTvShowDedications,
+} from '../services/venueExtensionsService';
+import {
   BarConfiguration,
   BarDocument,
+  EveningSummaryReport,
   LocalTrackMetaDocument,
   StaffAccountRecord,
   TrackRequestDocument,
@@ -74,7 +84,7 @@ interface RegieDJViewProps {
   onExit: () => void;
 }
 
-type RegieSection = 'console' | 'library' | 'settings' | 'analytics';
+type RegieSection = 'console' | 'library' | 'dynamic' | 'settings' | 'analytics';
 
 export const RegieDJView: React.FC<RegieDJViewProps> = ({
   barId,
@@ -109,6 +119,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     history,
     stats,
     activePresenceCount,
+    promos,
+    duel,
+    schedule,
+    priorityPasses,
     syncConnected,
   } = useBarRegieSync(
     barId,
@@ -125,6 +139,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const [showQR, setShowQR] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [eveningSummaryReport, setEveningSummaryReport] = useState<EveningSummaryReport | null>(null);
+  const [showTvDedications, setShowTvDedications] = useState(() => getTvShowDedications(barId));
   const [closingEvening, setClosingEvening] = useState(false);
   const [batchUpdatingLibrary, setBatchUpdatingLibrary] = useState(false);
   const [storedAudioIds, setStoredAudioIds] = useState<Set<string>>(new Set());
@@ -136,9 +152,17 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [libraryGenre, setLibraryGenre] = useState('Tous');
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const activeObjectUrlRef = useRef<string | null>(null);
-  const loadedLocalIdRef = useRef<string | null>(null);
+  const audioRefA = useRef<HTMLAudioElement | null>(null);
+  const audioRefB = useRef<HTMLAudioElement | null>(null);
+  const activeDeckRef = useRef<'A' | 'B'>('A');
+  const deckInfoRef = useRef<{
+    A: {trackKey: string | null; localId: string | null; objectUrl: string | null};
+    B: {trackKey: string | null; localId: string | null; objectUrl: string | null};
+  }>({
+    A: {trackKey: null, localId: null, objectUrl: null},
+    B: {trackKey: null, localId: null, objectUrl: null},
+  });
+  const fadingOutDeckRef = useRef<{deck: 'A' | 'B'; untilMs: number} | null>(null);
   const advancingRef = useRef(false);
   const autoProcessingIdsRef = useRef<Set<string>>(new Set());
 
@@ -239,11 +263,44 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     }
   }, [bar, user, hasBarAccess, barId, activePresenceCount]);
 
+  const effectiveAmbientTracks = useMemo(() => {
+    if (!schedule?.enabled || ambientTracks.length === 0) return ambientTracks;
+    const activeSlot = getActiveScheduleSlot(schedule, new Date(nowMs));
+    if (!activeSlot || activeSlot.genres.length === 0) return ambientTracks;
+    const genreSet = new Set(activeSlot.genres.map((g) => g.toLowerCase()));
+    const genreById = new Map(localLibrary.map((t) => [t.id, t.genre.toLowerCase()]));
+    const filtered = ambientTracks.filter((amb) => {
+      const genre = genreById.get(amb.localTrackId);
+      return genre ? genreSet.has(genre) : false;
+    });
+    return filtered.length > 0 ? filtered : ambientTracks;
+  }, [schedule, ambientTracks, localLibrary, nowMs]);
+
   const currentTrack = bar?.currentTrack || null;
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
   const maxDurationSec = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
   const remainingSec = Math.max(0, maxDurationSec - elapsedSec);
   const progressPct = maxDurationSec > 0 ? Math.min(100, (elapsedSec / maxDurationSec) * 100) : 0;
+
+  const upcomingLocalCandidate = useMemo(() => {
+    if (queue.length > 0) {
+      const nextQ = queue[0];
+      return nextQ.source === 'local' && nextQ.localTrackId
+        ? {trackKey: `local:${nextQ.localTrackId}`, localTrackId: nextQ.localTrackId}
+        : null;
+    }
+    if (bar?.configuration.ambientEnabled && effectiveAmbientTracks.length > 0) {
+      const idx =
+        currentTrack?.source === 'ambient'
+          ? effectiveAmbientTracks.findIndex((t) => t.localTrackId === currentTrack.localTrackId)
+          : -1;
+      const nextAmb = effectiveAmbientTracks[(idx + 1) % effectiveAmbientTracks.length];
+      if (nextAmb?.localTrackId) {
+        return {trackKey: `local:${nextAmb.localTrackId}`, localTrackId: nextAmb.localTrackId};
+      }
+    }
+    return null;
+  }, [queue, bar?.configuration.ambientEnabled, effectiveAmbientTracks, currentTrack]);
 
   const handleAdvance = useCallback(
     async (stopOnly = false) => {
@@ -255,7 +312,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           ownerUid: bar.ownerUid,
           bar,
           queueItems: queue,
-          ambientTracks,
+          ambientTracks: effectiveAmbientTracks,
           stats,
           stopOnly,
         });
@@ -265,7 +322,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         }, 600);
       }
     },
-    [bar, user, barId, queue, ambientTracks, stats]
+    [bar, user, barId, queue, effectiveAmbientTracks, stats]
   );
 
   // Automatic max-duration timer enforcement
@@ -277,103 +334,214 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     }
   }, [bar, user, currentTrack, elapsedSec, maxDurationSec, handleAdvance]);
 
-  // Local HTMLAudioElement playback sync from IndexedDB
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+  const getDeckEl = (deck: 'A' | 'B') => (deck === 'A' ? audioRefA.current : audioRefB.current);
 
-    const cleanupAudio = () => {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-      if (activeObjectUrlRef.current) {
-        URL.revokeObjectURL(activeObjectUrlRef.current);
-        activeObjectUrlRef.current = null;
-      }
-      loadedLocalIdRef.current = null;
-    };
+  const clearDeckAudio = useCallback((deck: 'A' | 'B') => {
+    const el = deck === 'A' ? audioRefA.current : audioRefB.current;
+    if (el) {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    }
+    const info = deckInfoRef.current[deck];
+    if (info.objectUrl) {
+      URL.revokeObjectURL(info.objectUrl);
+    }
+    deckInfoRef.current[deck] = {trackKey: null, localId: null, objectUrl: null};
+  }, []);
+
+  // Dual-deck local HTMLAudioElement playback sync from IndexedDB
+  useEffect(() => {
+    const activeDeck = activeDeckRef.current;
+    const standbyDeck: 'A' | 'B' = activeDeck === 'A' ? 'B' : 'A';
+    const activeAudio = getDeckEl(activeDeck);
+    const standbyAudio = getDeckEl(standbyDeck);
+    if (!activeAudio || !standbyAudio) return;
 
     if (!currentTrack || currentTrack.source === 'youtube') {
-      cleanupAudio();
+      fadingOutDeckRef.current = null;
+      clearDeckAudio('A');
+      clearDeckAudio('B');
       return;
     }
 
     const trackKey = `${currentTrack.id}:${currentTrack.localTrackId || ''}`;
+    const localKey = currentTrack.localTrackId ? `local:${currentTrack.localTrackId}` : '';
     const shouldPlay =
       currentTrack.status === 'playing' && !(bar?.configuration.globalPaused ?? false);
-
     const targetVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
-    audio.volume = targetVol;
 
-    if (loadedLocalIdRef.current !== trackKey && currentTrack.localTrackId) {
-      loadedLocalIdRef.current = trackKey;
+    // Check if standby deck already preloaded/crossfaded this exact local track!
+    const activeInfo = deckInfoRef.current[activeDeck];
+    const standbyInfo = deckInfoRef.current[standbyDeck];
+
+    if (
+      activeInfo.trackKey !== trackKey &&
+      standbyInfo.localId &&
+      standbyInfo.localId === localKey &&
+      standbyAudio.src
+    ) {
+      // Seamless dual-deck handover!
+      deckInfoRef.current[standbyDeck].trackKey = trackKey;
+      activeDeckRef.current = standbyDeck;
+      if (activeAudio.src && !activeAudio.paused && bar?.configuration.crossfadeEnabled !== false) {
+        fadingOutDeckRef.current = {deck: activeDeck, untilMs: Date.now() + 1400};
+      } else {
+        clearDeckAudio(activeDeck);
+      }
+      if (shouldPlay && standbyAudio.paused) {
+        void standbyAudio.play().catch(() => setNeedsAudioUnlock(true));
+      } else if (!shouldPlay && !standbyAudio.paused) {
+        standbyAudio.pause();
+      }
+      return;
+    }
+
+    if (activeInfo.trackKey !== trackKey && currentTrack.localTrackId) {
+      deckInfoRef.current[activeDeck].trackKey = trackKey;
+      deckInfoRef.current[activeDeck].localId = localKey;
       setAudioError(null);
       void getLocalAudioRecord(currentTrack.localTrackId).then((rec) => {
+        if (deckInfoRef.current[activeDeck].trackKey !== trackKey) return;
         if (!rec) {
           setAudioError(
             `Fichier audio introuvable sur cet appareil (« ${currentTrack.title} »).`
           );
           return;
         }
-        if (activeObjectUrlRef.current) {
-          URL.revokeObjectURL(activeObjectUrlRef.current);
+        if (deckInfoRef.current[activeDeck].objectUrl) {
+          URL.revokeObjectURL(deckInfoRef.current[activeDeck].objectUrl!);
         }
         const url = URL.createObjectURL(rec.blob);
-        activeObjectUrlRef.current = url;
-        audio.src = url;
+        deckInfoRef.current[activeDeck].objectUrl = url;
+        activeAudio.src = url;
+        activeAudio.volume = targetVol;
         const targetStart = computeElapsedSec(currentTrack, Date.now());
-        audio.onloadedmetadata = () => {
-          if (targetStart > 2 && targetStart < audio.duration) {
-            audio.currentTime = targetStart;
+        activeAudio.onloadedmetadata = () => {
+          if (targetStart > 2 && targetStart < activeAudio.duration) {
+            activeAudio.currentTime = targetStart;
           }
           if (shouldPlay) {
-            void audio.play().catch(() => setNeedsAudioUnlock(true));
+            void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
           }
         };
       });
     } else {
-      if (shouldPlay && audio.paused && audio.src) {
-        void audio.play().catch(() => setNeedsAudioUnlock(true));
-      } else if (!shouldPlay && !audio.paused) {
-        audio.pause();
+      if (shouldPlay && activeAudio.paused && activeAudio.src) {
+        void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
+      } else if (!shouldPlay && !activeAudio.paused) {
+        activeAudio.pause();
       }
     }
-  }, [currentTrack, bar?.configuration.globalPaused, bar?.configuration.volume]);
+  }, [currentTrack, bar?.configuration.globalPaused, bar?.configuration.volume, bar?.configuration.crossfadeEnabled, clearDeckAudio]);
 
-  // Smooth fade-in / fade-out crossfade on local audio playback
+  // Dual-deck true overlap crossfade & preload engine
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack || currentTrack.source === 'youtube') return;
-    const baseVolume = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
-    const shouldPlay =
-      currentTrack.status === 'playing' && !(bar?.configuration.globalPaused ?? false);
-    if (!shouldPlay || bar?.configuration.crossfadeEnabled === false) {
-      audio.volume = baseVolume;
+    const activeDeck = activeDeckRef.current;
+    const standbyDeck: 'A' | 'B' = activeDeck === 'A' ? 'B' : 'A';
+    const activeAudio = getDeckEl(activeDeck);
+    const standbyAudio = getDeckEl(standbyDeck);
+    if (!activeAudio || !standbyAudio || !currentTrack || currentTrack.source === 'youtube') {
       return;
     }
 
-    const fadeInFactor = elapsedSec < 1.5 ? Math.max(0.15, elapsedSec / 1.5) : 1;
+    const baseVolume = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    const shouldPlay =
+      currentTrack.status === 'playing' && !(bar?.configuration.globalPaused ?? false);
+    const crossfadeOn = bar?.configuration.crossfadeEnabled !== false;
+
+    // Finish fading out previous deck after handover
+    if (fadingOutDeckRef.current) {
+      const fadeInfo = fadingOutDeckRef.current;
+      const fadingEl = getDeckEl(fadeInfo.deck);
+      const remainingFadeMs = fadeInfo.untilMs - nowMs;
+      if (!fadingEl || remainingFadeMs <= 0 || !shouldPlay) {
+        fadingOutDeckRef.current = null;
+        clearDeckAudio(fadeInfo.deck);
+      } else {
+        fadingEl.volume = Math.max(0, Math.min(1, baseVolume * (remainingFadeMs / 1400) * 0.55));
+      }
+    }
+
+    if (!shouldPlay || !crossfadeOn) {
+      activeAudio.volume = baseVolume;
+      if (!shouldPlay && !standbyAudio.paused && !fadingOutDeckRef.current) {
+        standbyAudio.pause();
+      }
+      return;
+    }
+
     const naturalEnd =
-      audio.duration && Number.isFinite(audio.duration) ? audio.duration : maxDurationSec;
+      activeAudio.duration && Number.isFinite(activeAudio.duration)
+        ? activeAudio.duration
+        : maxDurationSec;
     const effectiveEnd = Math.min(maxDurationSec, naturalEnd);
     const timeToEnd = effectiveEnd - elapsedSec;
-    const fadeOutFactor =
-      timeToEnd >= 0 && timeToEnd < 2 ? Math.max(0.05, timeToEnd / 2) : 1;
 
-    audio.volume = Math.max(0, Math.min(1, baseVolume * Math.min(fadeInFactor, fadeOutFactor)));
+    // Preload next local track into standby deck in final 4.5s
+    if (timeToEnd <= 4.5 && timeToEnd > 0 && upcomingLocalCandidate) {
+      const standbyInfo = deckInfoRef.current[standbyDeck];
+      if (standbyInfo.localId !== upcomingLocalCandidate.trackKey) {
+        fadingOutDeckRef.current = null;
+        deckInfoRef.current[standbyDeck].localId = upcomingLocalCandidate.trackKey;
+        deckInfoRef.current[standbyDeck].trackKey = null;
+        void getLocalAudioRecord(upcomingLocalCandidate.localTrackId).then((rec) => {
+          if (!rec || deckInfoRef.current[standbyDeck].localId !== upcomingLocalCandidate.trackKey) {
+            return;
+          }
+          if (deckInfoRef.current[standbyDeck].objectUrl) {
+            URL.revokeObjectURL(deckInfoRef.current[standbyDeck].objectUrl!);
+          }
+          const url = URL.createObjectURL(rec.blob);
+          deckInfoRef.current[standbyDeck].objectUrl = url;
+          standbyAudio.src = url;
+          standbyAudio.volume = 0;
+        });
+      }
+    }
+
+    const fadeInFactor = elapsedSec < 1.5 ? Math.max(0.18, elapsedSec / 1.5) : 1;
+    let fadeOutFactor = 1;
+
+    if (timeToEnd >= 0 && timeToEnd <= 2.8) {
+      const mixRatio = Math.max(0, Math.min(1, timeToEnd / 2.8));
+      fadeOutFactor = Math.max(0.08, mixRatio);
+
+      // Overlap start standby deck during final 2.5s
+      if (
+        timeToEnd <= 2.5 &&
+        upcomingLocalCandidate &&
+        deckInfoRef.current[standbyDeck].localId === upcomingLocalCandidate.trackKey &&
+        standbyAudio.src &&
+        !fadingOutDeckRef.current
+      ) {
+        const incomingRatio = Math.max(0, Math.min(1, (2.5 - timeToEnd) / 2.5));
+        standbyAudio.volume = Math.max(0, Math.min(1, baseVolume * incomingRatio * 0.75));
+        if (standbyAudio.paused) {
+          void standbyAudio.play().catch(() => {
+            // Browser autoplay restriction handled on active deck unlock
+          });
+        }
+      }
+    }
+
+    activeAudio.volume = Math.max(0, Math.min(1, baseVolume * Math.min(fadeInFactor, fadeOutFactor)));
   }, [
     currentTrack,
     elapsedSec,
     maxDurationSec,
+    nowMs,
+    upcomingLocalCandidate,
     bar?.configuration.volume,
     bar?.configuration.globalPaused,
     bar?.configuration.crossfadeEnabled,
+    clearDeckAudio,
   ]);
 
   const handleUnlockAudio = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    void audio.play().then(() => setNeedsAudioUnlock(false));
+    const activeAudio = getDeckEl(activeDeckRef.current);
+    if (!activeAudio) return;
+    void activeAudio.play().then(() => setNeedsAudioUnlock(false));
   };
 
   const handleCreateOrOpenBar = async (e: React.FormEvent) => {
@@ -520,6 +688,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         request: req,
         nextOrder: shouldAutoStart ? 0 : maxOrder + 1,
         newQueueCount: queue.length + 1,
+        currentQueue: queue,
       });
 
       if (shouldAutoStart) {
@@ -528,13 +697,13 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           ownerUid: bar.ownerUid,
           bar,
           queueItems: [createdItem, ...queue],
-          ambientTracks,
+          ambientTracks: effectiveAmbientTracks,
           stats,
           stopOnly: false,
         });
       }
     },
-    [bar, user, barId, queue, currentTrack, ambientTracks, stats]
+    [bar, user, barId, queue, currentTrack, effectiveAmbientTracks, stats]
   );
 
   // Automatic validation of incoming requests when enabled in Régie settings
@@ -587,6 +756,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const handleCloseEvening = async () => {
     if (!bar || !user) return;
     setClosingEvening(true);
+    const report = buildEveningSummaryReport({
+      history,
+      stats,
+      activePresenceCount,
+    });
     try {
       await closeEveningSession({
         barId,
@@ -594,9 +768,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         pendingRequests,
         queueItems: queue,
       });
+      setEveningSummaryReport(report);
     } finally {
       setClosingEvening(false);
     }
+  };
+
+  const handleToggleTvDedications = () => {
+    const next = !showTvDedications;
+    setShowTvDedications(next);
+    setTvShowDedications(barId, next);
   };
 
   const handleQuickUpdateAnnouncement = async (msg: string) => {
@@ -721,12 +902,31 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   return (
     <div className="flex min-h-screen bg-[#000000] text-zinc-100">
-      {/* Hidden local audio player bound to IndexedDB Blobs */}
+      {/* Dual-deck hidden local audio players bound to IndexedDB Blobs for true crossfade */}
       <audio
-        ref={audioRef}
-        onEnded={() => void handleAdvance(false)}
+        ref={audioRefA}
+        onEnded={() => {
+          if (activeDeckRef.current === 'A') void handleAdvance(false);
+        }}
         onError={() => {
-          setAudioError('Erreur de lecture du fichier audio local. Passage au morceau suivant recommandé.');
+          if (activeDeckRef.current === 'A') {
+            setAudioError(
+              'Erreur de lecture du fichier audio local. Passage au morceau suivant recommandé.'
+            );
+          }
+        }}
+      />
+      <audio
+        ref={audioRefB}
+        onEnded={() => {
+          if (activeDeckRef.current === 'B') void handleAdvance(false);
+        }}
+        onError={() => {
+          if (activeDeckRef.current === 'B') {
+            setAudioError(
+              'Erreur de lecture du fichier audio local. Passage au morceau suivant recommandé.'
+            );
+          }
         }}
       />
 
@@ -768,6 +968,18 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             >
               <HardDrive className="h-4 w-4" />
               <span>Musiques ({localLibrary.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('dynamic')}
+              className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                section === 'dynamic'
+                  ? 'bg-red-600 text-white'
+                  : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Animation & VIP</span>
             </button>
             <button
               type="button"
@@ -951,6 +1163,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               activePresenceCount={activePresenceCount}
               storedAudioIds={storedAudioIds}
               closingEvening={closingEvening}
+              showTvDedications={showTvDedications}
+              onToggleTvDedications={handleToggleTvDedications}
               onAcceptRequest={handleAcceptRequest}
               onAcceptAllPending={handleAcceptAllPending}
               onCloseEvening={handleCloseEvening}
@@ -979,6 +1193,20 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             />
           )}
 
+          {/* SECTION: Dynamic Animation, Promos, Duel, VIP & Schedule */}
+          {section === 'dynamic' && bar && (
+            <RegieDynamicToolsSection
+              barId={barId}
+              bar={bar}
+              localLibrary={localLibrary}
+              queue={queue}
+              promos={promos}
+              duel={duel}
+              schedule={schedule}
+              priorityPasses={priorityPasses}
+            />
+          )}
+
           {/* SECTION: Technical & Settings */}
           {section === 'settings' && configDraft && (
             <RegieSettingsSection
@@ -1003,7 +1231,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
           {/* SECTION: Analytics & History */}
           {section === 'analytics' && (
-            <RegieAnalyticsSection barId={barId} stats={stats} history={history} />
+            <RegieAnalyticsSection
+              barId={barId}
+              stats={stats}
+              history={history}
+              onOpenSummary={() =>
+                setEveningSummaryReport(
+                  buildEveningSummaryReport({history, stats, activePresenceCount})
+                )
+              }
+            />
           )}
         </main>
       </div>
@@ -1011,14 +1248,15 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       {/* Fixed Bottom Navigation on Mobile/Tablet */}
       <nav
         aria-label="Navigation Régie"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-4 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-5 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-md lg:hidden"
       >
         {(
           [
             {id: 'console', label: 'Régie', Icon: Radio},
             {id: 'library', label: 'Musiques', Icon: HardDrive},
+            {id: 'dynamic', label: 'Animation', Icon: Sparkles},
             {id: 'analytics', label: 'Stats', Icon: BarChart3},
-            {id: 'settings', label: 'Technique', Icon: Settings},
+            {id: 'settings', label: 'Réglages', Icon: Settings},
           ] as const
         ).map(({id, label, Icon}) => {
           const active = section === id;
@@ -1027,7 +1265,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               key={id}
               type="button"
               onClick={() => setSection(id)}
-              className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
                 active ? 'text-red-400' : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -1047,6 +1285,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           accountLabel={formatAccountLabel(user.email, staffAccount?.displayName || staffAccount?.username)}
           onChangePassword={changeOwnPassword}
           onClose={() => setShowChangePassword(false)}
+        />
+      )}
+
+      {eveningSummaryReport && bar && (
+        <EveningSummaryModal
+          barName={bar.name}
+          report={eveningSummaryReport}
+          onClose={() => setEveningSummaryReport(null)}
         />
       )}
     </div>

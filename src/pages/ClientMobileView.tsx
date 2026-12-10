@@ -2,11 +2,17 @@ import {
   AlertCircle,
   AlertTriangle,
   Bell,
+  ChevronDown,
+  ChevronUp,
   Disc3,
+  Flame,
   ListMusic,
   Music2,
+  Tag,
+  Ticket,
   UserCheck,
   Users,
+  WifiOff,
   X,
   Youtube,
 } from 'lucide-react';
@@ -34,8 +40,14 @@ import {
   findDuplicateTrackMatch,
   formatDuration,
 } from '../services/mizikiEngine';
+import {
+  REACTION_META,
+  sendLiveReaction,
+  voteInBarDuel,
+} from '../services/venueExtensionsService';
 import {searchYouTubeTracks, YouTubeSearchError} from '../services/youtubeSearch';
 import {
+  LiveReactionKind,
   LocalTrackMetaDocument,
   PlatformConfig,
   QueueItemDocument,
@@ -62,8 +74,20 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     myRequests,
     myVotedQueueIds,
     recentHistory,
+    promos,
+    duel,
+    myDuelVote,
     syncConnected,
   } = useBarPublicSync(barId, user?.uid || null, authReady);
+
+  const [cachedCatalog, setCachedCatalog] = useState<LocalTrackMetaDocument[]>(() => {
+    try {
+      const raw = localStorage.getItem(`rl_miziki_catalog_cache_${barId}`);
+      return raw ? (JSON.parse(raw) as LocalTrackMetaDocument[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [nickname, setNickname] = useState(() => {
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
@@ -72,6 +96,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     return localStorage.getItem(`rl_miziki_table_${barId}`) || '';
   });
   const [dedication, setDedication] = useState('');
+  const [priorityCode, setPriorityCode] = useState('');
+  const [reactionCooldown, setReactionCooldown] = useState(false);
+  const [duelVoting, setDuelVoting] = useState(false);
+  const [promosExpanded, setPromosExpanded] = useState(false);
   const [nickSavedToast, setNickSavedToast] = useState(false);
   const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const [userPickedTab, setUserPickedTab] = useState(false);
@@ -124,12 +152,30 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   }, [barUser?.nickname, nickname]);
 
   useEffect(() => {
+    if (localLibrary.length > 0) {
+      setCachedCatalog(localLibrary);
+      try {
+        localStorage.setItem(
+          `rl_miziki_catalog_cache_${barId}`,
+          JSON.stringify(localLibrary)
+        );
+      } catch {
+        // Ignore quota limits
+      }
+    }
+  }, [localLibrary, barId]);
+
+  const effectiveCatalog = localLibrary.length > 0 ? localLibrary : cachedCatalog;
+  const usingCachedCatalog =
+    localLibrary.length === 0 && cachedCatalog.length > 0 && (!firebaseOnline || !syncConnected);
+
+  useEffect(() => {
     if (barLoading || !bar || userPickedTab) return;
-    const availableCount = localLibrary.filter((t) => t.available).length;
+    const availableCount = effectiveCatalog.filter((t) => t.available).length;
     if (availableCount === 0 && bar.configuration.youtubeEnabled) {
       setActiveTab('youtube');
     }
-  }, [barLoading, bar, localLibrary, userPickedTab]);
+  }, [barLoading, bar, effectiveCatalog, userPickedTab]);
 
   useEffect(() => {
     if (!bar || !user) return;
@@ -280,15 +326,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
   const genres = useMemo(() => {
     const set = new Set<string>(['Tous']);
-    localLibrary.forEach((t) => {
+    effectiveCatalog.forEach((t) => {
       if (t.available) set.add(t.genre);
     });
     return Array.from(set);
-  }, [localLibrary]);
+  }, [effectiveCatalog]);
 
   const filteredLocalTracks = useMemo(() => {
     const term = localFilter.trim().toLowerCase();
-    return localLibrary.filter((t) => {
+    return effectiveCatalog.filter((t) => {
       if (!t.available) return false;
       if (genreFilter !== 'Tous' && t.genre !== genreFilter) return false;
       if (!term) return true;
@@ -298,7 +344,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         t.genre.toLowerCase().includes(term)
       );
     });
-  }, [localLibrary, localFilter, genreFilter]);
+  }, [effectiveCatalog, localFilter, genreFilter]);
 
   const estimatedWaitMin = useMemo(() => {
     if (!bar) return 0;
@@ -388,8 +434,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         localTrackId: track.id,
         dedication: dedication.trim(),
         durationSec: track.durationSec,
+        priorityCode: priorityCode.trim(),
       });
       setDedication('');
+      setPriorityCode('');
       setActionFeedback({type: 'ok', text: `Titre envoyé : « ${track.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -457,8 +505,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         thumbnailUrl: item.thumbnailUrl,
         dedication: dedication.trim(),
         durationSec: item.durationSec || bar.configuration.maxTrackDurationSec,
+        priorityCode: priorityCode.trim(),
       });
       setDedication('');
+      setPriorityCode('');
       setActionFeedback({type: 'ok', text: `Demande envoyée : « ${item.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -467,6 +517,47 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
       });
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleSendReaction = async (kind: LiveReactionKind) => {
+    if (!user || reactionCooldown) return;
+    setReactionCooldown(true);
+    try {
+      await sendLiveReaction({
+        barId,
+        uid: user.uid,
+        clientName: nickname.trim() || 'Invité',
+        kind,
+      });
+      setActionFeedback({
+        type: 'ok',
+        text: `${REACTION_META[kind].emoji} Réaction envoyée sur l’écran TV !`,
+      });
+    } catch {
+      // Ignore non-fatal reaction errors
+    } finally {
+      setTimeout(() => setReactionCooldown(false), 3000);
+    }
+  };
+
+  const handleVoteDuel = async (choice: 'A' | 'B') => {
+    if (!user || !duel || !duel.active || myDuelVote || duelVoting) return;
+    setDuelVoting(true);
+    try {
+      await voteInBarDuel({
+        barId,
+        duel,
+        uid: user.uid,
+        choice,
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Impossible d’enregistrer votre vote.',
+      });
+    } finally {
+      setDuelVoting(false);
     }
   };
 
@@ -771,9 +862,116 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               {bar.publicState.connectedClientsCount}
             </span>
           </div>
+
+          {currentTrack && (
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+              <span className="text-[11px] text-zinc-400">Réagir sur TV :</span>
+              <div className="flex items-center gap-1.5">
+                {(Object.keys(REACTION_META) as LiveReactionKind[]).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={reactionCooldown}
+                    onClick={() => void handleSendReaction(kind)}
+                    aria-label={REACTION_META[kind].label}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-black text-sm hover:border-red-500/40 disabled:opacity-50 cursor-pointer"
+                  >
+                    {REACTION_META[kind].emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Mobile-Only Quick Nickname Inline Prompt if empty */}
+        {/* Active Musical Duel Voting Card */}
+        {duel?.active && (
+          <section className="mb-4 rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <Flame className="h-4 w-4 text-red-400" />
+                <span>Duel en direct : {duel.question}</span>
+              </div>
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                {duel.votesA + duel.votesB} vote{duel.votesA + duel.votesB > 1 ? 's' : ''}
+              </span>
+            </div>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {(['A', 'B'] as const).map((side) => {
+                const opt = side === 'A' ? duel.optionA : duel.optionB;
+                const votes = side === 'A' ? duel.votesA : duel.votesB;
+                const total = duel.votesA + duel.votesB;
+                const pct = total > 0 ? Math.round((votes / total) * 100) : 50;
+                const chosen = myDuelVote === side;
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    disabled={Boolean(myDuelVote) || duelVoting}
+                    onClick={() => void handleVoteDuel(side)}
+                    className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                      chosen
+                        ? 'border-red-500 bg-red-950/35'
+                        : 'border-white/10 bg-black hover:border-red-500/40'
+                    } disabled:cursor-default`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate font-semibold text-white">
+                        {side} · {opt.title}
+                      </span>
+                      <span className="font-mono font-bold text-red-400 tabular-nums">
+                        {pct}%
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-zinc-400">{opt.artist}</p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div className="h-full bg-red-600 transition-all" style={{width: `${pct}%`}} />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Collapsible Bar Promos & Carte */}
+        {promos?.enabled && promos.items.length > 0 && (
+          <section className="mb-4 rounded-2xl border border-white/10 bg-[#0A0A0C]">
+            <button
+              type="button"
+              onClick={() => setPromosExpanded((v) => !v)}
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Tag className="h-3.5 w-3.5 text-red-400" />
+                <span>{promos.headline}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                <span>{promos.items.length} offres</span>
+                {promosExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </button>
+            {promosExpanded && (
+              <div className="divide-y divide-white/10 border-t border-white/10 px-4 py-1">
+                {promos.items.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 py-2 text-xs"
+                  >
+                    <span className="text-zinc-200">{p.title}</span>
+                    <span className="shrink-0 font-mono font-bold text-red-400">{p.price}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Mobile-Only Quick Nickname & VIP Prompt if empty */}
         {activeTab !== 'status' && nickname.trim() === '' && (
           <form
             onSubmit={(e) => void handleSaveNickname(e)}
@@ -828,6 +1026,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               nickname={nickname}
               tableLabel={tableLabel}
               dedication={dedication}
+              priorityCode={priorityCode}
               nickSavedToast={nickSavedToast}
               activeRequest={activeRequest}
               queueLength={queue.length}
@@ -838,9 +1037,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               maxDur={maxDur}
               progressPct={progressPct}
               hideNowPlayingOnMobile={false}
+              reactionCooldown={reactionCooldown}
               onNicknameChange={setNickname}
               onTableLabelChange={setTableLabel}
               onDedicationChange={setDedication}
+              onPriorityCodeChange={setPriorityCode}
+              onSendReaction={handleSendReaction}
               onSaveNickname={handleSaveNickname}
               onCancelPending={handleCancelPending}
             />
@@ -862,7 +1064,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                Musiques du DJ ({localLibrary.filter((t) => t.available).length})
+                Musiques du DJ ({effectiveCatalog.filter((t) => t.available).length})
               </button>
               <button
                 type="button"
@@ -893,6 +1095,31 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                 À suivre ({queue.length})
               </button>
             </div>
+
+            {usingCachedCatalog && (
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-950/25 px-3.5 py-2 text-xs text-amber-200">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span>Réseau faible : catalogue DJ chargé depuis le cache hors ligne.</span>
+              </div>
+            )}
+
+            {priorityCode.trim().length >= 4 && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3.5 py-2 text-xs text-amber-200">
+                <span className="flex items-center gap-2">
+                  <Ticket className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>
+                    Code VIP <strong className="font-mono">{priorityCode}</strong> prêt pour votre prochain choix
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPriorityCode('')}
+                  className="text-[11px] underline hover:text-white cursor-pointer"
+                >
+                  Effacer
+                </button>
+              </div>
+            )}
 
             {desktopRightTab !== 'queue' && nickname.trim() === '' && canSubmitNewRequest && (
               <button
@@ -936,7 +1163,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
             {desktopRightTab === 'local' && (
               <ClientLocalCatalogTab
-                totalLocalCount={localLibrary.length}
+                totalLocalCount={effectiveCatalog.length}
                 filteredTracks={filteredLocalTracks}
                 genres={genres}
                 localFilter={localFilter}

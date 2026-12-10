@@ -1,5 +1,6 @@
 import {LogOut} from 'lucide-react';
 import React from 'react';
+import gabonNeighborhoodBarScene from '../../assets/images/gabon_neighborhood_bar_scene_1796891011466.jpg';
 import {BrandMark} from '../BrandMark';
 import {IdentifierLoginForm} from '../IdentifierLoginForm';
 
@@ -19,39 +20,72 @@ export const RegieAuthGate: React.FC<RegieAuthGateProps> = ({
   onExit,
 }) => {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#000000] p-4 sm:p-6 text-zinc-100">
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8 shadow-2xl">
-        <BrandMark size="lg" />
-        <div className="mt-4">
-          <h1 className="font-display text-xl font-bold text-white">Régie DJ & Modération</h1>
-          <p className="text-xs text-zinc-400">Accès gérant & DJ sécurisé</p>
-        </div>
-        <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-          Connectez-vous avec l’identifiant et le mot de passe créés par le SuperAdmin pour ouvrir la régie musicale.
-        </p>
-
-        <div className="mt-5">
-          <IdentifierLoginForm
-            submitLabel="Ouvrir la Régie"
-            identifierPlaceholder="Ex : dj-salon ou gerant-salon"
-            busy={authBusy}
-            error={authError}
-            helperText="Compte gérant ou DJ créé depuis la console SuperAdmin."
-            onSubmit={async (identifier, password) => {
-              await onSignInCredentials(identifier, password);
-            }}
-            onOptionalGoogle={onSignInGoogle}
-            googleLabel="Ou continuer avec Google"
+    <div className="flex min-h-screen items-center justify-center bg-[#000000] p-4 sm:p-8 text-zinc-100">
+      <div className="grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-3xl border border-white/10 bg-[#0A0A0C] shadow-2xl lg:grid-cols-12">
+        {/* Left Side: Authentic Gabonese Neighborhood Bar Scene */}
+        <div className="relative min-h-[220px] overflow-hidden bg-[#07070A] sm:min-h-[280px] lg:col-span-6 lg:min-h-[560px]">
+          <div
+            className="absolute inset-0 bg-[radial-gradient(circle_at_35%_30%,rgba(239,68,68,0.18),transparent_60%)]"
+            aria-hidden="true"
           />
+          <img
+            src={gabonNeighborhoodBarScene}
+            alt="Ambiance conviviale dans un bar-buvette de quartier au Gabon avec ordinateur portable, enceinte, écran TV et clients"
+            referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="async"
+            className="absolute inset-0 z-0 h-full w-full object-cover object-center"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/90 via-black/35 to-black/15 lg:bg-gradient-to-tr lg:from-black/90 lg:via-black/25 lg:to-transparent"
+            aria-hidden="true"
+          />
+          <div className="relative z-20 flex h-full flex-col justify-end p-5 sm:p-7">
+            <p className="text-xs font-semibold text-red-400">
+              Ambiance de quartier · Gabon
+            </p>
+            <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-zinc-200 text-balance">
+              Un ordinateur ou téléphone en régie, une enceinte, un écran TV et toute la bonne humeur de la salle.
+            </p>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onExit}
-          className="mt-3 w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
-        >
-          Retour à l’accueil
-        </button>
+        {/* Right Side: Regie DJ Identification */}
+        <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-6 lg:p-10">
+          <BrandMark size="lg" />
+          <div className="mt-4">
+            <h1 className="font-display text-xl font-bold text-white text-balance">
+              Régie DJ & Modération
+            </h1>
+            <p className="text-xs text-zinc-400">Accès gérant & DJ sécurisé</p>
+          </div>
+          <p className="mt-4 text-sm leading-relaxed text-zinc-300">
+            Connectez-vous avec l’identifiant et le mot de passe créés par le SuperAdmin pour ouvrir la régie musicale.
+          </p>
+
+          <div className="mt-5">
+            <IdentifierLoginForm
+              submitLabel="Ouvrir la Régie"
+              identifierPlaceholder="Ex : dj-salon ou gerant-salon"
+              busy={authBusy}
+              error={authError}
+              helperText="Compte gérant ou DJ créé depuis la console SuperAdmin."
+              onSubmit={async (identifier, password) => {
+                await onSignInCredentials(identifier, password);
+              }}
+              onOptionalGoogle={onSignInGoogle}
+              googleLabel="Ou continuer avec Google"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onExit}
+            className="mt-3 min-h-[42px] w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+          >
+            Retour à l’accueil
+          </button>
+        </div>
       </div>
     </div>
   );

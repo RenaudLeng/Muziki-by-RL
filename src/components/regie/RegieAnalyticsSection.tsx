@@ -1,4 +1,4 @@
-import {Trash2} from 'lucide-react';
+import {FileBarChart2, Trash2} from 'lucide-react';
 import React from 'react';
 import {clearSingleHistory} from '../../services/mizikiEngine';
 import {BarStatisticsDocument, HistoryEntryDocument} from '../../types/miziki';
@@ -7,15 +7,38 @@ interface RegieAnalyticsSectionProps {
   barId: string;
   stats: BarStatisticsDocument | null;
   history: HistoryEntryDocument[];
+  onOpenSummary?: () => void;
 }
 
 export const RegieAnalyticsSection: React.FC<RegieAnalyticsSectionProps> = ({
   barId,
   stats,
   history,
+  onOpenSummary,
 }) => {
   return (
     <div className="space-y-6">
+      {onOpenSummary && (
+        <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0A0A0C] px-5 py-3.5">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-white">
+              Rapport de soirée en direct
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Consultez ou copiez le récapitulatif complet de la session.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSummary}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer whitespace-nowrap"
+          >
+            <FileBarChart2 className="h-3.5 w-3.5" />
+            <span>Voir le bilan</span>
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5">
           <p className="text-xs text-zinc-400">Titres joués</p>

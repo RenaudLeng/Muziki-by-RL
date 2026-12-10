@@ -82,6 +82,7 @@ export interface TrackRequestDocument {
   dedication?: string;
   durationSec: number;
   status: RequestStatus;
+  isPriority?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -104,6 +105,7 @@ export interface QueueItemDocument {
   durationSec: number;
   order: number;
   likesCount?: number;
+  isPriority?: boolean;
   createdAt?: unknown;
 }
 
@@ -239,3 +241,106 @@ export interface SuperAdminBarOverview {
   ownerEmail: string;
   totalPlays: number;
 }
+
+export type LiveReactionKind = 'fire' | 'clap' | 'dance' | 'love';
+
+export interface LiveReactionDocument {
+  id: string;
+  barId: string;
+  uid: string;
+  clientName: string;
+  kind: LiveReactionKind;
+  createdAt?: unknown;
+}
+
+export interface BarPromoItem {
+  id: string;
+  title: string;
+  price: string;
+  note?: string;
+}
+
+export interface BarPromosExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'promos';
+  enabled: boolean;
+  headline: string;
+  items: BarPromoItem[];
+  updatedAt?: unknown;
+}
+
+export interface DuelTrackOption {
+  title: string;
+  artist: string;
+  source: RequestTrackSource;
+  localTrackId?: string;
+  youtubeVideoId?: string;
+  durationSec: number;
+}
+
+export interface BarDuelExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'duel';
+  roundId: string;
+  active: boolean;
+  question: string;
+  optionA: DuelTrackOption;
+  optionB: DuelTrackOption;
+  votesA: number;
+  votesB: number;
+  endsAtMs: number;
+  winner?: 'A' | 'B' | null;
+  updatedAt?: unknown;
+}
+
+export interface DuelVoteDocument {
+  id: string;
+  barId: string;
+  roundId: string;
+  uid: string;
+  choice: 'A' | 'B';
+  createdAt?: unknown;
+}
+
+export interface AmbientScheduleSlot {
+  id: string;
+  label: string;
+  startHour: number;
+  endHour: number;
+  genres: string[];
+}
+
+export interface BarScheduleExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'schedule';
+  enabled: boolean;
+  slots: AmbientScheduleSlot[];
+  updatedAt?: unknown;
+}
+
+export interface PriorityPassDocument {
+  id: string;
+  barId: string;
+  ownerUid: string;
+  code: string;
+  label: string;
+  used: boolean;
+  usedByUid?: string | null;
+  usedByName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface EveningSummaryReport {
+  closedAtMs: number;
+  totalPlays: number;
+  clientPlays: number;
+  ambientPlays: number;
+  activeClients: number;
+  topTracks: TopTrackStat[];
+  peakHourLabel: string;
+}
+

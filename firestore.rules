@@ -165,7 +165,7 @@ service cloud.firestore {
 
     function isValidTrackRequest(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'nickname', 'title', 'artist', 'source', 'durationSec', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'nickname', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'status', 'isPriority', 'createdAt', 'updatedAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.uid)
@@ -180,13 +180,14 @@ service cloud.firestore {
         && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.status in ['pending', 'queued', 'playing', 'completed', 'rejected', 'cancelled']
+        && (!('isPriority' in data) || data.isPriority is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidQueueItem(data) {
       return data.keys().hasAll(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'title', 'artist', 'source', 'durationSec', 'order', 'createdAt'])
-        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'order', 'likesCount', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'requestId', 'clientUid', 'clientName', 'tableLabel', 'title', 'artist', 'source', 'youtubeVideoId', 'localTrackId', 'thumbnailUrl', 'dedication', 'durationSec', 'order', 'likesCount', 'isPriority', 'createdAt'])
         && isValidId(data.barId)
         && isValidId(data.ownerUid)
         && isValidId(data.requestId)
@@ -203,6 +204,7 @@ service cloud.firestore {
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.order is number && data.order >= 0
         && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 500))
+        && (!('isPriority' in data) || data.isPriority is bool)
         && data.createdAt is timestamp;
     }
 
@@ -332,6 +334,90 @@ service cloud.firestore {
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
         && data.details is string && data.details.size() >= 1 && data.details.size() <= 280
         && data.createdAt is timestamp;
+    }
+
+    function isValidReaction(data) {
+      return data.keys().hasAll(['barId', 'uid', 'clientName', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'uid', 'clientName', 'kind', 'createdAt'])
+        && isValidId(data.barId)
+        && isValidId(data.uid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 40
+        && data.kind in ['fire', 'clap', 'dance', 'love']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDuelOption(opt) {
+      return opt is map
+        && opt.keys().hasAll(['title', 'artist', 'source', 'durationSec'])
+        && opt.keys().hasOnly(['title', 'artist', 'source', 'localTrackId', 'youtubeVideoId', 'durationSec'])
+        && opt.title is string && opt.title.size() >= 1 && opt.title.size() <= 160
+        && opt.artist is string && opt.artist.size() >= 1 && opt.artist.size() <= 120
+        && opt.source in ['local', 'youtube']
+        && isValidOptionalString(opt, 'localTrackId', 128)
+        && isValidOptionalString(opt, 'youtubeVideoId', 32)
+        && opt.durationSec is number && opt.durationSec >= 0 && opt.durationSec <= 7200;
+    }
+
+    function isValidBarExtension(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'extType', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.updatedAt is timestamp
+        && (
+          (
+            data.extType == 'promos'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'items', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'items', 'updatedAt'])
+            && data.enabled is bool
+            && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 80
+            && data.items is list && data.items.size() <= 8
+            && (data.items.size() == 0 || (data.items[0] is map && data.items[0].keys().hasOnly(['id', 'title', 'price', 'note'])))
+          ) || (
+            data.extType == 'duel'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'roundId', 'active', 'question', 'optionA', 'optionB', 'votesA', 'votesB', 'endsAtMs', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'roundId', 'active', 'question', 'optionA', 'optionB', 'votesA', 'votesB', 'endsAtMs', 'winner', 'updatedAt'])
+            && isValidId(data.roundId)
+            && data.active is bool
+            && data.question is string && data.question.size() >= 1 && data.question.size() <= 80
+            && isValidDuelOption(data.optionA)
+            && isValidDuelOption(data.optionB)
+            && data.votesA is int && data.votesA >= 0 && data.votesA <= 10000
+            && data.votesB is int && data.votesB >= 0 && data.votesB <= 10000
+            && data.endsAtMs is number && data.endsAtMs >= 0
+            && (!('winner' in data) || data.winner == null || data.winner in ['A', 'B'])
+          ) || (
+            data.extType == 'schedule'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'slots', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'slots', 'updatedAt'])
+            && data.enabled is bool
+            && data.slots is list && data.slots.size() <= 6
+            && (data.slots.size() == 0 || (data.slots[0] is map && data.slots[0].keys().hasOnly(['id', 'label', 'startHour', 'endHour', 'genres'])))
+          )
+        );
+    }
+
+    function isValidDuelVote(data) {
+      return data.keys().hasAll(['barId', 'roundId', 'uid', 'choice', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'roundId', 'uid', 'choice', 'createdAt'])
+        && isValidId(data.barId)
+        && isValidId(data.roundId)
+        && isValidId(data.uid)
+        && data.choice in ['A', 'B']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPriorityPass(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'code', 'label', 'used', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'code', 'label', 'used', 'usedByUid', 'usedByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 12 && data.code.matches('^[A-Z0-9]+$')
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.used is bool
+        && (!('usedByUid' in data) || data.usedByUid == null || isValidId(data.usedByUid))
+        && isValidOptionalString(data, 'usedByName', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -717,6 +803,97 @@ service cloud.firestore {
           && incoming().lastSeenAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastSeenAt']);
         allow delete: if isValidId(barId) && isValidId(uid) && (request.auth.uid == uid || isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /reactions/{reactionId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(reactionId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isSignedIn() && isValidId(barId) && isValidId(reactionId)
+          && isValidReaction(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && barExists(barId);
+        allow update: if false;
+        allow delete: if isValidId(barId) && isValidId(reactionId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /extensions/{extId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule'] && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId;
+        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule']
+          && isBarOwner(barId)
+          && isValidBarExtension(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && incoming().extType == extId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule']
+          && isValidBarExtension(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().extType == existing().extType
+          && incoming().updatedAt == request.time
+          && (
+            isBarOwner(barId) || isSuperAdmin() || (
+              isSignedIn()
+              && extId == 'duel'
+              && existing().active == true
+              && incoming().diff(existing()).affectedKeys().hasAny(['votesA', 'votesB'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['votesA', 'votesB', 'updatedAt'])
+              && incoming().roundId == existing().roundId
+              && existsAfter(/databases/$(database)/documents/bars/$(barId)/duelVotes/$(existing().roundId + '_' + request.auth.uid))
+              && !exists(/databases/$(database)/documents/bars/$(barId)/duelVotes/$(existing().roundId + '_' + request.auth.uid))
+              && (
+                (incoming().votesA == existing().votesA + 1 && incoming().votesB == existing().votesB) ||
+                (incoming().votesB == existing().votesB + 1 && incoming().votesA == existing().votesA)
+              )
+            )
+          );
+        allow delete: if isValidId(barId) && isValidId(extId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /duelVotes/{voteId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(voteId) && (resource == null || resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(voteId)
+          && isValidDuelVote(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && voteId == incoming().roundId + '_' + request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/bars/$(barId)/extensions/duel)
+          && get(/databases/$(database)/documents/bars/$(barId)/extensions/duel).data.active == true
+          && get(/databases/$(database)/documents/bars/$(barId)/extensions/duel).data.roundId == incoming().roundId;
+        allow update: if false;
+        allow delete: if isValidId(barId) && isValidId(voteId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /priorityPasses/{passId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(passId) && barExists(barId);
+        allow list: if isSignedIn() && resource.data.barId == barId && (isBarOwner(barId) || isSuperAdmin());
+        allow create: if isValidId(barId) && isValidId(passId) && isBarOwner(barId)
+          && isValidPriorityPass(incoming())
+          && incoming().barId == barId
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && incoming().code == passId
+          && incoming().used == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(barId) && isValidId(passId)
+          && isValidPriorityPass(incoming())
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().code == existing().code
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().used == false
+          && incoming().used == true
+          && incoming().usedByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedByName', 'updatedAt']);
+        allow delete: if isValidId(barId) && isValidId(passId) && (isBarOwner(barId) || isSuperAdmin());
       }
     }
   }

@@ -7,20 +7,32 @@ import {
 } from 'firebase/firestore';
 import {useEffect, useState} from 'react';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {loadLocalAmbientSchedule} from '../services/venueExtensionsService';
 import {
   AmbientTrackDocument,
   BarDocument,
+  BarDuelExtension,
+  BarPromosExtension,
+  BarScheduleExtension,
   BarStatisticsDocument,
   BarUserDocument,
+  DuelVoteDocument,
   HistoryEntryDocument,
+  LiveReactionDocument,
   LocalTrackMetaDocument,
+  PriorityPassDocument,
   QueueItemDocument,
   QueueVoteDocument,
   TrackRequestDocument,
 } from '../types/miziki';
 
 function timestampToMs(ts: unknown): number {
-  if (ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as {toMillis: () => number}).toMillis === 'function') {
+  if (
+    ts &&
+    typeof ts === 'object' &&
+    'toMillis' in ts &&
+    typeof (ts as {toMillis: () => number}).toMillis === 'function'
+  ) {
     return (ts as {toMillis: () => number}).toMillis();
   }
   return 0;
@@ -36,6 +48,10 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
   const [myRequests, setMyRequests] = useState<TrackRequestDocument[]>([]);
   const [myVotedQueueIds, setMyVotedQueueIds] = useState<Set<string>>(new Set());
   const [recentHistory, setRecentHistory] = useState<HistoryEntryDocument[]>([]);
+  const [promos, setPromos] = useState<BarPromosExtension | null>(null);
+  const [duel, setDuel] = useState<BarDuelExtension | null>(null);
+  const [myDuelVote, setMyDuelVote] = useState<'A' | 'B' | null>(null);
+  const [reactions, setReactions] = useState<LiveReactionDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
@@ -82,6 +98,9 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       setMyRequests([]);
       setMyVotedQueueIds(new Set());
       setRecentHistory([]);
+      setPromos(null);
+      setDuel(null);
+      setReactions([]);
       return;
     }
 
@@ -173,6 +192,39 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       }
     );
 
+    // Non-blocking live listeners for dynamic venue modules
+    const unsubPromos = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'promos'),
+      (snap) => {
+        setPromos(snap.exists() ? (snap.data() as BarPromosExtension) : null);
+      },
+      () => {
+        // Non-blocking until extension rules are active
+      }
+    );
+
+    const unsubDuel = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'duel'),
+      (snap) => {
+        setDuel(snap.exists() ? (snap.data() as BarDuelExtension) : null);
+      },
+      () => {
+        // Non-blocking until extension rules are active
+      }
+    );
+
+    const unsubReactions = onSnapshot(
+      query(collection(db, 'bars', barId, 'reactions'), where('barId', '==', barId)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as LiveReactionDocument));
+        list.sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
+        setReactions(list.slice(0, 20));
+      },
+      () => {
+        // Non-blocking until reaction rules are active
+      }
+    );
+
     return () => {
       unsubQueue();
       unsubLib();
@@ -180,8 +232,34 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       unsubReqs();
       unsubVotes();
       unsubHistory();
+      unsubPromos();
+      unsubDuel();
+      unsubReactions();
     };
   }, [barId, uid, barLoading, barNotFound, bar?.slug]);
+
+  useEffect(() => {
+    if (!barId || !uid || !duel?.roundId) {
+      setMyDuelVote(null);
+      return;
+    }
+    const voteRef = doc(db, 'bars', barId, 'duelVotes', `${duel.roundId}_${uid}`);
+    const unsub = onSnapshot(
+      voteRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as DuelVoteDocument;
+          setMyDuelVote(data.choice || null);
+        } else {
+          setMyDuelVote(null);
+        }
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+    return () => unsub();
+  }, [barId, uid, duel?.roundId]);
 
   return {
     bar,
@@ -193,6 +271,10 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
     myRequests,
     myVotedQueueIds,
     recentHistory,
+    promos,
+    duel,
+    myDuelVote,
+    reactions,
     syncConnected,
   };
 }
@@ -211,6 +293,12 @@ export function useBarRegieSync(
   const [history, setHistory] = useState<HistoryEntryDocument[]>([]);
   const [stats, setStats] = useState<BarStatisticsDocument | null>(null);
   const [activePresenceCount, setActivePresenceCount] = useState(0);
+  const [promos, setPromos] = useState<BarPromosExtension | null>(null);
+  const [duel, setDuel] = useState<BarDuelExtension | null>(null);
+  const [schedule, setSchedule] = useState<BarScheduleExtension | null>(() =>
+    barId ? loadLocalAmbientSchedule(barId) : null
+  );
+  const [priorityPasses, setPriorityPasses] = useState<PriorityPassDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
@@ -220,6 +308,7 @@ export function useBarRegieSync(
       return;
     }
     setLoading(true);
+    setSchedule(loadLocalAmbientSchedule(barId));
 
     const unsubBar = onSnapshot(
       doc(db, 'bars', barId),
@@ -256,6 +345,9 @@ export function useBarRegieSync(
       setHistory([]);
       setStats(null);
       setActivePresenceCount(0);
+      setPromos(null);
+      setDuel(null);
+      setPriorityPasses([]);
       return;
     }
 
@@ -267,7 +359,11 @@ export function useBarRegieSync(
       ),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as TrackRequestDocument));
-        list.sort((a, b) => timestampToMs(a.createdAt) - timestampToMs(b.createdAt));
+        list.sort((a, b) => {
+          const priDiff = Number(Boolean(b.isPriority)) - Number(Boolean(a.isPriority));
+          if (priDiff !== 0) return priDiff;
+          return timestampToMs(a.createdAt) - timestampToMs(b.createdAt);
+        });
         setRequests(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/requests`)
@@ -308,7 +404,7 @@ export function useBarRegieSync(
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as HistoryEntryDocument));
         list.sort((a, b) => timestampToMs(b.playedAt) - timestampToMs(a.playedAt));
-        setHistory(list.slice(0, 30));
+        setHistory(list.slice(0, 40));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/history`)
     );
@@ -341,6 +437,54 @@ export function useBarRegieSync(
       (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/presence`)
     );
 
+    // Non-blocking listeners for dynamic extensions & VIP passes
+    const unsubPromos = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'promos'),
+      (snap) => {
+        setPromos(snap.exists() ? (snap.data() as BarPromosExtension) : null);
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+
+    const unsubDuel = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'duel'),
+      (snap) => {
+        setDuel(snap.exists() ? (snap.data() as BarDuelExtension) : null);
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+
+    const unsubSchedule = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'schedule'),
+      (snap) => {
+        if (snap.exists()) {
+          setSchedule(snap.data() as BarScheduleExtension);
+        }
+      },
+      () => {
+        // Non-blocking fallback (localStorage already loaded)
+      }
+    );
+
+    const unsubPasses = onSnapshot(
+      query(collection(db, 'bars', barId, 'priorityPasses'), where('barId', '==', barId)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as PriorityPassDocument));
+        list.sort((a, b) => {
+          if (a.used !== b.used) return Number(a.used) - Number(b.used);
+          return timestampToMs(b.createdAt) - timestampToMs(a.createdAt);
+        });
+        setPriorityPasses(list);
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+
     return () => {
       unsubReqs();
       unsubQueue();
@@ -349,6 +493,10 @@ export function useBarRegieSync(
       unsubHistory();
       unsubStats();
       unsubPresence();
+      unsubPromos();
+      unsubDuel();
+      unsubSchedule();
+      unsubPasses();
     };
   }, [barId, operatorUid, barOwnerUid, isOwnedBar]);
 
@@ -362,6 +510,10 @@ export function useBarRegieSync(
     history,
     stats,
     activePresenceCount,
+    promos,
+    duel,
+    schedule,
+    priorityPasses,
     syncConnected,
   };
 }

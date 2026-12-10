@@ -13,6 +13,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
+import gabonNeighborhoodBarScene from '../assets/images/gabon_neighborhood_bar_scene_1796891011466.jpg';
 import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
@@ -269,37 +270,68 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
         {!authReady ? (
           <p className="mt-8 text-sm text-zinc-400">Vérification de votre session...</p>
         ) : !isManagerSignedIn ? (
-          <section className="mt-8 max-w-lg rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8">
-            <h2 className="font-display text-xl font-bold text-white sm:text-2xl">
-              Connexion Gérant & DJ
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-              Entrez l’identifiant et le mot de passe fournis par le SuperAdmin pour ouvrir la régie et l’écran TV.
-            </p>
-
-            <div className="mt-5">
-              <IdentifierLoginForm
-                submitLabel="Accéder à mon espace"
-                identifierPlaceholder="Ex : gerant-salon ou dj-salon"
-                busy={authBusy}
-                error={authError}
-                onSubmit={async (identifier, password) => {
-                  await signInWithCredentials(identifier, password);
-                }}
-                onOptionalGoogle={signInGoogle}
-                googleLabel="Ou continuer avec Google"
+          <section className="mt-8 grid grid-cols-1 overflow-hidden rounded-3xl border border-white/10 bg-[#0A0A0C] shadow-2xl lg:grid-cols-12">
+            {/* Left Side: Authentic Gabonese Neighborhood Bar Scene */}
+            <div className="relative min-h-[240px] overflow-hidden bg-[#07070A] sm:min-h-[300px] lg:col-span-6 lg:min-h-[540px]">
+              <div
+                className="absolute inset-0 bg-[radial-gradient(circle_at_35%_30%,rgba(239,68,68,0.18),transparent_60%)]"
+                aria-hidden="true"
               />
+              <img
+                src={gabonNeighborhoodBarScene}
+                alt="Ambiance conviviale dans un bar-buvette de quartier au Gabon avec ordinateur portable, enceinte, écran TV et clients"
+                referrerPolicy="no-referrer"
+                loading="eager"
+                decoding="async"
+                className="absolute inset-0 z-0 h-full w-full object-cover object-center"
+              />
+              <div
+                className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/90 via-black/35 to-black/15 lg:bg-gradient-to-tr lg:from-black/90 lg:via-black/25 lg:to-transparent"
+                aria-hidden="true"
+              />
+              <div className="relative z-20 flex h-full flex-col justify-end p-5 sm:p-7">
+                <p className="text-xs font-semibold text-red-400">
+                  Ambiance de quartier · Gabon
+                </p>
+                <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-zinc-200 text-balance">
+                  Même dans un maquis ou une buvette simple où il fait bon vivre, la régie musicale, l’enceinte et les envies des clients s’animent ensemble.
+                </p>
+              </div>
             </div>
 
-            <div className="mt-4 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={() => onNavigate('sandbox', '')}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
-              >
-                <FlaskConical className="h-4 w-4 text-amber-400" />
-                <span>Tester librement sans compte</span>
-              </button>
+            {/* Right Side: Manager & DJ Identification Form */}
+            <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-6 lg:p-10">
+              <h2 className="font-display text-xl font-bold text-white sm:text-2xl text-balance">
+                Connexion Gérant & DJ
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                Entrez l’identifiant et le mot de passe fournis par le SuperAdmin pour ouvrir la régie et l’écran TV.
+              </p>
+
+              <div className="mt-5">
+                <IdentifierLoginForm
+                  submitLabel="Accéder à mon espace"
+                  identifierPlaceholder="Ex : gerant-salon ou dj-salon"
+                  busy={authBusy}
+                  error={authError}
+                  onSubmit={async (identifier, password) => {
+                    await signInWithCredentials(identifier, password);
+                  }}
+                  onOptionalGoogle={signInGoogle}
+                  googleLabel="Ou continuer avec Google"
+                />
+              </div>
+
+              <div className="mt-4 border-t border-white/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('sandbox', '')}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+                >
+                  <FlaskConical className="h-4 w-4 text-amber-400" />
+                  <span>Tester librement sans compte</span>
+                </button>
+              </div>
             </div>
           </section>
         ) : staffAccount && !staffAccount.active ? (

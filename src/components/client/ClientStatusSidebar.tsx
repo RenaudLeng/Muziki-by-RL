@@ -1,13 +1,15 @@
-import {Disc3, MapPin, MessageSquareQuote, Timer, User, Users} from 'lucide-react';
+import {Disc3, MapPin, MessageSquareQuote, Ticket, Timer, User, Users} from 'lucide-react';
 import React from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
-import {BarDocument, TrackRequestDocument} from '../../types/miziki';
+import {REACTION_META} from '../../services/venueExtensionsService';
+import {BarDocument, LiveReactionKind, TrackRequestDocument} from '../../types/miziki';
 
 interface ClientStatusSidebarProps {
   bar: BarDocument;
   nickname: string;
   tableLabel?: string;
   dedication: string;
+  priorityCode?: string;
   nickSavedToast: boolean;
   activeRequest: TrackRequestDocument | null;
   queueLength: number;
@@ -18,9 +20,12 @@ interface ClientStatusSidebarProps {
   maxDur: number;
   progressPct: number;
   hideNowPlayingOnMobile?: boolean;
+  reactionCooldown?: boolean;
   onNicknameChange: (val: string) => void;
   onTableLabelChange?: (val: string) => void;
   onDedicationChange: (val: string) => void;
+  onPriorityCodeChange?: (val: string) => void;
+  onSendReaction?: (kind: LiveReactionKind) => Promise<void>;
   onSaveNickname: (e: React.FormEvent) => Promise<void>;
   onCancelPending: () => Promise<void>;
 }
@@ -30,6 +35,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   nickname,
   tableLabel = '',
   dedication,
+  priorityCode = '',
   nickSavedToast,
   activeRequest,
   queueLength,
@@ -40,9 +46,12 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   maxDur,
   progressPct,
   hideNowPlayingOnMobile = false,
+  reactionCooldown = false,
   onNicknameChange,
   onTableLabelChange,
   onDedicationChange,
+  onPriorityCodeChange,
+  onSendReaction,
   onSaveNickname,
   onCancelPending,
 }) => {
@@ -113,6 +122,26 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                 <span>{formatDuration(maxDur)}</span>
               </div>
             </div>
+
+            {onSendReaction && (
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                <span className="text-[11px] text-zinc-400">Réagir sur la TV :</span>
+                <div className="flex items-center gap-1.5">
+                  {(Object.keys(REACTION_META) as LiveReactionKind[]).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={reactionCooldown}
+                      onClick={() => void onSendReaction(kind)}
+                      title={REACTION_META[kind].label}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-black text-base hover:border-red-500/40 hover:bg-white/5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {REACTION_META[kind].emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="mt-4 flex items-center gap-3 py-2 text-sm text-zinc-400">
@@ -122,7 +151,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
         )}
       </section>
 
-      {/* Nickname & Dedication Form */}
+      {/* Nickname, Dedication & VIP Code Form */}
       <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
         <form onSubmit={(e) => void onSaveNickname(e)}>
           <label
@@ -191,6 +220,29 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
             className="mt-2 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
           />
         </div>
+
+        {onPriorityCodeChange && (
+          <div className="mt-4 border-t border-white/10 pt-4">
+            <label
+              htmlFor="client-priority-code"
+              className="flex items-center gap-2 text-xs font-medium text-amber-300"
+            >
+              <Ticket className="h-3.5 w-3.5" />
+              <span>Code VIP Comptoir (coupe-file, facultatif)</span>
+            </label>
+            <input
+              id="client-priority-code"
+              type="text"
+              maxLength={12}
+              value={priorityCode}
+              onChange={(e) =>
+                onPriorityCodeChange(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+              }
+              placeholder="Ex : K7P2"
+              className="mt-2 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2 font-mono text-sm uppercase tracking-widest text-amber-200 placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+        )}
       </section>
 
       {/* Client Request Tracking & Fairness Rules */}

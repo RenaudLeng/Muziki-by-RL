@@ -8,8 +8,10 @@ import {
   Heart,
   ListMusic,
   Megaphone,
+  MessageSquareQuote,
   Moon,
   Play,
+  Ticket,
   Trash2,
   Users,
   X,
@@ -32,6 +34,8 @@ interface RegieConsoleSectionProps {
   activePresenceCount: number;
   storedAudioIds?: Set<string>;
   closingEvening?: boolean;
+  showTvDedications?: boolean;
+  onToggleTvDedications?: () => void;
   onAcceptRequest: (req: TrackRequestDocument, startImmediately?: boolean) => Promise<void>;
   onAcceptAllPending: () => Promise<void>;
   onCloseEvening?: () => Promise<void>;
@@ -47,6 +51,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
   activePresenceCount,
   storedAudioIds,
   closingEvening = false,
+  showTvDedications = true,
+  onToggleTvDedications,
   onAcceptRequest,
   onAcceptAllPending,
   onCloseEvening,
@@ -107,8 +113,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      {(onQuickUpdateAnnouncement || onCloseEvening) && (
-        <section className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:flex-row sm:items-center sm:justify-between">
+      {(onQuickUpdateAnnouncement || onCloseEvening || onToggleTvDedications) && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           {onQuickUpdateAnnouncement && (
             <form
               onSubmit={(e) => void handleSaveQuickAnnouncement(e)}
@@ -145,41 +151,59 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
             </form>
           )}
 
-          {onCloseEvening && (
-            <div className="flex items-center gap-2 shrink-0">
-              {!confirmClose ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClose(true)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-red-500/35 bg-red-600/10 px-4 text-xs font-semibold text-red-300 hover:bg-red-600/20 whitespace-nowrap cursor-pointer"
-                >
-                  <Moon className="h-3.5 w-3.5" />
-                  <span>Clôturer la soirée</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onToggleTvDedications && (
+              <button
+                type="button"
+                onClick={onToggleTvDedications}
+                title="Afficher ou masquer les dédicaces sur l’écran TV"
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  showTvDedications
+                    ? 'border-white/15 bg-black text-zinc-200 hover:bg-white/10'
+                    : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                }`}
+              >
+                <MessageSquareQuote className="h-3.5 w-3.5 text-red-400" />
+                <span>{showTvDedications ? 'Dédicaces TV : ON' : 'Dédicaces TV : Masquées'}</span>
+              </button>
+            )}
+
+            {onCloseEvening && (
+              <>
+                {!confirmClose ? (
                   <button
                     type="button"
-                    disabled={closingEvening}
-                    onClick={() => {
-                      void onCloseEvening().finally(() => setConfirmClose(false));
-                    }}
-                    className="min-h-[44px] rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                    onClick={() => setConfirmClose(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-red-500/35 bg-red-600/10 px-4 text-xs font-semibold text-red-300 hover:bg-red-600/20 whitespace-nowrap cursor-pointer"
                   >
-                    {closingEvening ? 'Clôture...' : 'Confirmer clôture'}
+                    <Moon className="h-3.5 w-3.5" />
+                    <span>Clôturer la soirée</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={closingEvening}
-                    onClick={() => setConfirmClose(false)}
-                    className="min-h-[44px] rounded-xl border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/5 whitespace-nowrap cursor-pointer"
-                  >
-                    Annuler
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={closingEvening}
+                      onClick={() => {
+                        void onCloseEvening().finally(() => setConfirmClose(false));
+                      }}
+                      className="min-h-[44px] rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                    >
+                      {closingEvening ? 'Clôture...' : 'Confirmer clôture'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={closingEvening}
+                      onClick={() => setConfirmClose(false)}
+                      className="min-h-[44px] rounded-xl border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/5 whitespace-nowrap cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </section>
       )}
 
@@ -225,7 +249,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                         <HardDrive className="h-5 w-5 shrink-0 text-zinc-300" />
                       )}
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">{req.title}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-white">{req.title}</p>
+                          {req.isPriority && (
+                            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-amber-300">
+                              <Ticket className="h-3 w-3" />
+                              VIP
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate text-xs text-zinc-400">
                           {req.artist} · <span className="text-red-300">{req.nickname}</span>
                           {req.tableLabel ? ` · ${req.tableLabel}` : ''} ·{' '}
@@ -339,7 +371,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                          {item.isPriority && (
+                            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-amber-300">
+                              <Ticket className="h-3 w-3" />
+                              VIP
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate text-xs text-zinc-400">
                           {item.artist} · <span className="text-red-300">{item.clientName}</span>
                           {item.tableLabel ? ` · ${item.tableLabel}` : ''} ·{' '}

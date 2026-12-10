@@ -16,6 +16,7 @@ export async function submitClientRequest(params: {
   thumbnailUrl?: string;
   dedication?: string;
   durationSec: number;
+  priorityCode?: string;
 }): Promise<string> {
   const cleanNickname = params.nickname.trim().slice(0, 40);
   if (!cleanNickname) {
@@ -23,9 +24,15 @@ export async function submitClientRequest(params: {
   }
   const cleanTable = params.tableLabel ? params.tableLabel.trim().slice(0, 24) : '';
   const cleanDedication = params.dedication ? params.dedication.trim().slice(0, 140) : '';
+  const cleanPriorityCode = params.priorityCode
+    ? params.priorityCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
+    : '';
   const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const barUserRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
   const requestRef = doc(db, 'bars', params.barId, 'requests', requestId);
+  const passRef = cleanPriorityCode
+    ? doc(db, 'bars', params.barId, 'priorityPasses', cleanPriorityCode)
+    : null;
 
   try {
     await runTransaction(db, async (tx) => {
@@ -48,6 +55,22 @@ export async function submitClientRequest(params: {
         }
       }
 
+      let isPriority = false;
+      if (passRef) {
+        if (cleanPriorityCode.length < 4) {
+          throw new Error('Code VIP invalide (4 caractères minimum).');
+        }
+        const passSnap = await tx.get(passRef);
+        if (!passSnap.exists()) {
+          throw new Error('Code VIP introuvable pour cet établissement.');
+        }
+        const passData = passSnap.data() as {used?: boolean};
+        if (passData.used) {
+          throw new Error('Ce code VIP a déjà été utilisé.');
+        }
+        isPriority = true;
+      }
+
       const requestPayload: Record<string, unknown> = {
         barId: params.barId,
         ownerUid: params.ownerUid,
@@ -61,6 +84,9 @@ export async function submitClientRequest(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (isPriority) {
+        requestPayload.isPriority = true;
+      }
       if (params.youtubeVideoId) {
         requestPayload.youtubeVideoId = params.youtubeVideoId.slice(0, 32);
       }
@@ -77,6 +103,14 @@ export async function submitClientRequest(params: {
         requestPayload.dedication = cleanDedication;
       }
 
+      if (passRef && isPriority) {
+        tx.update(passRef, {
+          used: true,
+          usedByUid: params.uid,
+          usedByName: cleanNickname,
+          updatedAt: serverTimestamp(),
+        });
+      }
       tx.set(requestRef, requestPayload);
       tx.set(barUserRef, {
         barId: params.barId,
@@ -92,7 +126,10 @@ export async function submitClientRequest(params: {
   } catch (error) {
     if (
       error instanceof Error &&
-      (error.message.includes('passage actif') || error.message.includes('récupération'))
+      (error.message.includes('passage actif') ||
+        error.message.includes('récupération') ||
+        error.message.includes('Code VIP') ||
+        error.message.includes('code VIP'))
     ) {
       throw error;
     }

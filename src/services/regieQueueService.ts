@@ -8,11 +8,13 @@ export async function acceptRequestToQueue(params: {
   request: TrackRequestDocument;
   nextOrder: number;
   newQueueCount: number;
+  currentQueue?: QueueItemDocument[];
 }): Promise<QueueItemDocument> {
   const reqRef = doc(db, 'bars', params.barId, 'requests', params.request.id);
   const queueId = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const queueRef = doc(db, 'bars', params.barId, 'queue', queueId);
   const barRef = doc(db, 'bars', params.barId);
+  const isPriority = Boolean(params.request.isPriority);
 
   try {
     const batch = writeBatch(db);
@@ -20,6 +22,20 @@ export async function acceptRequestToQueue(params: {
       status: 'queued',
       updatedAt: serverTimestamp(),
     });
+
+    let effectiveOrder = Math.max(0, params.nextOrder);
+    if (isPriority && params.currentQueue && params.currentQueue.length > 0 && effectiveOrder > 0) {
+      const priorityCount = params.currentQueue.filter((q) => q.isPriority).length;
+      effectiveOrder = priorityCount;
+      params.currentQueue.forEach((existingItem, idx) => {
+        if (idx >= priorityCount) {
+          batch.update(doc(db, 'bars', params.barId, 'queue', existingItem.id), {
+            order: idx + 1,
+          });
+        }
+      });
+    }
+
     const queueItem: QueueItemDocument = {
       id: queueId,
       barId: params.barId,
@@ -31,8 +47,9 @@ export async function acceptRequestToQueue(params: {
       artist: params.request.artist.slice(0, 120),
       source: params.request.source,
       durationSec: params.request.durationSec,
-      order: params.nextOrder,
+      order: effectiveOrder,
       likesCount: 0,
+      ...(isPriority ? {isPriority: true} : {}),
       createdAt: serverTimestamp(),
     };
     const queuePayload: Record<string, unknown> = {
@@ -49,6 +66,9 @@ export async function acceptRequestToQueue(params: {
       likesCount: 0,
       createdAt: queueItem.createdAt,
     };
+    if (isPriority) {
+      queuePayload.isPriority = true;
+    }
     if (params.request.tableLabel) {
       const cleanTable = params.request.tableLabel.trim().slice(0, 24);
       if (cleanTable) {
@@ -239,7 +259,8 @@ export async function acceptAllPendingRequests(params: {
   maxQueueLength: number;
 }): Promise<number> {
   const availableSlots = Math.max(0, params.maxQueueLength - params.currentQueue.length);
-  const toAccept = params.pending.slice(0, availableSlots);
+  const prioritized = [...params.pending].sort((a, b) => Number(Boolean(b.isPriority)) - Number(Boolean(a.isPriority)));
+  const toAccept = prioritized.slice(0, availableSlots);
   if (toAccept.length === 0) return 0;
 
   let nextOrder = params.currentQueue.reduce((m, q) => Math.max(m, q.order), 0) + 1;
@@ -267,6 +288,7 @@ export async function acceptAllPendingRequests(params: {
       likesCount: 0,
       createdAt: serverTimestamp(),
     };
+    if (req.isPriority) queuePayload.isPriority = true;
     if (req.tableLabel) {
       const cleanTable = req.tableLabel.trim().slice(0, 24);
       if (cleanTable) queuePayload.tableLabel = cleanTable;

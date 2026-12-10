@@ -14,7 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import superadminLoungeScene from '../assets/images/superadmin_lounge_scene_1796880309861.jpg';
+import gabonSuperadminLoungeScene from '../assets/images/gabon_superadmin_lounge_scene_1796891366167.jpg';
 import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
@@ -486,8 +486,8 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
               aria-hidden="true"
             />
             <img
-              src={superadminLoungeScene}
-              alt="Scène réelle d’un établissement équipé RL-Miziki avec Régie DJ, écran TV et clients en salle"
+              src={gabonSuperadminLoungeScene}
+              alt="Scène réelle d’un bar-lounge au Gabon équipé RL-Miziki avec DJ, enceinte, écran TV et clients connectés"
               referrerPolicy="no-referrer"
               loading="eager"
               decoding="async"
