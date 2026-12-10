@@ -144,8 +144,25 @@ export function getPublicClientUrl(barId: string, tableLabel?: string): string {
 export function getPublicTvUrl(barId: string): string {
   const origin = getPublicAppOrigin();
   return barId === DEFAULT_VENUE_SLUG
-    ? `${origin}/?mode=tv`
-    : `${origin}/?mode=tv&bar=${encodeURIComponent(barId)}`;
+    ? `${origin}/tv`
+    : `${origin}/tv/${encodeURIComponent(barId)}`;
+}
+
+export function getLocalWindowTvUrl(
+  barId: string,
+  from?: 'regie' | 'workspace' | 'superadmin'
+): string {
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : getPublicAppOrigin();
+  const sp = new URLSearchParams();
+  sp.set('mode', 'tv');
+  if (barId && barId !== DEFAULT_VENUE_SLUG) {
+    sp.set('bar', barId);
+  }
+  if (from) {
+    sp.set('from', from);
+  }
+  return `${origin}/?${sp.toString()}`;
 }
 
 export const DEFAULT_BAR_CONFIG: BarConfiguration = {

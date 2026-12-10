@@ -19,6 +19,7 @@ import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
+import {TvLaunchModal} from '../components/TvLaunchModal';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {formatAccountLabel} from '../lib/firebase';
@@ -68,6 +69,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [showTvModal, setShowTvModal] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
@@ -540,7 +542,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
               <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-6 sm:grid-cols-4">
                 <button
                   type="button"
-                  onClick={() => onNavigate('tv', primaryBar.slug)}
+                  onClick={() => setShowTvModal(true)}
                   className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-4 py-2.5 text-xs font-medium text-zinc-100 hover:border-red-500/50 cursor-pointer"
                 >
                   <MonitorPlay className="h-4 w-4 text-red-400" />
@@ -612,6 +614,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
           barId={primaryBar.slug}
           barName={primaryBar.name}
           onClose={() => setShowQr(false)}
+        />
+      )}
+
+      {showTvModal && primaryBar && (
+        <TvLaunchModal
+          barId={primaryBar.slug}
+          barName={primaryBar.name}
+          from="workspace"
+          onOpenCurrentScreen={() => onNavigate('tv', primaryBar.slug)}
+          onClose={() => setShowTvModal(false)}
         />
       )}
 

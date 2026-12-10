@@ -17,6 +17,7 @@ import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
+import {TvLaunchModal} from '../components/TvLaunchModal';
 import {EveningSummaryModal} from '../components/regie/EveningSummaryModal';
 import {RegieAnalyticsSection} from '../components/regie/RegieAnalyticsSection';
 import {RegieAuthGate, RegieBarSetupScreen} from '../components/regie/RegieBarSetupScreen';
@@ -151,6 +152,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [barError, setBarError] = useState<string | null>(null);
 
   const [showQR, setShowQR] = useState(false);
+  const [showTvModal, setShowTvModal] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [eveningSummaryReport, setEveningSummaryReport] = useState<EveningSummaryReport | null>(null);
   const [closingEvening, setClosingEvening] = useState(false);
@@ -867,6 +869,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       !hasBarAccess ||
       hasTabConflict ||
       showQR ||
+      showTvModal ||
       showChangePassword ||
       eveningSummaryReport
     ) {
@@ -909,6 +912,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     hasBarAccess,
     hasTabConflict,
     showQR,
+    showTvModal,
     showChangePassword,
     eveningSummaryReport,
     currentTrack,
@@ -1375,7 +1379,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onOpenTV(barId)}
+              onClick={() => setShowTvModal(true)}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer whitespace-nowrap"
             >
               <MonitorPlay className="h-3.5 w-3.5" />
@@ -1548,7 +1552,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               onSaveSettings={handleSaveSettings}
               onResetDefaults={() => setConfigDraft({...DEFAULT_BAR_CONFIG})}
               onOpenQR={() => setShowQR(true)}
-              onOpenTV={() => onOpenTV(barId)}
+              onOpenTV={() => setShowTvModal(true)}
               onOpenChangePassword={() => setShowChangePassword(true)}
             />
           )}
@@ -1602,6 +1606,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
       {showQR && bar && (
         <QRCodeModal barId={barId} barName={bar.name} onClose={() => setShowQR(false)} />
+      )}
+
+      {showTvModal && bar && (
+        <TvLaunchModal
+          barId={barId}
+          barName={bar.name}
+          from="regie"
+          onOpenCurrentScreen={() => onOpenTV(barId)}
+          onClose={() => setShowTvModal(false)}
+        />
       )}
 
       {showChangePassword && user && (

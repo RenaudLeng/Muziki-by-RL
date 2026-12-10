@@ -49,8 +49,9 @@ function parseLocationState(): {
 } {
   const params = new URLSearchParams(window.location.search);
   const path = window.location.pathname.toLowerCase();
+  const segments = path.split('/').filter(Boolean);
   const rawMode = (params.get('mode') || '').trim().toLowerCase();
-  const rawBar = params.get('bar') || '';
+  const rawBar = params.get('bar') || (segments.length >= 2 ? decodeURIComponent(segments[1]) : '');
   const cleanBar = sanitizeBarSlug(rawBar);
   const barId = cleanBar || DEFAULT_VENUE_SLUG;
   const sandboxPanel = parseSandboxPanel(params.get('panel'));

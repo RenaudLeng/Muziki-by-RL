@@ -1,0 +1,309 @@
+import {
+  AlertTriangle,
+  Cable,
+  Check,
+  Copy,
+  ExternalLink,
+  Globe,
+  MonitorPlay,
+  QrCode,
+  Wifi,
+  X,
+} from 'lucide-react';
+import {QRCodeSVG} from 'qrcode.react';
+import React, {useEffect, useState} from 'react';
+import {
+  getLocalWindowTvUrl,
+  getPublicAppOrigin,
+  getPublicAppOriginOverride,
+  getPublicTvUrl,
+  isPrivateDevOrigin,
+  setPublicAppOriginOverride,
+} from '../services/mizikiEngine';
+import {BrandMark} from './BrandMark';
+import {ShareDropdown} from './SocialAndShare';
+
+interface TvLaunchModalProps {
+  barId: string;
+  barName: string;
+  from?: 'regie' | 'workspace' | 'superadmin';
+  onOpenCurrentScreen: () => void;
+  onClose: () => void;
+}
+
+export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
+  barId,
+  barName,
+  from = 'regie',
+  onOpenCurrentScreen,
+  onClose,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const [customOriginDraft, setCustomOriginDraft] = useState(() => getPublicAppOriginOverride());
+  const [showOriginEditor, setShowOriginEditor] = useState(false);
+  const [originVersion, setOriginVersion] = useState(0);
+
+  void originVersion;
+  const activePublicOrigin = getPublicAppOrigin();
+  const isPrivatePreview = isPrivateDevOrigin();
+  const publicTvUrl = getPublicTvUrl(barId);
+  const localWindowTvUrl = getLocalWindowTvUrl(barId, from);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(publicTvUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
+
+  const handleSaveOrigin = () => {
+    const saved = setPublicAppOriginOverride(customOriginDraft);
+    setCustomOriginDraft(saved);
+    setOriginVersion((v) => v + 1);
+    setShowOriginEditor(false);
+  };
+
+  const handleResetOrigin = () => {
+    setPublicAppOriginOverride('');
+    setCustomOriginDraft('');
+    setOriginVersion((v) => v + 1);
+    setShowOriginEditor(false);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tv-launch-modal-title"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 shadow-2xl sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <BrandMark size="sm" />
+            <div className="min-w-0">
+              <h3
+                id="tv-launch-modal-title"
+                className="font-display text-base font-bold text-white"
+              >
+                Envoyer vers l’Écran TV
+              </h3>
+              <p className="truncate text-xs text-zinc-400">{barName}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {isPrivatePreview && (
+          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-950/30 p-3 text-xs text-amber-100">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div className="min-w-0 space-y-1">
+                <p className="font-semibold text-amber-200">
+                  Adresse publique automatique pour Smart TV
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-100/85">
+                  L’adresse de prévisualisation (<span className="font-mono">ais-dev</span>) est privée. Le lien Smart TV ci-dessous utilise{' '}
+                  <span className="font-mono break-all">{activePublicOrigin}</span> pour éviter une erreur 403 sur une autre TV.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Option 1: Cable HDMI / 2nd Screen on this PC */}
+        <section className="mt-4 rounded-2xl border border-red-500/35 bg-black/80 p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-red-400">
+            <Cable className="h-4 w-4 shrink-0" />
+            <span>1. Par câble HDMI (2e écran sur cet ordinateur)</span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+            Ouvre l’Écran TV dans un autre onglet ou fenêtre sans couper la musique de votre Régie DJ. Glissez cette fenêtre sur la télé et cliquez sur{' '}
+            <strong className="text-white">Plein écran</strong>.
+          </p>
+
+          <div className="mt-3.5 flex flex-col gap-2 sm:flex-row">
+            <a
+              href={localWindowTvUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClose}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 whitespace-nowrap"
+            >
+              <ExternalLink className="h-4 w-4 shrink-0" />
+              <span>Ouvrir la TV dans une 2e fenêtre</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCurrentScreen();
+              }}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:text-white whitespace-nowrap cursor-pointer"
+            >
+              <MonitorPlay className="h-4 w-4 shrink-0 text-red-400" />
+              <span>Aperçu ici</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Option 2: Smart TV / Wi-Fi by complete highlighted URL or QR code */}
+        <section className="mt-4 rounded-2xl border border-white/10 bg-black/80 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-white">
+              <Wifi className="h-4 w-4 shrink-0 text-red-400" />
+              <span>2. Par adresse complète (Smart TV / Wi-Fi)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowOriginEditor((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-amber-300 cursor-pointer"
+            >
+              <Globe className="h-3 w-3" />
+              <span>{showOriginEditor ? 'Fermer' : 'Domaine'}</span>
+            </button>
+          </div>
+
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            Voici l’adresse complète prête à saisir dans le navigateur de la TV ou à envoyer vers un autre écran :
+          </p>
+
+          {showOriginEditor && (
+            <div className="mt-2.5 space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
+              <p className="text-[11px] font-medium text-amber-200">
+                Personnaliser le domaine (ex : votre adresse Vercel)
+              </p>
+              <input
+                type="url"
+                value={customOriginDraft}
+                onChange={(e) => setCustomOriginDraft(e.target.value)}
+                placeholder="https://votre-app.vercel.app"
+                className="min-h-[36px] w-full rounded-lg border border-white/15 bg-black px-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveOrigin}
+                  className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-300 cursor-pointer"
+                >
+                  Appliquer
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetOrigin}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  Automatique
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Highlighted, un-truncated, immediately identifiable full TV address */}
+          <div className="mt-3 rounded-xl border-2 border-amber-400/60 bg-gradient-to-br from-amber-950/40 via-black to-black p-3.5 shadow-[0_0_24px_rgba(251,191,36,0.12)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                <MonitorPlay className="h-3.5 w-3.5" />
+                <span>Adresse prête pour l’Écran TV</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-400">Salle : {barId}</span>
+            </div>
+
+            <p className="mt-2 select-all break-all rounded-lg border border-amber-400/25 bg-black/90 px-3 py-2.5 font-mono text-sm font-bold leading-relaxed text-amber-200">
+              {publicTvUrl}
+            </p>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  copied
+                    ? 'bg-emerald-500 text-black'
+                    : 'bg-amber-400 text-black hover:bg-amber-300'
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>Adresse TV copiée !</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    <span>Copier l’adresse complète</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={publicTvUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400/50 hover:text-white whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-amber-300" />
+                <span>Tester</span>
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-3.5 flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+            <div className="shrink-0 rounded-xl bg-white p-2.5 shadow-md">
+              <QRCodeSVG
+                value={publicTvUrl}
+                size={104}
+                bgColor="#FFFFFF"
+                fgColor="#000000"
+                level="M"
+              />
+            </div>
+
+            <div className="w-full min-w-0 flex-1 space-y-2.5">
+              <div className="flex items-start gap-2 text-[11px] leading-relaxed text-zinc-300">
+                <QrCode className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                <span>
+                  Scannez ce QR Code ou envoyez l’adresse ci-dessus vers la TV. Laissez le son TV coupé : la musique sort de la Régie DJ.
+                </span>
+              </div>
+
+              <ShareDropdown
+                direction="up"
+                align="left"
+                fullWidth
+                url={publicTvUrl}
+                title={`Écran TV · ${barName}`}
+                text={`Adresse directe Écran TV pour ${barName} :`}
+                buttonLabel="Envoyer l’adresse TV (WhatsApp, etc.)"
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

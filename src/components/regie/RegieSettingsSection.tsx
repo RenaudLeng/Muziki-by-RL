@@ -269,6 +269,25 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
               )}
             </div>
 
+            <div className="rounded-xl border border-amber-400/45 bg-amber-950/20 p-3">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <MonitorPlay className="h-3.5 w-3.5" />
+                  <span>Adresse complète Écran TV</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('tv', tvUrl)}
+                  className="font-semibold normal-case text-amber-200 hover:text-white cursor-pointer"
+                >
+                  {copiedTarget === 'tv' ? 'Copié ✓' : 'Copier'}
+                </button>
+              </div>
+              <p className="mt-1.5 select-all break-all rounded-lg border border-amber-400/20 bg-black/80 px-2.5 py-2 font-mono text-xs font-semibold text-amber-200">
+                {tvUrl}
+              </p>
+            </div>
+
             <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
               <button
                 type="button"
