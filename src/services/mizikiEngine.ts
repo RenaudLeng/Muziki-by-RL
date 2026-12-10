@@ -607,7 +607,10 @@ export async function advancePlayback(params: {
           });
         }
 
-        const effectiveDuration = nextItem.durationSec > 0 ? nextItem.durationSec : params.bar.configuration.maxTrackDurationSec;
+        const effectiveDuration =
+          nextItem.durationSec >= 10
+            ? nextItem.durationSec
+            : params.bar.configuration.maxTrackDurationSec;
         nextCurrent = {
           id: nextItem.requestId,
           title: nextItem.title,
@@ -617,7 +620,10 @@ export async function advancePlayback(params: {
           clientName: nextItem.clientName,
           startedAtMs: Date.now(),
           durationSec: effectiveDuration,
-          maxDurationSec: Math.min(effectiveDuration, params.bar.configuration.maxTrackDurationSec),
+          maxDurationSec: Math.max(
+            10,
+            Math.min(effectiveDuration, params.bar.configuration.maxTrackDurationSec)
+          ),
           status: 'playing',
           elapsedBeforePauseMs: 0,
         };
@@ -631,6 +637,7 @@ export async function advancePlayback(params: {
           ? params.ambientTracks.findIndex((t) => t.localTrackId === prevTrack.localTrackId)
           : -1;
         const nextAmbient = params.ambientTracks[(currentAmbientIdx + 1) % params.ambientTracks.length];
+        const ambientDur = Math.max(10, nextAmbient.durationSec || 240);
         nextCurrent = {
           id: `amb_${Date.now()}`,
           title: nextAmbient.title,
@@ -639,8 +646,8 @@ export async function advancePlayback(params: {
           localTrackId: nextAmbient.localTrackId,
           clientName: 'Ambiance Bar',
           startedAtMs: Date.now(),
-          durationSec: nextAmbient.durationSec || 240,
-          maxDurationSec: nextAmbient.durationSec || 240,
+          durationSec: ambientDur,
+          maxDurationSec: ambientDur,
           status: 'playing',
           elapsedBeforePauseMs: 0,
         };

@@ -73,7 +73,7 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               videoId={currentTrack.youtubeVideoId}
               isPlaying={currentTrack.status === 'playing' && !bar.configuration.globalPaused}
               volume={bar.configuration.volume}
-              startAtSec={elapsedSec}
+              startAtSec={elapsedSec >= Math.max(0, maxDurationSec - 5) ? 0 : elapsedSec}
               onEnded={() => void onAdvance(false)}
               onErrorFallback={(msg) => onSetAudioError(msg)}
               className="aspect-video w-full"

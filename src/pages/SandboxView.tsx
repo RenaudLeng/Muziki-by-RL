@@ -42,6 +42,7 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [importingFiles, setImportingFiles] = useState(false);
+  const [sandboxTvMuted, setSandboxTvMuted] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedTrackKeyRef = useRef<string | null>(null);
@@ -88,7 +89,7 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
   );
 
   useEffect(() => {
-    if (panelMode !== 'regie' || !currentTrack) return;
+    if ((panelMode !== 'regie' && panelMode !== 'tv') || !currentTrack) return;
     if (currentTrack.status !== 'playing' || state.bar.configuration.globalPaused) return;
     if (elapsedSec >= maxDurationSec && !advancingRef.current) {
       handleAdvance(false);
@@ -103,7 +104,7 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
   ]);
 
   useEffect(() => {
-    if (panelMode !== 'regie') return;
+    if (panelMode !== 'regie' && panelMode !== 'tv') return;
     const audio = audioRef.current;
     if (!audio) return;
 
@@ -124,10 +125,12 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
     }
 
     const trackKey = `${currentTrack.id}:${currentTrack.localTrackId || ''}`;
+    const isMutedInTv = panelMode === 'tv' && sandboxTvMuted;
     const shouldPlay =
-      currentTrack.status === 'playing' && !state.bar.configuration.globalPaused;
+      currentTrack.status === 'playing' && !state.bar.configuration.globalPaused && !isMutedInTv;
 
     audio.volume = Math.max(0, Math.min(1, state.bar.configuration.volume / 100));
+    audio.muted = isMutedInTv;
     audio.loop = true;
 
     if (loadedTrackKeyRef.current !== trackKey && currentTrack.localTrackId) {
@@ -182,6 +185,7 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
     }
   }, [
     panelMode,
+    sandboxTvMuted,
     currentTrack,
     state.bar.configuration.globalPaused,
     state.bar.configuration.volume,
@@ -346,6 +350,8 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
             remainingSec={remainingSec}
             maxDurationSec={maxDurationSec}
             progressPct={progressPct}
+            tvMuted={sandboxTvMuted}
+            onToggleTvMute={() => setSandboxTvMuted((m) => !m)}
           />
         )}
       </main>

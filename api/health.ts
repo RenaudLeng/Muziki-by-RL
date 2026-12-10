@@ -24,5 +24,6 @@ export default function handler(req: VercelRequestLike, res: VercelResponseLike)
     youtubeConfigured,
     quotaUsedToday: 0,
     quotaLimit: DAILY_QUOTA_LIMIT,
+    serverTimeMs: Date.now(),
   });
 }

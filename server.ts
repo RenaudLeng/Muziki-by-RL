@@ -84,10 +84,129 @@ function generateServerTvCode(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+interface LocalAudioRelayEntry {
+  buffer: Buffer;
+  mimeType: string;
+  expiresAtMs: number;
+}
+
+const localAudioRelayStore = new Map<string, LocalAudioRelayEntry>();
+let localAudioRelayBytes = 0;
+const MAX_LOCAL_AUDIO_RELAY_BYTES = 120 * 1024 * 1024;
+const LOCAL_AUDIO_TTL_MS = 2 * 60 * 60 * 1000;
+
+function pruneLocalAudioRelay() {
+  const now = Date.now();
+  for (const [key, entry] of localAudioRelayStore.entries()) {
+    if (entry.expiresAtMs <= now) {
+      localAudioRelayBytes = Math.max(0, localAudioRelayBytes - entry.buffer.length);
+      localAudioRelayStore.delete(key);
+    }
+  }
+}
+
+function evictOldestLocalAudioIfNeeded(incomingBytes: number) {
+  while (localAudioRelayBytes + incomingBytes > MAX_LOCAL_AUDIO_RELAY_BYTES && localAudioRelayStore.size > 0) {
+    const oldestKey = localAudioRelayStore.keys().next().value;
+    if (!oldestKey) break;
+    const oldEntry = localAudioRelayStore.get(oldestKey);
+    if (oldEntry) {
+      localAudioRelayBytes = Math.max(0, localAudioRelayBytes - oldEntry.buffer.length);
+    }
+    localAudioRelayStore.delete(oldestKey);
+  }
+}
+
+function isSafeRelayId(value: string): boolean {
+  return /^[a-zA-Z0-9_-]{2,128}$/.test(value);
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', true);
+
+  app.put(
+    '/api/local-audio/:barId/:trackId',
+    express.raw({type: '*/*', limit: '25mb'}),
+    (req, res) => {
+      pruneLocalAudioRelay();
+      const {barId, trackId} = req.params;
+      if (!isSafeRelayId(barId) || !isSafeRelayId(trackId)) {
+        res.status(400).json({error: 'INVALID_ID'});
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({error: 'EMPTY_AUDIO'});
+        return;
+      }
+      const key = `${barId}:${trackId}`;
+      const existing = localAudioRelayStore.get(key);
+      if (existing) {
+        localAudioRelayBytes = Math.max(0, localAudioRelayBytes - existing.buffer.length);
+        localAudioRelayStore.delete(key);
+      }
+      evictOldestLocalAudioIfNeeded(req.body.length);
+      const rawType = req.headers['content-type'];
+      const mimeType =
+        typeof rawType === 'string' && rawType.startsWith('audio/')
+          ? rawType.split(';')[0].trim()
+          : 'audio/mpeg';
+      localAudioRelayStore.set(key, {
+        buffer: req.body,
+        mimeType,
+        expiresAtMs: Date.now() + LOCAL_AUDIO_TTL_MS,
+      });
+      localAudioRelayBytes += req.body.length;
+      res.json({ok: true, size: req.body.length});
+    }
+  );
+
+  app.get('/api/local-audio/:barId/:trackId', (req, res) => {
+    pruneLocalAudioRelay();
+    const {barId, trackId} = req.params;
+    if (!isSafeRelayId(barId) || !isSafeRelayId(trackId)) {
+      res.status(400).end();
+      return;
+    }
+    const key = `${barId}:${trackId}`;
+    const entry = localAudioRelayStore.get(key);
+    if (!entry) {
+      res.status(404).json({error: 'AUDIO_NOT_FOUND'});
+      return;
+    }
+    entry.expiresAtMs = Date.now() + LOCAL_AUDIO_TTL_MS;
+    const total = entry.buffer.length;
+    const range = req.headers.range;
+
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Type', entry.mimeType);
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const chunk = entry.buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      res.end(chunk);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(total));
+    res.end(entry.buffer);
+  });
+
   app.use(express.json({limit: '1mb'}));
 
   app.post('/api/tv-pairing/create', (_req, res) => {
@@ -188,6 +307,7 @@ async function startServer() {
       ),
       quotaUsedToday,
       quotaLimit: DAILY_QUOTA_LIMIT,
+      serverTimeMs: Date.now(),
     });
   });
 

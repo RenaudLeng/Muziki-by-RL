@@ -152,10 +152,11 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
                 onClose();
                 onOpenCurrentScreen();
               }}
+              title="Bascule cet onglet vers la vue TV (quitte la console Régie)"
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:text-white whitespace-nowrap cursor-pointer"
             >
               <MonitorPlay className="h-4 w-4 shrink-0 text-red-400" />
-              <span>Aperçu ici</span>
+              <span>Aperçu ici (quitte Régie)</span>
             </button>
           </div>
         </section>

@@ -184,6 +184,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const fadingOutDeckRef = useRef<{deck: 'A' | 'B'; untilMs: number} | null>(null);
   const advancingRef = useRef(false);
   const autoProcessingIdsRef = useRef<Set<string>>(new Set());
+  const autoAcceptBusyRef = useRef(false);
+  const relayedLocalIdsRef = useRef<Set<string>>(new Set());
 
   // Settings local draft
   const [configDraft, setConfigDraft] = useState<BarConfiguration | null>(null);
@@ -307,6 +309,29 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       broadcastRef.current = null;
     };
   }, [barId, hasBarAccess]);
+
+  // Announce active Régie DJ presence to TV windows open in the same browser
+  useEffect(() => {
+    if (!hasBarAccess || hasTabConflict || typeof BroadcastChannel === 'undefined') return;
+    const presenceChannel = new BroadcastChannel(`rl_miziki_regie_presence_${barId}`);
+    const onPresenceMsg = (event: MessageEvent<{type?: string}>) => {
+      if (event.data?.type === 'PING') {
+        presenceChannel.postMessage({type: 'PONG', barId});
+      }
+    };
+    presenceChannel.addEventListener('message', onPresenceMsg);
+    presenceChannel.postMessage({type: 'ACTIVE', barId});
+
+    return () => {
+      try {
+        presenceChannel.postMessage({type: 'INACTIVE', barId});
+      } catch {
+        // Ignore closed channel
+      }
+      presenceChannel.removeEventListener('message', onPresenceMsg);
+      presenceChannel.close();
+    };
+  }, [barId, hasBarAccess, hasTabConflict]);
 
   useEffect(() => {
     if (!loading && ownerBarsLoaded && user && !hasBarAccess && ownerBars.length > 0) {
@@ -433,6 +458,46 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     },
     [bar, user, barId, queue, effectiveAmbientTracks, stats, hasTabConflict]
   );
+
+  // Best-effort relay of active and upcoming local/ambient MP3 files to Express
+  // so paired Smart TVs can also play audio when TV sound is unmuted.
+  useEffect(() => {
+    if (!hasBarAccess || hasTabConflict || !barId) return;
+    const candidateIds = [currentTrack?.localTrackId, upcomingLocalCandidate?.localTrackId].filter(
+      (id): id is string => Boolean(id)
+    );
+    if (candidateIds.length === 0) return;
+
+    let cancelled = false;
+    for (const localId of candidateIds) {
+      const relayKey = `${barId}:${localId}`;
+      if (relayedLocalIdsRef.current.has(relayKey)) continue;
+      relayedLocalIdsRef.current.add(relayKey);
+
+      void getLocalAudioRecord(localId).then(async (rec) => {
+        if (cancelled || !rec || rec.blob.size > 24 * 1024 * 1024) return;
+        try {
+          const resp = await fetch(
+            `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(localId)}`,
+            {
+              method: 'PUT',
+              headers: {'Content-Type': rec.mimeType || 'audio/mpeg'},
+              body: rec.blob,
+            }
+          );
+          if (!resp.ok) {
+            relayedLocalIdsRef.current.delete(relayKey);
+          }
+        } catch {
+          relayedLocalIdsRef.current.delete(relayKey);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [barId, hasBarAccess, hasTabConflict, currentTrack?.localTrackId, upcomingLocalCandidate?.localTrackId]);
 
   // Automatic max-duration timer enforcement
   useEffect(() => {
@@ -946,41 +1011,97 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     [bar, user, barId, queue, currentTrack, effectiveAmbientTracks, stats]
   );
 
-  // Automatic validation of incoming requests when enabled in Régie settings
+  // Automatic sequential validation of incoming requests when enabled in Régie settings
   useEffect(() => {
-    if (!bar || !user || !hasBarAccess || bar.suspended || !bar.configuration.autoAcceptRequests) {
+    if (
+      !bar ||
+      !user ||
+      !hasBarAccess ||
+      bar.suspended ||
+      !bar.configuration.autoAcceptRequests ||
+      autoAcceptBusyRef.current
+    ) {
       return;
     }
     if (pendingRequests.length === 0) return;
 
-    let projectedQueueCount = queue.length;
-    for (const req of pendingRequests) {
-      if (autoProcessingIdsRef.current.has(req.id)) continue;
+    const toProcess = pendingRequests.filter((r) => !autoProcessingIdsRef.current.has(r.id));
+    if (toProcess.length === 0) return;
 
-      const blockedHit = findBlockedKeywordMatch(
-        bar.configuration.blockedKeywordsText,
-        req.title,
-        req.artist,
-        req.dedication
-      );
-      if (blockedHit) {
-        autoProcessingIdsRef.current.add(req.id);
-        void rejectRequest({
-          barId,
-          requestId: req.id,
-          clientUid: req.uid,
-        });
-        continue;
-      }
+    autoAcceptBusyRef.current = true;
+    let cancelled = false;
 
-      if (projectedQueueCount >= bar.configuration.maxQueueLength) {
-        continue;
+    void (async () => {
+      try {
+        let projectedQueueCount = queue.length;
+        let maxOrder = queue.reduce((m, q) => Math.max(m, q.order), 0);
+        let autoStartedFirst = Boolean(currentTrack);
+
+        for (const req of toProcess) {
+          if (cancelled) break;
+          autoProcessingIdsRef.current.add(req.id);
+
+          const blockedHit = findBlockedKeywordMatch(
+            bar.configuration.blockedKeywordsText,
+            req.title,
+            req.artist,
+            req.dedication
+          );
+          if (blockedHit) {
+            await rejectRequest({
+              barId,
+              requestId: req.id,
+              clientUid: req.uid,
+            }).catch(() => {
+              autoProcessingIdsRef.current.delete(req.id);
+            });
+            continue;
+          }
+
+          if (projectedQueueCount >= bar.configuration.maxQueueLength) {
+            autoProcessingIdsRef.current.delete(req.id);
+            continue;
+          }
+
+          const shouldStartThisTrack =
+            !bar.configuration.globalPaused && !autoStartedFirst && projectedQueueCount === 0;
+          maxOrder += 1;
+          projectedQueueCount += 1;
+
+          try {
+            const createdItem = await acceptRequestToQueue({
+              barId,
+              ownerUid: bar.ownerUid,
+              request: req,
+              nextOrder: shouldStartThisTrack ? 0 : maxOrder,
+              newQueueCount: projectedQueueCount,
+              currentQueue: queue,
+            });
+            if (shouldStartThisTrack) {
+              autoStartedFirst = true;
+              await advancePlayback({
+                barId,
+                ownerUid: bar.ownerUid,
+                bar,
+                queueItems: [createdItem, ...queue],
+                ambientTracks: effectiveAmbientTracks,
+                stats,
+                stopOnly: false,
+              });
+            }
+          } catch {
+            autoProcessingIdsRef.current.delete(req.id);
+          }
+        }
+      } finally {
+        autoAcceptBusyRef.current = false;
       }
-      autoProcessingIdsRef.current.add(req.id);
-      projectedQueueCount += 1;
-      void handleAcceptRequest(req, false);
-    }
-  }, [bar, user, hasBarAccess, barId, pendingRequests, queue.length, handleAcceptRequest]);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bar, user, hasBarAccess, barId, pendingRequests, queue, currentTrack, effectiveAmbientTracks, stats]);
 
   const handleAcceptAllPending = async () => {
     if (!bar || !user || pendingRequests.length === 0) return;
@@ -1169,10 +1290,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       <audio
         ref={audioRefA}
         onEnded={() => {
-          if (activeDeckRef.current === 'A') void handleAdvance(false);
+          if (activeDeckRef.current === 'A' && deckInfoRef.current.A.trackKey) {
+            void handleAdvance(false);
+          }
         }}
-        onError={() => {
-          if (activeDeckRef.current === 'A') {
+        onError={(e) => {
+          if (
+            activeDeckRef.current === 'A' &&
+            e.currentTarget.getAttribute('src') &&
+            deckInfoRef.current.A.trackKey
+          ) {
             setAudioError(
               'Erreur de lecture du fichier audio local. Passage au morceau suivant recommandé.'
             );
@@ -1182,10 +1309,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       <audio
         ref={audioRefB}
         onEnded={() => {
-          if (activeDeckRef.current === 'B') void handleAdvance(false);
+          if (activeDeckRef.current === 'B' && deckInfoRef.current.B.trackKey) {
+            void handleAdvance(false);
+          }
         }}
-        onError={() => {
-          if (activeDeckRef.current === 'B') {
+        onError={(e) => {
+          if (
+            activeDeckRef.current === 'B' &&
+            e.currentTarget.getAttribute('src') &&
+            deckInfoRef.current.B.trackKey
+          ) {
             setAudioError(
               'Erreur de lecture du fichier audio local. Passage au morceau suivant recommandé.'
             );

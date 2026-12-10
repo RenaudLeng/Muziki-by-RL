@@ -22,6 +22,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import loungeBackdrop from '../assets/images/lounge_backdrop_1796374919440.jpg';
 import {BrandMark} from '../components/BrandMark';
+import {LiveVisualizer} from '../components/LiveVisualizer';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
@@ -30,6 +31,7 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
+import {getLocalAudioRecord} from '../services/localAudioStore';
 import {
   clearPairedTvBarSlug,
   computeElapsedSec,
@@ -121,7 +123,18 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     syncConnected,
   } = useBarPublicSync(pairingMode ? '' : barId, user?.uid || null, authReady, {mode: 'tv'});
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [tvMuted, setTvMuted] = useState(true);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [tvMuted, setTvMuted] = useState(false);
+  const [sameBrowserRegieActive, setSameBrowserRegieActive] = useState(false);
+  const userTouchedMuteRef = useRef(false);
+  const tvAudioRef = useRef<HTMLAudioElement | null>(null);
+  const tvLoadedTrackKeyRef = useRef<string | null>(null);
+  const tvObjectUrlRef = useRef<string | null>(null);
+  const safeStartAtSecRef = useRef(0);
+  const [needsLocalAudioUnlock, setNeedsLocalAudioUnlock] = useState(false);
+  const [localAudioSourceStatus, setLocalAudioSourceStatus] = useState<
+    'none' | 'loading' | 'ready' | 'unavailable'
+  >('none');
   const [showDedications, setShowDedications] = useState(() => getTvShowDedications(barId));
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [showControls, setShowControls] = useState(true);
@@ -188,6 +201,57 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     const id = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(id);
   }, []);
+
+  // Measure clock skew vs backend server so Smart TVs with drifted clocks never instant-cutoff tracks
+  useEffect(() => {
+    let active = true;
+    const reqStart = Date.now();
+    void fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: {serverTimeMs?: number} | null) => {
+        if (!active || typeof data?.serverTimeMs !== 'number') return;
+        const rtt = Date.now() - reqStart;
+        const serverNow = data.serverTimeMs + Math.round(rtt / 2);
+        const offset = serverNow - Date.now();
+        if (Math.abs(offset) > 8000) {
+          setClockOffsetMs(offset);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable health endpoint ignored
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Detect if Régie DJ is open in another tab of the same browser to avoid speaker echo
+  useEffect(() => {
+    if (!barId || pairingMode || typeof BroadcastChannel === 'undefined') {
+      setSameBrowserRegieActive(false);
+      return;
+    }
+    const channel = new BroadcastChannel(`rl_miziki_regie_presence_${barId}`);
+    const onMessage = (event: MessageEvent<{type?: string}>) => {
+      if (event.data?.type === 'PONG' || event.data?.type === 'ACTIVE') {
+        setSameBrowserRegieActive(true);
+        if (!userTouchedMuteRef.current) {
+          setTvMuted(true);
+        }
+      } else if (event.data?.type === 'INACTIVE') {
+        setSameBrowserRegieActive(false);
+        if (!userTouchedMuteRef.current) {
+          setTvMuted(false);
+        }
+      }
+    };
+    channel.addEventListener('message', onMessage);
+    channel.postMessage({type: 'PING', barId});
+    return () => {
+      channel.removeEventListener('message', onMessage);
+      channel.close();
+    };
+  }, [barId, pairingMode]);
 
   useEffect(() => {
     if (typeof bar?.configuration.tvShowDedications === 'boolean') {
@@ -257,10 +321,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const isRoomOnFire = recentHypeCount >= 4;
 
   const currentTrack = bar?.currentTrack || null;
-  const elapsedSec = computeElapsedSec(currentTrack, nowMs);
+  const adjustedNowMs = nowMs + clockOffsetMs;
   const maxDurationSec = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
+  const rawElapsedSec = computeElapsedSec(currentTrack, adjustedNowMs);
+  const elapsedSec = Math.min(maxDurationSec, Math.max(0, rawElapsedSec));
   const remainingSec = Math.max(0, maxDurationSec - elapsedSec);
   const progressPct = maxDurationSec > 0 ? Math.min(100, (elapsedSec / maxDurationSec) * 100) : 0;
+  const safeStartAtSec = elapsedSec >= Math.max(0, maxDurationSec - 6) ? 0 : Math.floor(elapsedSec);
+  safeStartAtSecRef.current = safeStartAtSec;
 
   const clientUrl = getPublicClientUrl(barId);
   const nextThree = queue.slice(0, 3);
@@ -273,6 +341,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const announcement = bar?.configuration.tvAnnouncement?.trim() || '';
   const hasYouTubeVideo = Boolean(currentTrack?.source === 'youtube' && currentTrack?.youtubeVideoId);
   const isLocalAudioStage = Boolean(currentTrack && !hasYouTubeVideo);
+  const isTvPlaying = Boolean(
+    currentTrack && currentTrack.status === 'playing' && !bar?.configuration.globalPaused
+  );
   const hasVisiblePromos = Boolean(promos?.enabled && promos.items.length > 0);
   const hasActiveMessage = Boolean(
     (showDedications && currentTrack?.dedication) || announcement
@@ -301,6 +372,118 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   }, [isLocalAudioStage, localStageSlides.length]);
 
   const activeLocalSlide = localStageSlides[localSlideIdx % Math.max(1, localStageSlides.length)] || 'artwork';
+
+  // Local / Ambient audio loading & playback on TV when TV sound is active
+  useEffect(() => {
+    const audio = tvAudioRef.current;
+    const clearAudio = () => {
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      if (tvObjectUrlRef.current) {
+        URL.revokeObjectURL(tvObjectUrlRef.current);
+        tvObjectUrlRef.current = null;
+      }
+      tvLoadedTrackKeyRef.current = null;
+    };
+
+    if (!currentTrack || !isLocalAudioStage || !currentTrack.localTrackId || pairingMode) {
+      clearAudio();
+      setLocalAudioSourceStatus('none');
+      setNeedsLocalAudioUnlock(false);
+      return;
+    }
+
+    const trackKey = `${barId}:${currentTrack.id}:${currentTrack.localTrackId}`;
+    if (tvLoadedTrackKeyRef.current === trackKey) return;
+
+    tvLoadedTrackKeyRef.current = trackKey;
+    setLocalAudioSourceStatus('loading');
+    setNeedsLocalAudioUnlock(false);
+
+    let cancelled = false;
+    void getLocalAudioRecord(currentTrack.localTrackId).then((rec) => {
+      if (cancelled || tvLoadedTrackKeyRef.current !== trackKey || !audio) return;
+      if (tvObjectUrlRef.current) {
+        URL.revokeObjectURL(tvObjectUrlRef.current);
+        tvObjectUrlRef.current = null;
+      }
+
+      if (rec) {
+        const objUrl = URL.createObjectURL(rec.blob);
+        tvObjectUrlRef.current = objUrl;
+        audio.src = objUrl;
+      } else {
+        audio.src = `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(
+          currentTrack.localTrackId!
+        )}`;
+      }
+      audio.load();
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [barId, currentTrack, isLocalAudioStage, pairingMode]);
+
+  useEffect(() => {
+    const audio = tvAudioRef.current;
+    if (!audio || !isLocalAudioStage || localAudioSourceStatus !== 'ready') return;
+
+    audio.volume = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    audio.muted = tvMuted;
+
+    if (isTvPlaying && !tvMuted) {
+      if (audio.paused) {
+        void audio.play().then(
+          () => setNeedsLocalAudioUnlock(false),
+          () => setNeedsLocalAudioUnlock(true)
+        );
+      }
+    } else if (!audio.paused) {
+      audio.pause();
+      if (tvMuted) setNeedsLocalAudioUnlock(false);
+    }
+  }, [isLocalAudioStage, localAudioSourceStatus, isTvPlaying, tvMuted, bar?.configuration.volume]);
+
+  useEffect(() => {
+    return () => {
+      if (tvObjectUrlRef.current) {
+        URL.revokeObjectURL(tvObjectUrlRef.current);
+        tvObjectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleToggleTvMute = useCallback(() => {
+    userTouchedMuteRef.current = true;
+    setTvMuted((prev) => {
+      const next = !prev;
+      if (!next && isLocalAudioStage && tvAudioRef.current && localAudioSourceStatus === 'ready') {
+        tvAudioRef.current.muted = false;
+        void tvAudioRef.current.play().then(
+          () => setNeedsLocalAudioUnlock(false),
+          () => setNeedsLocalAudioUnlock(true)
+        );
+      } else if (next) {
+        setNeedsLocalAudioUnlock(false);
+      }
+      return next;
+    });
+  }, [isLocalAudioStage, localAudioSourceStatus]);
+
+  const handleUnlockTvAudio = useCallback(() => {
+    userTouchedMuteRef.current = true;
+    setTvMuted(false);
+    setNeedsLocalAudioUnlock(false);
+    const audio = tvAudioRef.current;
+    if (audio && audio.src) {
+      audio.muted = false;
+      void audio.play().catch(() => setNeedsLocalAudioUnlock(true));
+    }
+  }, []);
 
   if (!isOnline && !bar) {
     return (
@@ -464,6 +647,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       onClick={bumpControls}
       className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#000000] p-6 text-zinc-100 lg:p-10"
     >
+      {/* Hidden audio element for synced local/ambient playback on TV */}
+      <audio
+        ref={tvAudioRef}
+        playsInline
+        onLoadedMetadata={(e) => {
+          const audio = e.currentTarget;
+          const targetStart = safeStartAtSecRef.current;
+          if (targetStart > 2 && Number.isFinite(audio.duration) && targetStart < audio.duration - 2) {
+            audio.currentTime = targetStart;
+          }
+        }}
+        onCanPlay={() => {
+          setLocalAudioSourceStatus('ready');
+        }}
+        onError={(e) => {
+          if (e.currentTarget.getAttribute('src') && tvLoadedTrackKeyRef.current) {
+            setLocalAudioSourceStatus('unavailable');
+          }
+        }}
+      />
       {/* Subtle lounge backdrop */}
       <div className="pointer-events-none absolute inset-0 opacity-20">
         <img
@@ -535,13 +738,44 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <div className="hidden items-center gap-2 font-mono text-sm text-zinc-300 tabular-nums sm:flex">
             <Users className="h-4 w-4 text-red-400" />
             <span>{bar.publicState.connectedClientsCount} connectés</span>
           </div>
+
+          {/* Always-visible TV Audio control pill so the user never loses the unmute control */}
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={handleToggleTvMute}
+              className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                tvMuted || needsLocalAudioUnlock
+                  ? 'border-amber-400/55 bg-amber-950/50 text-amber-100 hover:bg-amber-900/60'
+                  : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/45'
+              }`}
+            >
+              {tvMuted ? (
+                <VolumeX className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+              )}
+              <span>
+                {needsLocalAudioUnlock
+                  ? 'Cliquer pour activer le son TV'
+                  : tvMuted
+                  ? sameBrowserRegieActive
+                    ? 'Son Régie · Activer sur TV'
+                    : 'Son TV coupé · Activer'
+                  : isLocalAudioStage && localAudioSourceStatus === 'unavailable'
+                  ? 'Son via Régie DJ'
+                  : 'Son TV actif'}
+              </span>
+            </button>
+          )}
+
           <div
-            className={`flex items-center gap-3 transition-opacity duration-300 ${
+            className={`flex flex-wrap items-center gap-3 transition-opacity duration-300 ${
               showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
             }`}
           >
@@ -557,20 +791,6 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               <MessageSquareQuote className="h-4 w-4 text-red-400" />
               <span>{showDedications ? 'Dédicaces : ON' : 'Dédicaces : OFF'}</span>
             </button>
-            {currentTrack?.source === 'youtube' && (
-              <button
-                type="button"
-                onClick={() => setTvMuted((m) => !m)}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
-              >
-                {tvMuted ? (
-                  <VolumeX className="h-4 w-4 text-red-400" />
-                ) : (
-                  <Volume2 className="h-4 w-4 text-red-400" />
-                )}
-                <span>{tvMuted ? 'Son TV coupé (enceinte Régie)' : 'Son TV actif'}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
@@ -634,8 +854,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <>
               <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-zinc-300">
                 <div className="flex items-center gap-3">
+                  <LiveVisualizer isPlaying={isTvPlaying} barCount={5} variant="badge" />
                   <span className="font-semibold text-red-400">
-                    {currentTrack.status === 'paused' ? 'EN PAUSE' : 'DIFFUSION EN COURS'}
+                    {!isTvPlaying ? 'EN PAUSE' : 'DIFFUSION EN COURS'}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
@@ -654,15 +875,30 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                 </div>
               </div>
 
+              {isLocalAudioStage && needsLocalAudioUnlock && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/45 bg-amber-950/35 px-4 py-3 text-xs text-amber-100">
+                  <span>Le navigateur de la TV demande un clic pour lancer le son.</span>
+                  <button
+                    type="button"
+                    onClick={handleUnlockTvAudio}
+                    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-red-500 cursor-pointer"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                    <span>Activer le son sur la TV</span>
+                  </button>
+                </div>
+              )}
+
               <div className="my-4 flex flex-1 flex-col justify-center">
                 {hasYouTubeVideo && currentTrack.youtubeVideoId ? (
                   <div className="flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row">
                     <YouTubePlayer
                       videoId={currentTrack.youtubeVideoId}
-                      isPlaying={currentTrack.status === 'playing' && !bar.configuration.globalPaused}
+                      isPlaying={isTvPlaying}
                       volume={bar.configuration.volume}
                       muted={tvMuted}
-                      startAtSec={elapsedSec}
+                      startAtSec={safeStartAtSec}
+                      onRequestUnmute={handleUnlockTvAudio}
                       className="aspect-video w-full max-w-xl shadow-2xl"
                     />
 
@@ -671,6 +907,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                         {currentTrack.title}
                       </h1>
                       <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">{currentTrack.artist}</p>
+
+                      <div className="mt-4 flex items-center justify-center gap-3 lg:justify-start">
+                        <LiveVisualizer isPlaying={isTvPlaying} barCount={12} variant="stage" />
+                      </div>
 
                       {showDedications && currentTrack.dedication && (
                         <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
@@ -720,39 +960,23 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           <div className="relative shrink-0">
                             <div
                               aria-hidden="true"
-                              className={`pointer-events-none absolute -inset-5 rounded-3xl bg-red-600/25 blur-2xl ${
-                                currentTrack.status === 'playing' && !prefersReducedMotion
-                                  ? 'animate-pulse'
-                                  : 'opacity-40'
+                              className={`pointer-events-none absolute -inset-6 rounded-3xl bg-red-600/30 blur-2xl transition-opacity duration-500 ${
+                                isTvPlaying ? 'opacity-90' : 'opacity-35'
                               }`}
                             />
                             <TrackArtwork
                               title={currentTrack.title}
                               artist={currentTrack.artist}
                               size="xl"
-                              isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
+                              isPlaying={isTvPlaying}
                               className="relative shadow-2xl"
                             />
-                            {currentTrack.status === 'playing' && !prefersReducedMotion && (
-                              <div
-                                aria-hidden="true"
-                                className="absolute bottom-3 right-3 flex h-8 items-end gap-1 rounded-xl border border-red-500/40 bg-black/85 px-2.5 py-1.5 backdrop-blur-sm"
-                              >
-                                {[0.55, 0.95, 0.7, 0.85, 0.6].map((peak, barIdx) => (
-                                  <motion.span
-                                    key={barIdx}
-                                    className="w-1 rounded-full bg-red-500"
-                                    animate={{height: ['25%', `${Math.round(peak * 100)}%`, '35%']}}
-                                    transition={{
-                                      duration: 0.65 + barIdx * 0.13,
-                                      repeat: Infinity,
-                                      repeatType: 'reverse',
-                                      ease: 'easeInOut',
-                                    }}
-                                  />
-                                ))}
-                              </div>
-                            )}
+                            <div
+                              aria-hidden="true"
+                              className="absolute bottom-3 right-3 flex items-end rounded-xl border border-red-500/45 bg-black/85 px-2.5 py-2 backdrop-blur-sm"
+                            >
+                              <LiveVisualizer isPlaying={isTvPlaying} barCount={6} variant="badge" />
+                            </div>
                           </div>
 
                           <div className="min-w-0 flex-1 text-center lg:text-left">
@@ -762,6 +986,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                             <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">
                               {currentTrack.artist}
                             </p>
+
+                            <div className="mt-5 flex items-center justify-center gap-3 lg:justify-start">
+                              <LiveVisualizer isPlaying={isTvPlaying} barCount={14} variant="stage" />
+                            </div>
 
                             {showDedications && currentTrack.dedication && (
                               <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
@@ -879,7 +1107,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               title={currentTrack.title}
                               artist={currentTrack.artist}
                               size="sm"
-                              isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
+                              isPlaying={isTvPlaying}
                             />
                             <div className="min-w-0">
                               <p className="truncate font-display text-base font-bold text-white lg:text-lg">
@@ -891,13 +1119,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               </p>
                             </div>
                           </div>
+                          <LiveVisualizer isPlaying={isTvPlaying} barCount={8} variant="badge" />
                         </div>
                       )}
 
                       <div className="flex items-baseline justify-between font-mono tabular-nums">
-                        <span className="text-3xl font-bold text-red-400 lg:text-4xl">
-                          {formatDuration(remainingSec)}
-                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className="text-3xl font-bold text-red-400 lg:text-4xl">
+                            {formatDuration(remainingSec)}
+                          </span>
+                          {activeLocalSlide === 'artwork' && (
+                            <LiveVisualizer isPlaying={isTvPlaying} barCount={6} variant="badge" />
+                          )}
+                        </div>
                         <div className="flex items-center gap-4">
                           {localStageSlides.length > 1 && (
                             <div
@@ -979,12 +1213,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             </>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
-              <Disc3 className="h-16 w-16 text-red-400/80" />
+              <div className="relative flex items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-6 rounded-full bg-red-600/20 blur-2xl"
+                />
+                <div className="relative flex h-24 w-24 items-center justify-center rounded-full border border-red-500/35 bg-black/80 shadow-[0_0_32px_rgba(239,68,68,0.2)]">
+                  <Disc3
+                    className="h-14 w-14 text-red-400 animate-spin"
+                    style={{animationDuration: '10s'}}
+                  />
+                </div>
+              </div>
+              <div className="mt-6 flex justify-center">
+                <LiveVisualizer isPlaying={false} barCount={10} variant="idle" />
+              </div>
               <h1 className="mt-5 font-display text-3xl font-bold text-white lg:text-4xl">
                 Prêt pour votre sélection musicale
               </h1>
               <p className="mt-3 max-w-md text-lg text-zinc-300">
-                Scannez le QR Code à droite avec votre téléphone pour ajouter votre morceau à la file d’attente.
+                Scannez le QR Code à droite avec votre téléphone pour ajouter votre morceau à la file d’attente, ou lancez la lecture depuis la Régie DJ.
               </p>
             </div>
           )}
