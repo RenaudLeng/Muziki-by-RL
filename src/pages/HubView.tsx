@@ -39,6 +39,7 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {
   DEFAULT_VENUE_SLUG,
   fetchPlatformConfig,
+  getPublicAppOrigin,
   normalizeExternalUrl,
   resolvePrimaryPublicBar,
 } from '../services/mizikiEngine';
@@ -96,8 +97,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
     onNavigate('client', targetBarSlug);
   };
 
-  const publicShareUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://rl-miziki.app';
+  const publicShareUrl = getPublicAppOrigin();
   const facebookUrl = normalizeExternalUrl(platformConfig?.facebookUrl);
   const tiktokUrl = normalizeExternalUrl(platformConfig?.tiktokUrl);
   const youtubeUrl = normalizeExternalUrl(platformConfig?.youtubeUrl);

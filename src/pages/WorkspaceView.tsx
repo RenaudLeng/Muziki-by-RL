@@ -28,6 +28,7 @@ import {
   DEFAULT_VENUE_SLUG,
   fetchBarBySlug,
   fetchPlatformConfig,
+  getPublicClientUrl,
   listOwnerBars,
   sanitizeBarSlug,
 } from '../services/mizikiEngine';
@@ -198,10 +199,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
   };
 
   const handleCopyClientLink = async (slug: string) => {
-    const url =
-      slug === DEFAULT_VENUE_SLUG
-        ? `${window.location.origin}/?mode=client`
-        : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(slug)}`;
+    const url = getPublicClientUrl(slug);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);

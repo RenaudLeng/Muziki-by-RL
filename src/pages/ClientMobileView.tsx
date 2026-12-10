@@ -53,6 +53,7 @@ import {
   findBlockedKeywordMatch,
   findDuplicateTrackMatch,
   formatDuration,
+  getPublicClientUrl,
 } from '../services/mizikiEngine';
 import {
   REACTION_META,
@@ -1531,7 +1532,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
       {showShareModal && (
         <ShareAppModal
-          url={`${window.location.origin}/?mode=client&bar=${encodeURIComponent(bar.slug)}`}
+          url={getPublicClientUrl(bar.slug)}
           title={`Partager · ${bar.name}`}
           description="Invitez vos amis à choisir la musique en direct avec vous."
           shareText={`Rejoignez ${bar.name} sur RL-Miziki pour choisir vos morceaux en direct depuis votre téléphone !`}

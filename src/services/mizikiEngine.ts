@@ -48,6 +48,105 @@ export function normalizeExternalUrl(raw: string | undefined): string {
   return '';
 }
 
+const PUBLIC_APP_ORIGIN_STORAGE_KEY = 'rl_miziki_public_origin';
+
+function sanitizeOriginUrl(raw: string | undefined): string {
+  const normalized = normalizeExternalUrl(raw);
+  if (!normalized) return '';
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function isPrivateDevOrigin(origin?: string): boolean {
+  const target =
+    origin || (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!target) return false;
+  try {
+    const {hostname} = new URL(target);
+    return (
+      hostname.startsWith('ais-dev-') ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getPublicAppOriginOverride(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return sanitizeOriginUrl(
+      window.localStorage.getItem(PUBLIC_APP_ORIGIN_STORAGE_KEY) || ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+export function setPublicAppOriginOverride(rawUrl: string): string {
+  if (typeof window === 'undefined') return '';
+  const clean = sanitizeOriginUrl(rawUrl);
+  try {
+    if (clean) {
+      window.localStorage.setItem(PUBLIC_APP_ORIGIN_STORAGE_KEY, clean);
+    } else {
+      window.localStorage.removeItem(PUBLIC_APP_ORIGIN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean;
+}
+
+export function getPublicAppOrigin(): string {
+  const override = getPublicAppOriginOverride();
+  if (override) return override;
+
+  const envUrl = sanitizeOriginUrl(
+    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
+  );
+  if (envUrl) return envUrl;
+
+  if (typeof window === 'undefined') return 'https://rl-miziki.app';
+
+  const currentOrigin = window.location.origin;
+  try {
+    const parsed = new URL(currentOrigin);
+    // AI Studio's `ais-dev-*` preview URLs are locked to the developer session and return HTTP 403 on phones.
+    // The public Shared App URL uses `ais-pre-*` on the same host suffix.
+    if (parsed.hostname.startsWith('ais-dev-')) {
+      parsed.hostname = `ais-pre-${parsed.hostname.slice('ais-dev-'.length)}`;
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed origin
+  }
+  return currentOrigin;
+}
+
+export function getPublicClientUrl(barId: string, tableLabel?: string): string {
+  const origin = getPublicAppOrigin();
+  const base =
+    barId === DEFAULT_VENUE_SLUG
+      ? `${origin}/?mode=client`
+      : `${origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
+  const cleanTable = (tableLabel || '').trim().slice(0, 24);
+  return cleanTable ? `${base}&table=${encodeURIComponent(cleanTable)}` : base;
+}
+
+export function getPublicTvUrl(barId: string): string {
+  const origin = getPublicAppOrigin();
+  return barId === DEFAULT_VENUE_SLUG
+    ? `${origin}/?mode=tv`
+    : `${origin}/?mode=tv&bar=${encodeURIComponent(barId)}`;
+}
+
 export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   maxTrackDurationSec: 180,
   cooldownSec: 180,

@@ -1,7 +1,13 @@
-import {Check, Copy, ExternalLink, FileText, Printer, QrCode, X} from 'lucide-react';
+import {AlertTriangle, Check, Copy, ExternalLink, FileText, Globe, Printer, QrCode, X} from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useState} from 'react';
-import {DEFAULT_VENUE_SLUG} from '../services/mizikiEngine';
+import {
+  getPublicAppOrigin,
+  getPublicAppOriginOverride,
+  getPublicClientUrl,
+  isPrivateDevOrigin,
+  setPublicAppOriginOverride,
+} from '../services/mizikiEngine';
 import {BrandMark} from './BrandMark';
 import {ShareDropdown} from './SocialAndShare';
 
@@ -15,15 +21,29 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<'quick' | 'poster'>('poster');
   const [tableLabel, setTableLabel] = useState('');
+  const [customOriginDraft, setCustomOriginDraft] = useState(() => getPublicAppOriginOverride());
+  const [showOriginEditor, setShowOriginEditor] = useState(false);
+  const [originVersion, setOriginVersion] = useState(0);
 
   const cleanTableLabel = tableLabel.trim().slice(0, 24);
-  const baseClientUrl =
-    barId === DEFAULT_VENUE_SLUG
-      ? `${window.location.origin}/?mode=client`
-      : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
-  const clientUrl = cleanTableLabel
-    ? `${baseClientUrl}&table=${encodeURIComponent(cleanTableLabel)}`
-    : baseClientUrl;
+  void originVersion;
+  const activePublicOrigin = getPublicAppOrigin();
+  const isPrivatePreview = isPrivateDevOrigin();
+  const clientUrl = getPublicClientUrl(barId, cleanTableLabel);
+
+  const handleSaveOrigin = () => {
+    const saved = setPublicAppOriginOverride(customOriginDraft);
+    setCustomOriginDraft(saved);
+    setOriginVersion((v) => v + 1);
+    setShowOriginEditor(false);
+  };
+
+  const handleResetOrigin = () => {
+    setPublicAppOriginOverride('');
+    setCustomOriginDraft('');
+    setOriginVersion((v) => v + 1);
+    setShowOriginEditor(false);
+  };
 
   const handleCopy = async () => {
     try {
@@ -55,6 +75,61 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {isPrivatePreview && (
+          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-950/30 p-3 text-xs text-amber-100 print:hidden">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div className="min-w-0 space-y-1">
+                <p className="font-semibold text-amber-200">
+                  Lien public configuré pour éviter l’erreur 403
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-100/85">
+                  L’adresse de prévisualisation (<span className="font-mono">ais-dev</span>) est privée et renvoie{' '}
+                  <strong>403</strong> sur téléphone. Ce QR Code utilise automatiquement l’adresse publique (
+                  <span className="font-mono break-all">{activePublicOrigin}</span>). Activez le partage public (bouton{' '}
+                  <strong>Partager</strong> en haut) ou définissez votre domaine déployé.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowOriginEditor((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 underline-offset-2 hover:underline cursor-pointer"
+                >
+                  <Globe className="h-3 w-3" />
+                  <span>{showOriginEditor ? 'Masquer le domaine' : 'Modifier le domaine du QR Code'}</span>
+                </button>
+              </div>
+            </div>
+
+            {showOriginEditor && (
+              <div className="mt-2.5 space-y-2 border-t border-amber-500/20 pt-2.5">
+                <input
+                  type="url"
+                  value={customOriginDraft}
+                  onChange={(e) => setCustomOriginDraft(e.target.value)}
+                  placeholder="https://votre-app.web.app"
+                  className="min-h-[36px] w-full rounded-lg border border-white/15 bg-black px-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveOrigin}
+                    className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-400 cursor-pointer"
+                  >
+                    Appliquer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetOrigin}
+                    className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    Automatique
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mode Switch & Optional Table Input */}
         <div className="mt-4 space-y-3 print:hidden">

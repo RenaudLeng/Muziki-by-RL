@@ -14,7 +14,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
-import {DEFAULT_VENUE_SLUG} from '../../services/mizikiEngine';
+import {getPublicClientUrl, getPublicTvUrl} from '../../services/mizikiEngine';
 import {BarConfiguration} from '../../types/miziki';
 
 interface RegieSettingsSectionProps {
@@ -125,14 +125,8 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
     };
   }, []);
 
-  const clientUrl =
-    barId === DEFAULT_VENUE_SLUG
-      ? `${window.location.origin}/?mode=client`
-      : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
-  const tvUrl =
-    barId === DEFAULT_VENUE_SLUG
-      ? `${window.location.origin}/?mode=tv`
-      : `${window.location.origin}/?mode=tv&bar=${encodeURIComponent(barId)}`;
+  const clientUrl = getPublicClientUrl(barId);
+  const tvUrl = getPublicTvUrl(barId);
 
   const handleCopy = (target: 'client' | 'tv', text: string) => {
     void navigator.clipboard.writeText(text);

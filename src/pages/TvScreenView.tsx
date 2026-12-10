@@ -27,7 +27,11 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
-import {computeElapsedSec, DEFAULT_VENUE_SLUG, formatDuration} from '../services/mizikiEngine';
+import {
+  computeElapsedSec,
+  formatDuration,
+  getPublicClientUrl,
+} from '../services/mizikiEngine';
 import {
   getTvShowDedications,
   REACTION_META,
@@ -152,10 +156,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
   const remainingSec = Math.max(0, maxDurationSec - elapsedSec);
   const progressPct = maxDurationSec > 0 ? Math.min(100, (elapsedSec / maxDurationSec) * 100) : 0;
 
-  const clientUrl =
-    barId === DEFAULT_VENUE_SLUG
-      ? `${window.location.origin}/?mode=client`
-      : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
+  const clientUrl = getPublicClientUrl(barId);
   const nextThree = queue.slice(0, 3);
 
   const totalDuelVotes = (duel?.votesA || 0) + (duel?.votesB || 0);
