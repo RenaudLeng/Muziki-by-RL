@@ -49,6 +49,9 @@ export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   tvAnnouncement: '',
   tvShowDedications: true,
   whatsappOrderPhone: '',
+  mobileMoneyProvider: 'both',
+  mobileMoneyNumber: '',
+  vipPassPriceLabel: '1 000 FCFA',
 };
 
 export function findBlockedKeywordMatch(
@@ -534,6 +537,23 @@ export function sanitizeBarConfiguration(config: BarConfiguration): BarConfigura
       .replace(/[^0-9+\s()-]/g, '')
       .trim()
       .slice(0, 24),
+    ...(() => {
+      const cleanNumber = (config.mobileMoneyNumber || '')
+        .replace(/[^0-9+\s()-]/g, '')
+        .trim()
+        .slice(0, 32);
+      if (!cleanNumber) return {};
+      return {
+        mobileMoneyProvider:
+          config.mobileMoneyProvider === 'airtel' ||
+          config.mobileMoneyProvider === 'moov' ||
+          config.mobileMoneyProvider === 'both'
+            ? config.mobileMoneyProvider
+            : 'both',
+        mobileMoneyNumber: cleanNumber,
+        vipPassPriceLabel: (config.vipPassPriceLabel || '').trim().slice(0, 32),
+      };
+    })(),
   };
 }
 

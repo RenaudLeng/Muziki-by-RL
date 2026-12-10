@@ -99,7 +99,7 @@ service cloud.firestore {
         && (!('suspended' in data) || data.suspended is bool)
         && data.configuration is map
         && data.configuration.keys().hasAll(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
-        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement', 'tvShowDedications', 'whatsappOrderPhone'])
+        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement', 'tvShowDedications', 'whatsappOrderPhone', 'mobileMoneyProvider', 'mobileMoneyNumber', 'vipPassPriceLabel'])
         && data.configuration.maxTrackDurationSec is int && data.configuration.maxTrackDurationSec >= 30 && data.configuration.maxTrackDurationSec <= 600
         && data.configuration.cooldownSec is int && data.configuration.cooldownSec >= 0 && data.configuration.cooldownSec <= 3600
         && data.configuration.maxQueueLength is int && data.configuration.maxQueueLength >= 1 && data.configuration.maxQueueLength <= 50
@@ -114,6 +114,9 @@ service cloud.firestore {
         && isValidOptionalString(data.configuration, 'tvAnnouncement', 140)
         && (!('tvShowDedications' in data.configuration) || data.configuration.tvShowDedications is bool)
         && isValidOptionalString(data.configuration, 'whatsappOrderPhone', 24)
+        && (!('mobileMoneyProvider' in data.configuration) || data.configuration.mobileMoneyProvider in ['airtel', 'moov', 'both'])
+        && isValidOptionalString(data.configuration, 'mobileMoneyNumber', 32)
+        && isValidOptionalString(data.configuration, 'vipPassPriceLabel', 32)
         && data.publicState is map
         && data.publicState.keys().hasAll(['connectedClientsCount', 'queueCount'])
         && data.publicState.keys().hasOnly(['connectedClientsCount', 'queueCount'])
@@ -418,6 +421,22 @@ service cloud.firestore {
         && data.used is bool
         && (!('usedByUid' in data) || data.usedByUid == null || isValidId(data.usedByUid))
         && isValidOptionalString(data, 'usedByName', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVipPassRequest(data) {
+      return data.keys().hasAll(['barId', 'ownerUid', 'uid', 'clientName', 'operator', 'paymentRef', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['barId', 'ownerUid', 'uid', 'clientName', 'tableLabel', 'operator', 'paymentRef', 'status', 'approvedCode', 'createdAt', 'updatedAt'])
+        && isValidId(data.barId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.uid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 40
+        && isValidOptionalString(data, 'tableLabel', 24)
+        && data.operator in ['airtel', 'moov']
+        && data.paymentRef is string && data.paymentRef.size() >= 3 && data.paymentRef.size() <= 40
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('approvedCode' in data) || (data.approvedCode is string && data.approvedCode.size() >= 4 && data.approvedCode.size() <= 12 && data.approvedCode.matches('^[A-Z0-9]+$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -896,6 +915,43 @@ service cloud.firestore {
           && incoming().usedByUid == request.auth.uid
           && incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedByName', 'updatedAt']);
         allow delete: if isValidId(barId) && isValidId(passId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /vipRequests/{vipReqId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(vipReqId) && (existing().uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isAssignedStaffForBar(barId) || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(vipReqId)
+          && isValidVipPassRequest(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && incoming().status == 'pending'
+          && !('approvedCode' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && barExists(barId)
+          && incoming().ownerUid == barDoc(barId).data.ownerUid
+          && (!('suspended' in barDoc(barId).data) || barDoc(barId).data.suspended == false);
+        allow update: if isSignedIn()
+          && isValidId(barId) && isValidId(vipReqId)
+          && (isBarOwner(barId) || isSuperAdmin())
+          && isValidVipPassRequest(incoming())
+          && existing().status == 'pending'
+          && incoming().status in ['approved', 'rejected']
+          && incoming().barId == existing().barId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedCode', 'updatedAt'])
+          && (
+            incoming().status == 'rejected' ||
+            (
+              ('approvedCode' in incoming())
+              && existsAfter(/databases/$(database)/documents/bars/$(barId)/priorityPasses/$(incoming().approvedCode))
+            )
+          );
+        allow delete: if isValidId(barId) && isValidId(vipReqId) && ((isSignedIn() && existing().uid == request.auth.uid) || isBarOwner(barId) || isSuperAdmin());
       }
     }
   }

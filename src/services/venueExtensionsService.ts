@@ -3,11 +3,13 @@ import {
   doc,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
 import {
   AmbientScheduleSlot,
+  BarConfiguration,
   BarDuelExtension,
   BarPromoItem,
   BarPromosExtension,
@@ -17,7 +19,9 @@ import {
   EveningSummaryReport,
   HistoryEntryDocument,
   LiveReactionKind,
+  MobileMoneyOperator,
   PriorityPassDocument,
+  VipPassRequestDocument,
 } from '../types/miziki';
 
 export const REACTION_META: Record<
@@ -56,6 +60,109 @@ export const DEFAULT_AMBIENT_SLOTS: AmbientScheduleSlot[] = [
 
 const SCHEDULE_STORAGE_PREFIX = 'rl_miziki_schedule_';
 const TV_DEDICATIONS_PREFIX = 'rl_miziki_tv_dedications_';
+const DJ_BEEP_PREFIX = 'rl_miziki_dj_beep_';
+
+export interface EveningProfilePreset {
+  id: 'afterwork' | 'weekend' | 'closing';
+  label: string;
+  subtitle: string;
+  patch: Pick<
+    BarConfiguration,
+    'maxTrackDurationSec' | 'cooldownSec' | 'volume' | 'ambientEnabled' | 'queueOpen' | 'crossfadeEnabled'
+  >;
+}
+
+export const EVENING_PROFILES: EveningProfilePreset[] = [
+  {
+    id: 'afterwork',
+    label: 'Afterwork calme',
+    subtitle: '4 min · pause 2 min · vol. 65%',
+    patch: {
+      maxTrackDurationSec: 240,
+      cooldownSec: 120,
+      volume: 65,
+      ambientEnabled: true,
+      queueOpen: true,
+      crossfadeEnabled: true,
+    },
+  },
+  {
+    id: 'weekend',
+    label: 'Ambiance forte / Week-end',
+    subtitle: '3 min · pause 4 min · vol. 90%',
+    patch: {
+      maxTrackDurationSec: 180,
+      cooldownSec: 240,
+      volume: 90,
+      ambientEnabled: true,
+      queueOpen: true,
+      crossfadeEnabled: true,
+    },
+  },
+  {
+    id: 'closing',
+    label: 'Fin de soirée',
+    subtitle: '3 min · file fermée · vol. 55%',
+    patch: {
+      maxTrackDurationSec: 180,
+      cooldownSec: 300,
+      volume: 55,
+      ambientEnabled: true,
+      queueOpen: false,
+      crossfadeEnabled: true,
+    },
+  },
+];
+
+export function getDjBeepEnabled(barId: string): boolean {
+  try {
+    return localStorage.getItem(`${DJ_BEEP_PREFIX}${barId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDjBeepEnabled(barId: string, enabled: boolean): void {
+  try {
+    localStorage.setItem(`${DJ_BEEP_PREFIX}${barId}`, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+export function playDjNewRequestBeep(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playTone = (freq: number, startOffset: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    playTone(660, 0, 0.14);
+    playTone(880, 0.16, 0.2);
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Ignore autoplay/AudioContext restrictions
+  }
+}
 
 export function getTvShowDedications(barId: string): boolean {
   try {
@@ -429,6 +536,109 @@ export async function deletePriorityPass(params: {
       error,
       OperationType.DELETE,
       `bars/${params.barId}/priorityPasses/${params.code}`
+    );
+  }
+}
+
+export async function submitVipPassRequest(params: {
+  barId: string;
+  ownerUid: string;
+  uid: string;
+  clientName: string;
+  tableLabel?: string;
+  operator: MobileMoneyOperator;
+  paymentRef: string;
+}): Promise<string> {
+  const cleanName = params.clientName.trim().slice(0, 40) || 'Invité';
+  const cleanTable = (params.tableLabel || '').trim().slice(0, 24);
+  const cleanRef = params.paymentRef.trim().toUpperCase().slice(0, 40);
+  if (cleanRef.length < 3) {
+    throw new Error('Indiquez la référence de transaction (minimum 3 caractères).');
+  }
+
+  const vipReqId = `vip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const ref = doc(db, 'bars', params.barId, 'vipRequests', vipReqId);
+  const payload: Record<string, unknown> = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    uid: params.uid,
+    clientName: cleanName,
+    operator: params.operator,
+    paymentRef: cleanRef,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanTable) {
+    payload.tableLabel = cleanTable;
+  }
+
+  try {
+    await setDoc(ref, payload);
+    return vipReqId;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `bars/${params.barId}/vipRequests/${vipReqId}`
+    );
+  }
+}
+
+export async function approveVipPassRequest(params: {
+  barId: string;
+  ownerUid: string;
+  vipRequest: VipPassRequestDocument;
+}): Promise<string> {
+  const code = generatePriorityCode();
+  const operatorLabel = params.vipRequest.operator === 'airtel' ? 'Airtel' : 'Moov';
+  const passLabel = `${operatorLabel} · ${params.vipRequest.clientName}`.slice(0, 40);
+
+  const passRef = doc(db, 'bars', params.barId, 'priorityPasses', code);
+  const vipReqRef = doc(db, 'bars', params.barId, 'vipRequests', params.vipRequest.id);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(passRef, {
+      barId: params.barId,
+      ownerUid: params.ownerUid,
+      code,
+      label: passLabel,
+      used: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(vipReqRef, {
+      status: 'approved',
+      approvedCode: code,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return code;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `bars/${params.barId}/vipRequests/${params.vipRequest.id}`
+    );
+  }
+}
+
+export async function rejectVipPassRequest(params: {
+  barId: string;
+  vipRequestId: string;
+}): Promise<void> {
+  const vipReqRef = doc(db, 'bars', params.barId, 'vipRequests', params.vipRequestId);
+  try {
+    await updateDoc(vipReqRef, {
+      status: 'rejected',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `bars/${params.barId}/vipRequests/${params.vipRequestId}`
     );
   }
 }
