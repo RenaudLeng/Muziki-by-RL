@@ -255,7 +255,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     return () => {
       active = false;
     };
-  }, [user, bar?.slug, barId]);
+  }, [user?.uid, barId]);
 
   const hasBarAccess = Boolean(
     bar &&
@@ -326,13 +326,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     void refreshIndexedDbKeys();
   }, [refreshIndexedDbKeys, localLibrary.length]);
 
-  // Sync connected client count to publicState
+  // Sync connected client count to publicState (debounced to reduce Firestore writes & fan-out reads)
+  const currentConnectedCount = bar?.publicState.connectedClientsCount;
   useEffect(() => {
-    if (!bar || !user || !hasBarAccess) return;
-    if (bar.publicState.connectedClientsCount !== activePresenceCount) {
+    if (currentConnectedCount === undefined || !user || !hasBarAccess) return;
+    if (currentConnectedCount === activePresenceCount) return;
+    const timer = window.setTimeout(() => {
       void updateConnectedClientsCount({barId, count: activePresenceCount});
-    }
-  }, [bar, user, hasBarAccess, barId, activePresenceCount]);
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [currentConnectedCount, user?.uid, hasBarAccess, barId, activePresenceCount]);
 
   const effectiveAmbientTracks = useMemo(() => {
     if (!schedule?.enabled || ambientTracks.length === 0) return ambientTracks;

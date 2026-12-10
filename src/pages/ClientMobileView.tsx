@@ -80,6 +80,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const isOnline = useOnlineStatus();
   const {user, authReady, anonymousBlocked, authError, firebaseOnline, signInGoogle} =
     useAuthSession(true);
+  const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const {
     bar,
     barLoading,
@@ -94,7 +95,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     duel,
     myDuelVote,
     syncConnected,
-  } = useBarPublicSync(barId, user?.uid || null, authReady);
+  } = useBarPublicSync(barId, user?.uid || null, authReady, {
+    mode: 'client',
+    loadHistory: activeTab === 'queue',
+  });
 
   const [cachedCatalog, setCachedCatalog] = useState<LocalTrackMetaDocument[]>(() => {
     try {
@@ -108,6 +112,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [nickname, setNickname] = useState(() => {
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
   });
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
   const [tableLabel, setTableLabel] = useState(() => {
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('table')?.trim().slice(0, 24);
@@ -129,8 +135,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [showShareModal, setShowShareModal] = useState(false);
   const [useLoyaltyPriority, setUseLoyaltyPriority] = useState(true);
   const hasCheckedInRef = useRef<string | null>(null);
+  const lastPresenceSentAtRef = useRef(0);
   const [nickSavedToast, setNickSavedToast] = useState(false);
-  const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const [userPickedTab, setUserPickedTab] = useState(false);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
   const [localFilter, setLocalFilter] = useState('');
@@ -194,9 +200,9 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
       barId,
       ownerUid: bar.ownerUid,
       uid: user.uid,
-      nickname: nickname || barUser?.nickname || 'Invité',
+      nickname: nicknameRef.current || barUser?.nickname || 'Invité',
     });
-  }, [bar, barId, user, nickname, barUser?.nickname]);
+  }, [bar?.ownerUid, bar?.suspended, barId, user?.uid, barUser?.nickname]);
 
   const loyalty = useMemo(() => {
     if (!bar) return null;
@@ -232,22 +238,32 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   useEffect(() => {
     if (!bar || !user) return;
     let active = true;
-    const sendHeartbeat = async () => {
-      if (!active) return;
+    const sendHeartbeat = async (force = false) => {
+      if (!active || document.hidden) return;
+      const now = Date.now();
+      if (!force && now - lastPresenceSentAtRef.current < 240_000) return;
+      lastPresenceSentAtRef.current = now;
       await upsertPresence({
         barId,
         ownerUid: bar.ownerUid,
         uid: user.uid,
-        nickname: nickname.trim() || 'Invité',
+        nickname: nicknameRef.current.trim() || 'Invité',
       });
     };
-    void sendHeartbeat();
-    const timer = setInterval(() => void sendHeartbeat(), 45_000);
+    void sendHeartbeat(true);
+    const timer = setInterval(() => void sendHeartbeat(false), 300_000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void sendHeartbeat(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [bar?.ownerUid, barId, user?.uid, nickname]);
+  }, [bar?.ownerUid, barId, user?.uid]);
 
   const activeRequest = useMemo(() => {
     return (

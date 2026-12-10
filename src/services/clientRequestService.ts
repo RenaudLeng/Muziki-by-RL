@@ -71,6 +71,16 @@ export async function recordClientVisitCheckIn(params: {
   uid: string;
   nickname?: string;
 }): Promise<void> {
+  const cacheKey = `rl_miziki_checkin_${params.barId}_${params.uid}`;
+  try {
+    const cachedMs = Number(localStorage.getItem(cacheKey) || '0');
+    if (cachedMs > 0 && Date.now() - cachedMs < CHECKIN_INTERVAL_MS) {
+      return;
+    }
+  } catch {
+    // Ignore storage read restrictions
+  }
+
   const userRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
   const cleanName = (params.nickname || '').trim().slice(0, 40) || 'Invité';
 
@@ -89,6 +99,11 @@ export async function recordClientVisitCheckIn(params: {
         lastVisitAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      try {
+        localStorage.setItem(cacheKey, String(Date.now()));
+      } catch {
+        // Ignore storage write restrictions
+      }
       return;
     }
 
@@ -100,6 +115,11 @@ export async function recordClientVisitCheckIn(params: {
         lastVisitAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      try {
+        localStorage.setItem(cacheKey, String(Date.now()));
+      } catch {
+        // Ignore storage write restrictions
+      }
       return;
     }
 
@@ -109,6 +129,11 @@ export async function recordClientVisitCheckIn(params: {
         lastVisitAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    }
+    try {
+      localStorage.setItem(cacheKey, String(Date.now()));
+    } catch {
+      // Ignore storage write restrictions
     }
   } catch {
     // Non-blocking loyalty check-in so client playback UX stays responsive

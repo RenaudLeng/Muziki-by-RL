@@ -1,6 +1,8 @@
 import {
   collection,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   where,
@@ -38,7 +40,19 @@ function timestampToMs(ts: unknown): number {
   return 0;
 }
 
-export function useBarPublicSync(barId: string, uid: string | null, authReady = true) {
+export interface UseBarPublicSyncOptions {
+  mode?: 'client' | 'tv';
+  loadHistory?: boolean;
+}
+
+export function useBarPublicSync(
+  barId: string,
+  uid: string | null,
+  authReady = true,
+  options: UseBarPublicSyncOptions = {}
+) {
+  const mode = options.mode || 'client';
+  const loadHistory = Boolean(options.loadHistory);
   const [bar, setBar] = useState<BarDocument | null>(null);
   const [barLoading, setBarLoading] = useState(true);
   const [barNotFound, setBarNotFound] = useState(false);
@@ -104,142 +118,182 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       return;
     }
 
+    const unsubs: Array<() => void> = [];
+
     const qQueue = query(
       collection(db, 'bars', barId, 'queue'),
-      where('barId', '==', barId)
-    );
-    const unsubQueue = onSnapshot(
-      qQueue,
-      (snap) => {
-        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as QueueItemDocument));
-        list.sort((a, b) => a.order - b.order);
-        setQueue(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/queue`)
-    );
-
-    const qLib = query(
-      collection(db, 'bars', barId, 'localLibrary'),
-      where('barId', '==', barId)
-    );
-    const unsubLib = onSnapshot(
-      qLib,
-      (snap) => {
-        setLocalLibrary(
-          snap.docs.map((d) => ({id: d.id, ...d.data()} as LocalTrackMetaDocument))
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/localLibrary`)
-    );
-
-    const userRef = doc(db, 'bars', barId, 'barUsers', uid);
-    const unsubUser = onSnapshot(
-      userRef,
-      (snap) => {
-        setBarUser(snap.exists() ? (snap.data() as BarUserDocument) : null);
-      },
-      (err) => handleFirestoreError(err, OperationType.GET, `bars/${barId}/barUsers/${uid}`)
-    );
-
-    const qMyReqs = query(
-      collection(db, 'bars', barId, 'requests'),
       where('barId', '==', barId),
-      where('uid', '==', uid)
+      limit(50)
     );
-    const unsubReqs = onSnapshot(
-      qMyReqs,
-      (snap) => {
-        setMyRequests(
-          snap.docs.map((d) => ({id: d.id, ...d.data()} as TrackRequestDocument))
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/requests`)
-    );
-
-    const qMyVotes = query(
-      collection(db, 'bars', barId, 'queueVotes'),
-      where('barId', '==', barId),
-      where('uid', '==', uid)
-    );
-    const unsubVotes = onSnapshot(
-      qMyVotes,
-      (snap) => {
-        const next = new Set<string>();
-        snap.docs.forEach((d) => {
-          const data = d.data() as QueueVoteDocument;
-          if (data.queueItemId) next.add(data.queueItemId);
-        });
-        setMyVotedQueueIds(next);
-      },
-      () => {
-        // Non-blocking fallback if vote rules aren't published yet
-      }
+    unsubs.push(
+      onSnapshot(
+        qQueue,
+        (snap) => {
+          const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as QueueItemDocument));
+          list.sort((a, b) => a.order - b.order);
+          setQueue(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/queue`)
+      )
     );
 
+    // Non-blocking live listeners for shared venue modules (promos + duel)
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'bars', barId, 'extensions', 'promos'),
+        (snap) => {
+          setPromos(snap.exists() ? (snap.data() as BarPromosExtension) : null);
+        },
+        () => {
+          // Non-blocking until extension rules are active
+        }
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'bars', barId, 'extensions', 'duel'),
+        (snap) => {
+          setDuel(snap.exists() ? (snap.data() as BarDuelExtension) : null);
+        },
+        () => {
+          // Non-blocking until extension rules are active
+        }
+      )
+    );
+
+    if (mode === 'client') {
+      const qLib = query(
+        collection(db, 'bars', barId, 'localLibrary'),
+        where('barId', '==', barId),
+        limit(250)
+      );
+      unsubs.push(
+        onSnapshot(
+          qLib,
+          (snap) => {
+            setLocalLibrary(
+              snap.docs.map((d) => ({id: d.id, ...d.data()} as LocalTrackMetaDocument))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/localLibrary`)
+        )
+      );
+
+      const userRef = doc(db, 'bars', barId, 'barUsers', uid);
+      unsubs.push(
+        onSnapshot(
+          userRef,
+          (snap) => {
+            setBarUser(snap.exists() ? (snap.data() as BarUserDocument) : null);
+          },
+          (err) => handleFirestoreError(err, OperationType.GET, `bars/${barId}/barUsers/${uid}`)
+        )
+      );
+
+      const qMyReqs = query(
+        collection(db, 'bars', barId, 'requests'),
+        where('barId', '==', barId),
+        where('uid', '==', uid),
+        limit(20)
+      );
+      unsubs.push(
+        onSnapshot(
+          qMyReqs,
+          (snap) => {
+            setMyRequests(
+              snap.docs.map((d) => ({id: d.id, ...d.data()} as TrackRequestDocument))
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, `bars/${barId}/requests`)
+        )
+      );
+
+      const qMyVotes = query(
+        collection(db, 'bars', barId, 'queueVotes'),
+        where('barId', '==', barId),
+        where('uid', '==', uid),
+        limit(50)
+      );
+      unsubs.push(
+        onSnapshot(
+          qMyVotes,
+          (snap) => {
+            const next = new Set<string>();
+            snap.docs.forEach((d) => {
+              const data = d.data() as QueueVoteDocument;
+              if (data.queueItemId) next.add(data.queueItemId);
+            });
+            setMyVotedQueueIds(next);
+          },
+          () => {
+            // Non-blocking fallback if vote rules aren't published yet
+          }
+        )
+      );
+    } else {
+      setLocalLibrary([]);
+      setBarUser(null);
+      setMyRequests([]);
+      setMyVotedQueueIds(new Set());
+      setRecentHistory([]);
+    }
+
+    if (mode === 'tv') {
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, 'bars', barId, 'reactions'),
+            where('barId', '==', barId),
+            limit(20)
+          ),
+          (snap) => {
+            const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as LiveReactionDocument));
+            list.sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
+            setReactions(list.slice(0, 20));
+          },
+          () => {
+            // Non-blocking until reaction rules are active
+          }
+        )
+      );
+    } else {
+      setReactions([]);
+    }
+
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+    };
+  }, [barId, uid, barLoading, barNotFound, bar?.slug, mode]);
+
+  // Fetch recent history on demand via bounded one-time read (no permanent client listener)
+  useEffect(() => {
+    if (mode !== 'client' || !loadHistory || !barId || !uid || barLoading || barNotFound || !bar) {
+      return;
+    }
+    let active = true;
     const qRecentHistory = query(
       collection(db, 'bars', barId, 'history'),
-      where('barId', '==', barId)
+      where('barId', '==', barId),
+      limit(20)
     );
-    const unsubHistory = onSnapshot(
-      qRecentHistory,
-      (snap) => {
+    void getDocs(qRecentHistory)
+      .then((snap) => {
+        if (!active) return;
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as HistoryEntryDocument));
         list.sort((a, b) => timestampToMs(b.playedAt) - timestampToMs(a.playedAt));
         setRecentHistory(list.slice(0, 8));
-      },
-      () => {
+      })
+      .catch(() => {
         // Non-blocking fallback for recent history
-      }
-    );
-
-    // Non-blocking live listeners for dynamic venue modules
-    const unsubPromos = onSnapshot(
-      doc(db, 'bars', barId, 'extensions', 'promos'),
-      (snap) => {
-        setPromos(snap.exists() ? (snap.data() as BarPromosExtension) : null);
-      },
-      () => {
-        // Non-blocking until extension rules are active
-      }
-    );
-
-    const unsubDuel = onSnapshot(
-      doc(db, 'bars', barId, 'extensions', 'duel'),
-      (snap) => {
-        setDuel(snap.exists() ? (snap.data() as BarDuelExtension) : null);
-      },
-      () => {
-        // Non-blocking until extension rules are active
-      }
-    );
-
-    const unsubReactions = onSnapshot(
-      query(collection(db, 'bars', barId, 'reactions'), where('barId', '==', barId)),
-      (snap) => {
-        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as LiveReactionDocument));
-        list.sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
-        setReactions(list.slice(0, 20));
-      },
-      () => {
-        // Non-blocking until reaction rules are active
-      }
-    );
-
+      });
     return () => {
-      unsubQueue();
-      unsubLib();
-      unsubUser();
-      unsubReqs();
-      unsubVotes();
-      unsubHistory();
-      unsubPromos();
-      unsubDuel();
-      unsubReactions();
+      active = false;
     };
-  }, [barId, uid, barLoading, barNotFound, bar?.slug]);
+  }, [mode, loadHistory, barId, uid, barLoading, barNotFound, bar?.slug, bar?.currentTrack?.id]);
 
   useEffect(() => {
-    if (!barId || !uid || !duel?.roundId) {
+    if (mode !== 'client' || !barId || !uid || !duel?.roundId) {
       setMyDuelVote(null);
       return;
     }
@@ -259,7 +313,7 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       }
     );
     return () => unsub();
-  }, [barId, uid, duel?.roundId]);
+  }, [mode, barId, uid, duel?.roundId]);
 
   return {
     bar,
@@ -358,7 +412,8 @@ export function useBarRegieSync(
       query(
         collection(db, 'bars', barId, 'requests'),
         where('barId', '==', barId),
-        where('ownerUid', '==', barOwnerUid)
+        where('ownerUid', '==', barOwnerUid),
+        limit(100)
       ),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as TrackRequestDocument));
@@ -373,7 +428,7 @@ export function useBarRegieSync(
     );
 
     const unsubQueue = onSnapshot(
-      query(collection(db, 'bars', barId, 'queue'), where('barId', '==', barId)),
+      query(collection(db, 'bars', barId, 'queue'), where('barId', '==', barId), limit(50)),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as QueueItemDocument));
         list.sort((a, b) => a.order - b.order);
@@ -383,7 +438,7 @@ export function useBarRegieSync(
     );
 
     const unsubLib = onSnapshot(
-      query(collection(db, 'bars', barId, 'localLibrary'), where('barId', '==', barId)),
+      query(collection(db, 'bars', barId, 'localLibrary'), where('barId', '==', barId), limit(250)),
       (snap) => {
         setLocalLibrary(
           snap.docs.map((d) => ({id: d.id, ...d.data()} as LocalTrackMetaDocument))
@@ -393,7 +448,7 @@ export function useBarRegieSync(
     );
 
     const unsubAmbient = onSnapshot(
-      query(collection(db, 'bars', barId, 'ambientPlaylist'), where('barId', '==', barId)),
+      query(collection(db, 'bars', barId, 'ambientPlaylist'), where('barId', '==', barId), limit(150)),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as AmbientTrackDocument));
         list.sort((a, b) => a.order - b.order);
@@ -403,7 +458,7 @@ export function useBarRegieSync(
     );
 
     const unsubHistory = onSnapshot(
-      query(collection(db, 'bars', barId, 'history'), where('barId', '==', barId)),
+      query(collection(db, 'bars', barId, 'history'), where('barId', '==', barId), limit(50)),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as HistoryEntryDocument));
         list.sort((a, b) => timestampToMs(b.playedAt) - timestampToMs(a.playedAt));
@@ -424,10 +479,11 @@ export function useBarRegieSync(
       query(
         collection(db, 'bars', barId, 'presence'),
         where('barId', '==', barId),
-        where('ownerUid', '==', barOwnerUid)
+        where('ownerUid', '==', barOwnerUid),
+        limit(150)
       ),
       (snap) => {
-        const cutoff = Date.now() - 120_000;
+        const cutoff = Date.now() - 420_000;
         let count = 0;
         snap.docs.forEach((d) => {
           const ts = d.data()?.lastSeenAt as {toMillis?: () => number} | undefined;
@@ -474,7 +530,11 @@ export function useBarRegieSync(
     );
 
     const unsubPasses = onSnapshot(
-      query(collection(db, 'bars', barId, 'priorityPasses'), where('barId', '==', barId)),
+      query(
+        collection(db, 'bars', barId, 'priorityPasses'),
+        where('barId', '==', barId),
+        limit(100)
+      ),
       (snap) => {
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as PriorityPassDocument));
         list.sort((a, b) => {

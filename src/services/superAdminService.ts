@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -21,7 +22,12 @@ import {
   OperationType,
   translateFirebaseAuthError,
 } from '../lib/firebase';
-import {DEFAULT_VENUE_SLUG, normalizeExternalUrl, sanitizeBarSlug} from './mizikiEngine';
+import {
+  DEFAULT_VENUE_SLUG,
+  invalidatePlatformConfigCache,
+  normalizeExternalUrl,
+  sanitizeBarSlug,
+} from './mizikiEngine';
 import {
   AdminAuditLog,
   AdminLogAction,
@@ -97,7 +103,7 @@ export async function fetchStaffAccount(uid: string): Promise<StaffAccountRecord
 
 export async function listStaffAccounts(): Promise<StaffAccountRecord[]> {
   try {
-    const snap = await getDocs(collection(db, 'staffAccounts'));
+    const snap = await getDocs(query(collection(db, 'staffAccounts'), limit(100)));
     const list = snap.docs.map((d) => d.data() as StaffAccountRecord);
     return list.sort((a, b) => a.username.localeCompare(b.username));
   } catch {
@@ -241,7 +247,7 @@ async function writeAdminLog(params: {
 
 export async function listAllBarsForSuperAdmin(): Promise<SuperAdminBarOverview[]> {
   try {
-    const snap = await getDocs(collection(db, 'bars'));
+    const snap = await getDocs(query(collection(db, 'bars'), limit(100)));
     const bars = snap.docs.map((d) => d.data() as BarDocument);
     const enriched = await Promise.all(
       bars.map(async (bar) => {
@@ -386,6 +392,7 @@ export async function savePlatformConfigBySuperAdmin(params: {
       updatedByUid: params.actorUid,
       updatedAt: serverTimestamp(),
     });
+    invalidatePlatformConfigCache();
     await writeAdminLog({
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
@@ -400,7 +407,7 @@ export async function savePlatformConfigBySuperAdmin(params: {
 
 export async function listSuperAdmins(): Promise<SuperAdminRecord[]> {
   try {
-    const snap = await getDocs(collection(db, 'superadmins'));
+    const snap = await getDocs(query(collection(db, 'superadmins'), limit(50)));
     return snap.docs.map((d) => d.data() as SuperAdminRecord);
   } catch {
     return [];
@@ -462,8 +469,10 @@ export async function removeSuperAdminRecord(params: {
 
 export async function listAdminLogs(): Promise<AdminAuditLog[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'adminLogs'), orderBy('createdAt', 'desc')));
-    return snap.docs.slice(0, 50).map((d) => ({id: d.id, ...d.data()} as AdminAuditLog));
+    const snap = await getDocs(
+      query(collection(db, 'adminLogs'), orderBy('createdAt', 'desc'), limit(50))
+    );
+    return snap.docs.map((d) => ({id: d.id, ...d.data()} as AdminAuditLog));
   } catch {
     return [];
   }

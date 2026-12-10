@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   updateDoc,
@@ -285,15 +286,27 @@ export function computeElapsedSec(track: CurrentTrackState | null | undefined, n
   return Math.max(0, track.elapsedBeforePauseMs / 1000);
 }
 
-export async function fetchPlatformConfig(): Promise<PlatformConfig> {
+let platformConfigCache: {value: PlatformConfig; expiresAt: number} | null = null;
+const PLATFORM_CONFIG_TTL_MS = 5 * 60 * 1000;
+
+export function invalidatePlatformConfigCache(): void {
+  platformConfigCache = null;
+}
+
+export async function fetchPlatformConfig(forceRefresh = false): Promise<PlatformConfig> {
+  if (!forceRefresh && platformConfigCache && platformConfigCache.expiresAt > Date.now()) {
+    return platformConfigCache.value;
+  }
   try {
     const snap = await getDoc(doc(db, 'platformConfig', 'global'));
-    if (snap.exists()) {
-      return snap.data() as PlatformConfig;
-    }
-    return DEFAULT_PLATFORM_CONFIG;
+    const value = snap.exists() ? (snap.data() as PlatformConfig) : DEFAULT_PLATFORM_CONFIG;
+    platformConfigCache = {
+      value,
+      expiresAt: Date.now() + PLATFORM_CONFIG_TTL_MS,
+    };
+    return value;
   } catch {
-    return DEFAULT_PLATFORM_CONFIG;
+    return platformConfigCache?.value || DEFAULT_PLATFORM_CONFIG;
   }
 }
 
@@ -375,7 +388,7 @@ export async function createOrOpenBar(params: {
 
 export async function listOwnerBars(ownerUid: string): Promise<BarDocument[]> {
   try {
-    const q = query(collection(db, 'bars'), where('ownerUid', '==', ownerUid));
+    const q = query(collection(db, 'bars'), where('ownerUid', '==', ownerUid), limit(50));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as BarDocument);
   } catch (error) {
@@ -394,7 +407,15 @@ export async function fetchBarBySlug(slug: string): Promise<BarDocument | null> 
   }
 }
 
+const primaryPublicBarCache = new Map<string, {bar: BarDocument | null; expiresAt: number}>();
+const PRIMARY_BAR_CACHE_TTL_MS = 60 * 1000;
+
 export async function resolvePrimaryPublicBar(preferredSlug?: string): Promise<BarDocument | null> {
+  const cacheKey = sanitizeBarSlug(preferredSlug || '') || '__default__';
+  const cached = primaryPublicBarCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.bar;
+  }
   const candidates = Array.from(
     new Set(
       [preferredSlug, DEFAULT_VENUE_SLUG, 'le-mbolo-lounge']
@@ -404,8 +425,12 @@ export async function resolvePrimaryPublicBar(preferredSlug?: string): Promise<B
   );
   for (const slug of candidates) {
     const found = await fetchBarBySlug(slug);
-    if (found) return found;
+    if (found) {
+      primaryPublicBarCache.set(cacheKey, {bar: found, expiresAt: Date.now() + PRIMARY_BAR_CACHE_TTL_MS});
+      return found;
+    }
   }
+  primaryPublicBarCache.set(cacheKey, {bar: null, expiresAt: Date.now() + PRIMARY_BAR_CACHE_TTL_MS});
   return null;
 }
 

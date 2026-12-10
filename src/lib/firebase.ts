@@ -135,15 +135,19 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testFirestoreConnection(): Promise<{ok: boolean; offline: boolean}> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return {ok: true, offline: false};
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-      return {ok: false, offline: true};
-    }
-    return {ok: true, offline: false};
+let cachedConnectionTest: Promise<{ok: boolean; offline: boolean}> | null = null;
+
+export function testFirestoreConnection(): Promise<{ok: boolean; offline: boolean}> {
+  if (!cachedConnectionTest) {
+    cachedConnectionTest = getDocFromServer(doc(db, 'test', 'connection'))
+      .then(() => ({ok: true, offline: false}))
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.message.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+          return {ok: false, offline: true};
+        }
+        return {ok: true, offline: false};
+      });
   }
+  return cachedConnectionTest;
 }

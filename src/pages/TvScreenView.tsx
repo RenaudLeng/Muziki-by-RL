@@ -67,7 +67,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
     duel,
     reactions,
     syncConnected,
-  } = useBarPublicSync(barId, user?.uid || null, authReady);
+  } = useBarPublicSync(barId, user?.uid || null, authReady, {mode: 'tv'});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tvMuted, setTvMuted] = useState(true);
   const [showDedications, setShowDedications] = useState(() => getTvShowDedications(barId));
