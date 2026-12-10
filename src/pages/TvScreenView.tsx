@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Disc3,
   Flame,
   Heart,
@@ -38,9 +39,12 @@ import {
   setTvShowDedications,
 } from '../services/venueExtensionsService';
 
+type TvReturnMode = 'regie' | 'workspace' | 'superadmin';
+
 interface TvScreenViewProps {
   barId: string;
-  onExit: () => void;
+  returnMode?: TvReturnMode | null;
+  onExit: (targetMode?: TvReturnMode | 'hub') => void;
 }
 
 function getCreatedAtMs(ts: unknown): number {
@@ -55,9 +59,36 @@ function getCreatedAtMs(ts: unknown): number {
   return 0;
 }
 
-export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
+export const TvScreenView: React.FC<TvScreenViewProps> = ({
+  barId,
+  returnMode = null,
+  onExit,
+}) => {
   const isOnline = useOnlineStatus();
   const {user, authReady, anonymousBlocked, authError, signInGoogle} = useAuthSession(true);
+
+  const resolvedExitMode: TvReturnMode | 'hub' =
+    returnMode || (user && !user.isAnonymous ? 'regie' : 'hub');
+
+  const exitButtonLabel =
+    resolvedExitMode === 'regie'
+      ? 'Retour Régie'
+      : resolvedExitMode === 'workspace'
+      ? 'Retour Espace'
+      : resolvedExitMode === 'superadmin'
+      ? 'Retour SuperAdmin'
+      : 'Quitter TV';
+
+  const unexpectedExitLabel =
+    resolvedExitMode === 'regie'
+      ? 'Retour à la Régie'
+      : resolvedExitMode === 'workspace'
+      ? 'Retour à l’Espace Gérant'
+      : resolvedExitMode === 'superadmin'
+      ? 'Retour SuperAdmin'
+      : 'Retour à l’accueil';
+
+  const handleExit = () => onExit(resolvedExitMode);
   const {
     bar,
     barLoading,
@@ -209,8 +240,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
           icon: 'retry',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: unexpectedExitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -239,8 +270,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
           icon: 'login',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: unexpectedExitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -260,8 +291,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
           icon: 'retry',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: unexpectedExitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -276,8 +307,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
         title={`Diffusion suspendue · ${bar.name}`}
         description="Cet établissement a été temporairement suspendu par RL-Services Inc."
         primaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: unexpectedExitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -412,10 +443,11 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
             </button>
             <button
               type="button"
-              onClick={onExit}
-              className="min-h-[42px] rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+              onClick={handleExit}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
             >
-              Quitter TV
+              {resolvedExitMode !== 'hub' && <ArrowLeft className="h-3.5 w-3.5 text-red-400" />}
+              <span>{exitButtonLabel}</span>
             </button>
           </div>
         </div>

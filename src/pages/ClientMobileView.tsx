@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
   Award,
   Bell,
   ChevronDown,
@@ -69,14 +70,40 @@ import {
   YouTubeSearchResult,
 } from '../types/miziki';
 
+type ClientReturnMode = 'regie' | 'workspace' | 'superadmin';
+
 interface ClientMobileViewProps {
   barId: string;
-  onExit: () => void;
+  returnMode?: ClientReturnMode | null;
+  onExit: (targetMode?: ClientReturnMode | 'hub') => void;
 }
 
 type ClientTab = 'local' | 'youtube' | 'queue' | 'status';
 
-export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit}) => {
+export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
+  barId,
+  returnMode = null,
+  onExit,
+}) => {
+  const resolvedExitMode: ClientReturnMode | 'hub' = returnMode || 'hub';
+  const exitLabel =
+    resolvedExitMode === 'regie'
+      ? 'Retour à la Régie'
+      : resolvedExitMode === 'workspace'
+      ? 'Retour à l’Espace Gérant'
+      : resolvedExitMode === 'superadmin'
+      ? 'Retour SuperAdmin'
+      : 'Retour à l’accueil';
+  const compactReturnBadge =
+    resolvedExitMode === 'regie'
+      ? 'Régie'
+      : resolvedExitMode === 'workspace'
+      ? 'Espace'
+      : resolvedExitMode === 'superadmin'
+      ? 'Admin'
+      : null;
+  const handleExit = () => onExit(resolvedExitMode);
+
   const isOnline = useOnlineStatus();
   const {user, authReady, anonymousBlocked, authError, firebaseOnline, signInGoogle} =
     useAuthSession(true);
@@ -774,8 +801,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           icon: 'retry',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: exitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -804,8 +831,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           icon: 'login',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: exitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -825,8 +852,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           icon: 'retry',
         }}
         secondaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: exitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -841,8 +868,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         title="Salle temporairement suspendue"
         description={`L’espace musical de ${bar.name} est temporairement suspendu par RL-Services Inc.`}
         primaryAction={{
-          label: 'Retour à l’accueil',
-          onClick: onExit,
+          label: exitLabel,
+          onClick: handleExit,
           icon: 'home',
         }}
       />
@@ -858,10 +885,19 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <button
             type="button"
-            onClick={onExit}
-            className="flex min-w-0 items-center gap-3 text-left cursor-pointer"
+            onClick={handleExit}
+            title={exitLabel}
+            aria-label={exitLabel}
+            className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer"
           >
-            <BrandMark size="sm" />
+            {compactReturnBadge ? (
+              <span className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white hover:border-red-500/50">
+                <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
+                <span>{compactReturnBadge}</span>
+              </span>
+            ) : (
+              <BrandMark size="sm" />
+            )}
             <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
             <span className="truncate font-display text-sm font-semibold text-white">
               {bar.name}

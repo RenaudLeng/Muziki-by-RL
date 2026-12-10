@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   ExternalLink,
   HardDrive,
@@ -90,6 +91,7 @@ interface RegieDJViewProps {
   onOpenTV: (barId: string) => void;
   onOpenClient: (barId: string) => void;
   onExit: () => void;
+  onGoHome?: () => void;
 }
 
 type RegieSection = 'console' | 'library' | 'dynamic' | 'settings' | 'analytics';
@@ -100,6 +102,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   onOpenTV,
   onOpenClient,
   onExit,
+  onGoHome,
 }) => {
   const {
     user,
@@ -1117,7 +1120,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         authBusy={authBusy}
         onSignInCredentials={signInWithCredentials}
         onSignInGoogle={signInGoogle}
-        onExit={onExit}
+        onExit={onGoHome || onExit}
       />
     );
   }
@@ -1137,7 +1140,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         }}
         secondaryAction={{
           label: 'Retour à l’accueil',
-          onClick: onExit,
+          onClick: onGoHome || onExit,
           icon: 'home',
         }}
       />
@@ -1154,7 +1157,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         onNewBarNameChange={setNewBarName}
         onCreateOrOpenBar={handleCreateOrOpenBar}
         onSignOut={signOutUser}
-        onExit={onExit}
+        onExit={onGoHome || onExit}
       />
     );
   }
@@ -1199,12 +1202,17 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="block w-full text-left cursor-pointer"
+            title="Retour à l’Espace Gérant"
+            className="block w-full text-left cursor-pointer group"
           >
             <BrandMark size="md" />
             <p className="mt-2 truncate font-display text-xs font-semibold text-red-400">
               {bar?.name || barId}
             </p>
+            <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-zinc-400 transition-colors group-hover:text-white">
+              <ArrowLeft className="h-3 w-3 text-red-400" />
+              <span>Espace Gérant</span>
+            </span>
           </button>
 
           <nav className="mt-8 space-y-1.5">
@@ -1311,7 +1319,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         {/* Top Bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black px-4 py-3 sm:px-6 sm:py-3.5">
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={onExit} className="lg:hidden cursor-pointer">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Retour à l’Espace Gérant"
+              title="Retour à l’Espace Gérant"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-zinc-300 hover:border-red-500/40 hover:text-white lg:hidden cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
               <BrandMark size="sm" />
             </button>
             <span className="truncate font-display text-sm font-bold text-white sm:text-base lg:hidden">
