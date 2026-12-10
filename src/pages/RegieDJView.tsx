@@ -676,30 +676,22 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     const cleanName = newBarName.trim() || DEFAULT_VENUE_NAME;
     setCreatingBar(true);
     setBarError(null);
-    const targetSlug = staffAccount?.assignedBarSlug || DEFAULT_VENUE_SLUG;
+    const assignedSlug = staffAccount?.assignedBarSlug || null;
+    const dynamicSlug =
+      assignedSlug ||
+      sanitizeBarSlug(cleanName) ||
+      `salle-${user.uid.slice(0, 6).toLowerCase()}`;
     try {
-      let created: BarDocument;
-      try {
-        created = await createOrOpenBar({
-          slug: targetSlug,
-          name: cleanName,
-          ownerUid: user.uid,
-          ownerEmail: user.email || staffAccount?.authEmail || 'gerant@rl-miziki.app',
-        });
-      } catch (firstErr) {
-        if (firstErr instanceof Error && firstErr.message.includes('appartient déjà')) {
-          const fallbackSlug =
-            sanitizeBarSlug(cleanName) || `etablissement-${user.uid.slice(0, 6).toLowerCase()}`;
-          created = await createOrOpenBar({
-            slug: fallbackSlug,
-            name: cleanName,
-            ownerUid: user.uid,
-            ownerEmail: user.email || '',
-          });
-        } else {
-          throw firstErr;
-        }
-      }
+      const created = await createOrOpenBar({
+        slug: dynamicSlug,
+        name: cleanName,
+        ownerUid: user.uid,
+        ownerEmail: user.email || staffAccount?.authEmail || 'gerant@rl-miziki.app',
+        autoUniqueSlug: !assignedSlug,
+      });
+      setOwnerBars((prev) =>
+        prev.some((b) => b.slug === created.slug) ? prev : [created, ...prev]
+      );
       onSelectBar(created.slug);
     } catch (err) {
       setBarError(err instanceof Error ? err.message : 'Impossible de créer l’établissement.');
@@ -1156,6 +1148,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     return (
       <RegieBarSetupScreen
         newBarName={newBarName}
+        assignedBarSlug={staffAccount?.assignedBarSlug}
         creatingBar={creatingBar}
         barError={barError}
         onNewBarNameChange={setNewBarName}
@@ -1218,6 +1211,26 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               <span>Espace Gérant</span>
             </span>
           </button>
+
+          {ownerBars.length > 1 && (
+            <div className="mt-4">
+              <label htmlFor="regie-room-select" className="block text-[10px] font-medium text-zinc-500">
+                Salle active
+              </label>
+              <select
+                id="regie-room-select"
+                value={bar?.slug || barId}
+                onChange={(e) => onSelectBar(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-white/10 bg-[#0A0A0C] px-2.5 py-1.5 text-xs font-medium text-white focus:border-red-500 focus:outline-none cursor-pointer"
+              >
+                {ownerBars.map((room) => (
+                  <option key={room.slug} value={room.slug}>
+                    {room.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <nav className="mt-8 space-y-1.5">
             <button
@@ -1333,9 +1346,24 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
               <BrandMark size="sm" />
             </button>
-            <span className="truncate font-display text-sm font-bold text-white sm:text-base lg:hidden">
-              {bar?.name || barId}
-            </span>
+            {ownerBars.length > 1 ? (
+              <select
+                aria-label="Salle active"
+                value={bar?.slug || barId}
+                onChange={(e) => onSelectBar(e.target.value)}
+                className="max-w-[160px] rounded-xl border border-white/10 bg-[#0A0A0C] px-2.5 py-1 text-xs font-semibold text-white focus:border-red-500 focus:outline-none lg:hidden cursor-pointer"
+              >
+                {ownerBars.map((room) => (
+                  <option key={room.slug} value={room.slug}>
+                    {room.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="truncate font-display text-sm font-bold text-white sm:text-base lg:hidden">
+                {bar?.name || barId}
+              </span>
+            )}
             <span className="hidden text-sm text-zinc-300 lg:inline">
               Régie Centrale · <strong className="text-white">{bar?.name}</strong>
             </span>

@@ -7,6 +7,7 @@ import {
   KeyRound,
   LogOut,
   MonitorPlay,
+  Plus,
   QrCode,
   Shield,
   Sliders,
@@ -30,6 +31,7 @@ import {
   fetchBarBySlug,
   fetchPlatformConfig,
   getPublicClientUrl,
+  getPublicTvUrl,
   listOwnerBars,
   sanitizeBarSlug,
 } from '../services/mizikiEngine';
@@ -61,17 +63,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
   const [staffAccount, setStaffAccount] = useState<StaffAccountRecord | null>(null);
   const [isSuperAdminUser, setIsSuperAdminUser] = useState(false);
   const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
-  const [primaryBar, setPrimaryBar] = useState<BarDocument | null>(null);
+  const [ownerBars, setOwnerBars] = useState<BarDocument[]>([]);
+  const [selectedBarSlug, setSelectedBarSlug] = useState<string>('');
   const [loadingBar, setLoadingBar] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [venueName, setVenueName] = useState(DEFAULT_VENUE_NAME);
+  const [venueName, setVenueName] = useState('');
+  const [showCreateRoomForm, setShowCreateRoomForm] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [showTvModal, setShowTvModal] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTvLink, setCopiedTvLink] = useState(false);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
 
   const isManagerSignedIn = Boolean(user && !user.isAnonymous);
@@ -79,6 +84,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
     isManagerSignedIn &&
       (isSuperAdminUser || Boolean(staffAccount?.active) || Boolean(user?.emailVerified))
   );
+
+  const primaryBar =
+    ownerBars.find((b) => b.slug === selectedBarSlug) || ownerBars[0] || null;
+  const canCreateMultipleRooms = Boolean(
+    isManagerSignedIn && !staffAccount?.assignedBarSlug && (isSuperAdminUser || user?.emailVerified)
+  );
+  const previewSlug =
+    staffAccount?.assignedBarSlug ||
+    sanitizeBarSlug(venueName) ||
+    DEFAULT_VENUE_SLUG;
 
   useEffect(() => {
     void fetchPlatformConfig()
@@ -93,7 +108,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
     if (!user || user.isAnonymous) {
       setStaffAccount(null);
       setIsSuperAdminUser(false);
-      setPrimaryBar(null);
+      setOwnerBars([]);
+      setSelectedBarSlug('');
       setLoadError(null);
       return;
     }
@@ -111,35 +127,46 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
       setIsSuperAdminUser(superAdminOk);
 
       if (account && !account.active) {
-        setPrimaryBar(null);
+        setOwnerBars([]);
         return;
       }
 
       if (!superAdminOk && !account && !user.emailVerified) {
-        setPrimaryBar(null);
+        setOwnerBars([]);
         return;
       }
 
+      const list: BarDocument[] = [];
       if (account?.assignedBarSlug) {
         const assignedBar = await fetchBarBySlug(account.assignedBarSlug);
         if (!active) return;
         if (assignedBar) {
-          setPrimaryBar(assignedBar);
-          return;
+          list.push(assignedBar);
         }
       }
 
-      const bars = await listOwnerBars(user.uid);
+      const owned = await listOwnerBars(user.uid);
       if (!active) return;
-      let chosen: BarDocument | null =
-        bars.find((b) => b.slug === DEFAULT_VENUE_SLUG) || bars[0] || null;
+      owned.forEach((b) => {
+        if (!list.some((x) => x.slug === b.slug)) {
+          list.push(b);
+        }
+      });
 
-      if (!chosen && superAdminOk) {
-        chosen = await fetchBarBySlug(DEFAULT_VENUE_SLUG);
+      if (list.length === 0 && superAdminOk) {
+        const fallbackMain = await fetchBarBySlug(DEFAULT_VENUE_SLUG);
         if (!active) return;
+        if (fallbackMain) list.push(fallbackMain);
       }
 
-      setPrimaryBar(chosen);
+      setOwnerBars(list);
+      const preferred =
+        (account?.assignedBarSlug &&
+          list.find((b) => b.slug === account.assignedBarSlug)) ||
+        list.find((b) => b.slug === DEFAULT_VENUE_SLUG) ||
+        list[0] ||
+        null;
+      setSelectedBarSlug(preferred?.slug || '');
     })()
       .catch((err) => {
         if (active) {
@@ -159,41 +186,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
     };
   }, [user]);
 
-  const handleActivateSingleVenue = async (e: React.FormEvent) => {
+  const handleCreateDynamicVenue = async (e: React.FormEvent, openImmediately = true) => {
     e.preventDefault();
     if (!user || user.isAnonymous) return;
     const cleanName = venueName.trim() || DEFAULT_VENUE_NAME;
     setCreating(true);
     setCreateError(null);
-    const targetSlug = staffAccount?.assignedBarSlug || DEFAULT_VENUE_SLUG;
+
+    const assignedSlug = staffAccount?.assignedBarSlug;
+    const dynamicSlug =
+      assignedSlug ||
+      sanitizeBarSlug(cleanName) ||
+      `salle-${user.uid.slice(0, 6).toLowerCase()}`;
+
     try {
-      let created: BarDocument;
-      try {
-        created = await createOrOpenBar({
-          slug: targetSlug,
-          name: cleanName,
-          ownerUid: user.uid,
-          ownerEmail: user.email || staffAccount?.authEmail || '',
-        });
-      } catch (firstErr) {
-        if (firstErr instanceof Error && firstErr.message.includes('appartient déjà')) {
-          const fallbackSlug =
-            sanitizeBarSlug(cleanName) || `etablissement-${user.uid.slice(0, 6).toLowerCase()}`;
-          created = await createOrOpenBar({
-            slug: fallbackSlug,
-            name: cleanName,
-            ownerUid: user.uid,
-            ownerEmail: user.email || '',
-          });
-        } else {
-          throw firstErr;
-        }
+      const created = await createOrOpenBar({
+        slug: dynamicSlug,
+        name: cleanName,
+        ownerUid: user.uid,
+        ownerEmail: user.email || staffAccount?.authEmail || '',
+        autoUniqueSlug: !assignedSlug,
+      });
+      setOwnerBars((prev) =>
+        prev.some((b) => b.slug === created.slug) ? prev : [created, ...prev]
+      );
+      setSelectedBarSlug(created.slug);
+      setVenueName('');
+      setShowCreateRoomForm(false);
+      if (openImmediately) {
+        onNavigate('regie', created.slug);
       }
-      setPrimaryBar(created);
-      onNavigate('regie', created.slug);
     } catch (err) {
       setCreateError(
-        err instanceof Error ? err.message : 'Impossible d’activer votre établissement.'
+        err instanceof Error ? err.message : 'Impossible de créer la salle.'
       );
     } finally {
       setCreating(false);
@@ -206,6 +231,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      /* clipboard blocked fallback */
+    }
+  };
+
+  const handleCopyTvLink = async (slug: string) => {
+    const url = getPublicTvUrl(slug);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedTvLink(true);
+      setTimeout(() => setCopiedTvLink(false), 2000);
     } catch {
       /* clipboard blocked fallback */
     }
@@ -467,19 +503,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
           </div>
         ) : !primaryBar ? (
           <form
-            onSubmit={(e) => void handleActivateSingleVenue(e)}
+            onSubmit={(e) => void handleCreateDynamicVenue(e, true)}
             className="mt-8 max-w-xl rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8"
           >
             <h2 className="font-display text-xl font-bold text-white">
-              Nommez votre établissement
+              Créez votre salle musicale
             </h2>
             <p className="mt-2 text-sm text-zinc-300">
-              C’est le nom que verront vos clients sur leur téléphone et sur votre écran TV.
+              L’identifiant unique ainsi que les adresses TV et Client sont générés automatiquement depuis cet appareil.
             </p>
             <div className="mt-5 space-y-4">
               <div>
                 <label htmlFor="single-venue-name" className="block text-xs font-medium text-zinc-400">
-                  Nom du lieu
+                  Nom de la salle ou de l’établissement
                 </label>
                 <input
                   id="single-venue-name"
@@ -487,10 +523,29 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                   required
                   value={venueName}
                   onChange={(e) => setVenueName(e.target.value)}
-                  placeholder="Ex : Le Mbolo Lounge"
+                  placeholder="Ex : Le Mbolo Lounge, Terrasse VIP..."
                   className="mt-1.5 min-h-[48px] w-full rounded-xl border border-white/15 bg-black px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
                 />
               </div>
+
+              <div className="rounded-xl border border-amber-400/35 bg-black/80 p-3.5 text-xs">
+                <p className="font-semibold text-amber-300">
+                  Adresses générées automatiquement :
+                </p>
+                <p className="mt-1.5 text-zinc-400">
+                  TV :{' '}
+                  <span className="break-all font-mono font-semibold text-amber-200">
+                    {getPublicTvUrl(previewSlug)}
+                  </span>
+                </p>
+                <p className="mt-1 text-zinc-400">
+                  Clients :{' '}
+                  <span className="break-all font-mono text-zinc-200">
+                    {getPublicClientUrl(previewSlug)}
+                  </span>
+                </p>
+              </div>
+
               {createError && <p className="text-xs text-red-400">{createError}</p>}
               <button
                 type="submit"
@@ -498,12 +553,92 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50 sm:w-auto cursor-pointer"
               >
                 <Sliders className="h-4 w-4" />
-                <span>{creating ? 'Ouverture...' : 'Démarrer et ouvrir la Régie'}</span>
+                <span>{creating ? 'Création...' : 'Créer la salle et ouvrir la Régie'}</span>
               </button>
             </div>
           </form>
         ) : (
           <div className="mt-8 space-y-6">
+            {/* Dynamic Room Switcher + New Room Trigger */}
+            {(ownerBars.length > 1 || canCreateMultipleRooms) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0A0A0C] p-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {ownerBars.map((b) => {
+                    const active = b.slug === primaryBar.slug;
+                    return (
+                      <button
+                        key={b.slug}
+                        type="button"
+                        onClick={() => setSelectedBarSlug(b.slug)}
+                        className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-red-600 text-white'
+                            : 'border border-white/10 bg-black text-zinc-300 hover:border-red-500/40 hover:text-white'
+                        }`}
+                      >
+                        {b.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {canCreateMultipleRooms && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateError(null);
+                      setShowCreateRoomForm((v) => !v);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-600/15 px-3.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/25 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{showCreateRoomForm ? 'Fermer' : 'Nouvelle salle'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {showCreateRoomForm && canCreateMultipleRooms && (
+              <form
+                onSubmit={(e) => void handleCreateDynamicVenue(e, false)}
+                className="rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-5 sm:p-6"
+              >
+                <h2 className="font-display text-base font-bold text-white">
+                  Ajouter une nouvelle salle dynamique
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Chaque salle obtient automatiquement sa propre Régie, son adresse TV et son QR Code depuis cet appareil.
+                </p>
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <input
+                    type="text"
+                    required
+                    value={venueName}
+                    onChange={(e) => setVenueName(e.target.value)}
+                    placeholder="Ex : Terrasse Lounge, Salle VIP, Rooftop..."
+                    className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-red-600 px-5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{creating ? 'Création...' : 'Créer cette salle'}</span>
+                  </button>
+                </div>
+                {venueName.trim() !== '' && (
+                  <p className="mt-2.5 text-[11px] text-zinc-400">
+                    Adresse TV générée :{' '}
+                    <span className="break-all font-mono font-semibold text-amber-300">
+                      {getPublicTvUrl(previewSlug)}
+                    </span>
+                  </p>
+                )}
+                {createError && <p className="mt-2 text-xs text-red-400">{createError}</p>}
+              </form>
+            )}
+
             {/* Primary Launch Card */}
             <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8">
               <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
@@ -512,6 +647,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                     <h2 className="truncate font-display text-2xl font-bold text-white">
                       {primaryBar.name}
                     </h2>
+                    <span className="rounded-lg border border-white/10 bg-black px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                      {primaryBar.slug}
+                    </span>
                     {primaryBar.suspended && (
                       <span className="text-xs font-semibold text-red-400">· Suspendu</span>
                     )}
@@ -539,7 +677,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 </button>
               </div>
 
-              <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-6 sm:grid-cols-4">
+              {/* Dynamic Highlighted TV URL Strip */}
+              <div className="mt-5 rounded-xl border border-amber-400/45 bg-amber-950/20 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MonitorPlay className="h-3.5 w-3.5" />
+                    <span>Adresse TV prête (détectée depuis cet appareil)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTvLink(primaryBar.slug)}
+                    className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold normal-case text-black hover:bg-amber-300 cursor-pointer"
+                  >
+                    {copiedTvLink ? 'Adresse TV copiée ✓' : 'Copier l’adresse TV'}
+                  </button>
+                </div>
+                <p className="mt-2 select-all break-all rounded-lg border border-amber-400/20 bg-black/85 px-3 py-2 font-mono text-xs font-semibold text-amber-200">
+                  {getPublicTvUrl(primaryBar.slug)}
+                </p>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">
                 <button
                   type="button"
                   onClick={() => setShowTvModal(true)}
@@ -574,7 +732,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                   ) : (
                     <Copy className="h-4 w-4 text-zinc-400" />
                   )}
-                  <span>{copiedLink ? 'Lien copié' : 'Copier le lien'}</span>
+                  <span>{copiedLink ? 'Lien copié' : 'Copier lien Client'}</span>
                 </button>
               </div>
             </section>

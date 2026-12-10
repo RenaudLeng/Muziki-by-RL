@@ -106,17 +106,25 @@ export function setPublicAppOriginOverride(rawUrl: string): string {
 }
 
 export function getPublicAppOrigin(): string {
+  if (typeof window === 'undefined') {
+    return (
+      sanitizeOriginUrl(import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ||
+      'https://rl-miziki.app'
+    );
+  }
+
+  const currentOrigin = window.location.origin;
+
+  // On any real deployed/LAN machine (Vercel, custom domain, ais-pre-*, LAN IP),
+  // always derive addresses directly from the current machine to avoid stale domain errors.
+  if (!isPrivateDevOrigin(currentOrigin)) {
+    return currentOrigin;
+  }
+
+  // Only on private dev origins (ais-dev-*, localhost, 127.0.0.1):
   const override = getPublicAppOriginOverride();
   if (override) return override;
 
-  const envUrl = sanitizeOriginUrl(
-    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
-  );
-  if (envUrl) return envUrl;
-
-  if (typeof window === 'undefined') return 'https://rl-miziki.app';
-
-  const currentOrigin = window.location.origin;
   try {
     const parsed = new URL(currentOrigin);
     // AI Studio's `ais-dev-*` preview URLs are locked to the developer session and return HTTP 403 on phones.
@@ -128,6 +136,12 @@ export function getPublicAppOrigin(): string {
   } catch {
     // Ignore malformed origin
   }
+
+  const envUrl = sanitizeOriginUrl(
+    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
+  );
+  if (envUrl) return envUrl;
+
   return currentOrigin;
 }
 
@@ -332,24 +346,50 @@ export async function createOrOpenBar(params: {
   name: string;
   ownerUid: string;
   ownerEmail: string;
+  autoUniqueSlug?: boolean;
 }): Promise<BarDocument> {
-  const barId = sanitizeBarSlug(params.slug);
-  if (barId.length < 2) {
+  const baseSlug = sanitizeBarSlug(params.slug);
+  if (baseSlug.length < 2) {
     throw new Error('Identifiant du bar invalide (minimum 2 caractères alphanumériques).');
   }
-  const barPath = `bars/${barId}`;
-  const barRef = doc(db, 'bars', barId);
-  const privateRef = doc(db, 'bars', barId, 'private', 'owner');
-  const statsRef = doc(db, 'bars', barId, 'statistics', 'summary');
 
+  let barId = baseSlug;
   try {
-    const existing = await getDoc(barRef);
-    if (existing.exists()) {
-      const data = existing.data() as BarDocument;
-      if (data.ownerUid !== params.ownerUid) {
-        throw new Error('Cet identifiant d’établissement appartient déjà à un autre gestionnaire.');
+    if (params.autoUniqueSlug) {
+      let resolved = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate =
+          attempt === 0
+            ? baseSlug
+            : attempt < 4
+            ? `${baseSlug.slice(0, 58)}-${attempt + 1}`
+            : `${baseSlug.slice(0, 55)}-${Math.random().toString(36).slice(2, 6)}`;
+        const snap = await getDoc(doc(db, 'bars', candidate));
+        if (!snap.exists()) {
+          barId = candidate;
+          resolved = true;
+          break;
+        }
       }
-      return data;
+      if (!resolved) {
+        barId = `${baseSlug.slice(0, 53)}-${Date.now().toString(36).slice(-5)}`;
+      }
+    }
+
+    const barPath = `bars/${barId}`;
+    const barRef = doc(db, 'bars', barId);
+    const privateRef = doc(db, 'bars', barId, 'private', 'owner');
+    const statsRef = doc(db, 'bars', barId, 'statistics', 'summary');
+
+    if (!params.autoUniqueSlug) {
+      const existing = await getDoc(barRef);
+      if (existing.exists()) {
+        const data = existing.data() as BarDocument;
+        if (data.ownerUid !== params.ownerUid) {
+          throw new Error('Cet identifiant d’établissement appartient déjà à un autre gestionnaire.');
+        }
+        return data;
+      }
     }
 
     const platformCfg = await fetchPlatformConfig();
@@ -399,7 +439,7 @@ export async function createOrOpenBar(params: {
     if (error instanceof Error && error.message.includes('appartient déjà')) {
       throw error;
     }
-    handleFirestoreError(error, OperationType.WRITE, barPath);
+    handleFirestoreError(error, OperationType.WRITE, `bars/${barId}`);
   }
 }
 

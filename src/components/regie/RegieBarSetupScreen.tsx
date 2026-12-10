@@ -1,6 +1,12 @@
-import {LogOut} from 'lucide-react';
+import {LogOut, MonitorPlay} from 'lucide-react';
 import React from 'react';
 import gabonNeighborhoodBarScene from '../../assets/images/gabon_neighborhood_bar_scene_1796891011466.jpg';
+import {
+  DEFAULT_VENUE_SLUG,
+  getPublicClientUrl,
+  getPublicTvUrl,
+  sanitizeBarSlug,
+} from '../../services/mizikiEngine';
 import {BrandMark} from '../BrandMark';
 import {IdentifierLoginForm} from '../IdentifierLoginForm';
 
@@ -93,6 +99,7 @@ export const RegieAuthGate: React.FC<RegieAuthGateProps> = ({
 
 interface RegieBarSetupScreenProps {
   newBarName: string;
+  assignedBarSlug?: string | null;
   creatingBar: boolean;
   barError: string | null;
   onNewBarNameChange: (name: string) => void;
@@ -103,6 +110,7 @@ interface RegieBarSetupScreenProps {
 
 export const RegieBarSetupScreen: React.FC<RegieBarSetupScreenProps> = ({
   newBarName,
+  assignedBarSlug,
   creatingBar,
   barError,
   onNewBarNameChange,
@@ -110,6 +118,10 @@ export const RegieBarSetupScreen: React.FC<RegieBarSetupScreenProps> = ({
   onSignOut,
   onExit,
 }) => {
+  const previewSlug = assignedBarSlug || sanitizeBarSlug(newBarName) || DEFAULT_VENUE_SLUG;
+  const previewTvUrl = getPublicTvUrl(previewSlug);
+  const previewClientUrl = getPublicClientUrl(previewSlug);
+
   return (
     <div className="min-h-screen bg-[#000000] p-6 text-zinc-100">
       <div className="mx-auto max-w-xl">
@@ -155,6 +167,22 @@ export const RegieBarSetupScreen: React.FC<RegieBarSetupScreenProps> = ({
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
               />
             </div>
+
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 space-y-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                <MonitorPlay className="h-3.5 w-3.5 shrink-0" />
+                <span>Adresses générées depuis cet appareil</span>
+              </div>
+              <p className="font-mono text-amber-200 break-all">
+                <span className="text-zinc-400">TV : </span>
+                {previewTvUrl}
+              </p>
+              <p className="font-mono text-zinc-300 break-all">
+                <span className="text-zinc-400">Clients : </span>
+                {previewClientUrl}
+              </p>
+            </div>
+
             {barError && <p className="text-xs text-red-400">{barError}</p>}
             <div className="flex flex-wrap gap-3">
               <button
