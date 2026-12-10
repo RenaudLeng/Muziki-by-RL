@@ -43,6 +43,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedPairUrl, setCopiedPairUrl] = useState(false);
   const [customOriginDraft, setCustomOriginDraft] = useState(() => getPublicAppOriginOverride());
   const [showOriginEditor, setShowOriginEditor] = useState(false);
   const [originVersion, setOriginVersion] = useState(0);
@@ -72,6 +73,16 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
       await navigator.clipboard.writeText(publicTvUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
+
+  const handleCopyPairingUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(publicPairingUrl);
+      setCopiedPairUrl(true);
+      window.setTimeout(() => setCopiedPairUrl(false), 1800);
     } catch {
       // Clipboard fallback ignored
     }
@@ -165,8 +176,20 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-            Sur la télé, ouvrez votre site puis cliquez sur <strong className="text-white">« Écran TV »</strong> (ou <span className="font-mono text-amber-200">/tv?pair=1</span>). Tapez ici le <strong className="text-white">code à 6 chiffres</strong> affiché sur la TV :
+            Sur la télé du bar, ouvrez la page de jumelage ci-dessous, puis saisissez ici le <strong className="text-white">code à 6 chiffres</strong> affiché à l’écran :
           </p>
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-black/80 px-3 py-2 text-[11px]">
+            <span className="font-mono text-amber-200 break-all">{publicPairingUrl}</span>
+            <button
+              type="button"
+              onClick={() => void handleCopyPairingUrl()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:text-white cursor-pointer"
+            >
+              {copiedPairUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedPairUrl ? 'Copié' : 'Copier'}</span>
+            </button>
+          </div>
 
           <form onSubmit={(e) => void handlePairTv(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input
@@ -200,9 +223,6 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
               <span>{pairingSuccess}</span>
             </p>
           )}
-          <p className="mt-2 text-[10px] text-zinc-400">
-            Raccourci d’association : <span className="font-mono text-zinc-300 break-all">{publicPairingUrl}</span>
-          </p>
         </section>
 
         {/* Option 2: Cable HDMI / 2nd Screen on this PC */}

@@ -13,7 +13,6 @@ import {
   Sparkles,
   Tag,
   Ticket,
-  Tv,
   Users,
   Volume2,
   VolumeX,
@@ -36,7 +35,6 @@ import {
   createTvPairingSession,
   deleteTvPairingSession,
   formatDuration,
-  getPublicAppOrigin,
   getPublicClientUrl,
   setPairedTvBarSlug,
   subscribeTvPairing,
@@ -88,8 +86,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     setPairingMode(Boolean(initialPairMode));
   }, [initialPairMode]);
 
+  const isOperator = Boolean(user && !user.isAnonymous);
   const resolvedExitMode: TvReturnMode | 'hub' =
-    returnMode || (user && !user.isAnonymous ? 'regie' : 'hub');
+    returnMode || (isOperator ? 'regie' : 'hub');
 
   const exitButtonLabel =
     resolvedExitMode === 'regie'
@@ -361,22 +360,21 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <div className="hidden h-8 w-px bg-white/15 sm:block" aria-hidden="true" />
             <div>
               <p className="font-display text-xl font-bold text-white sm:text-2xl">
-                Associer cet Écran TV
+                Écran TV · Jumelage
               </p>
               <p className="text-xs text-zinc-400">
-                Aucune longue adresse à taper sur la télécommande
+                En attente d’association par votre Régie DJ
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {bar && !bar.suspended && (
+            {isOperator && bar && !bar.suspended && (
               <button
                 type="button"
                 onClick={() => setPairingMode(false)}
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:border-red-500/40 cursor-pointer"
               >
-                <Tv className="h-4 w-4 text-red-400" />
-                <span>Afficher {bar.name}</span>
+                <span>Annuler</span>
               </button>
             )}
             <button
@@ -384,100 +382,52 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               onClick={handleExit}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
+              {resolvedExitMode !== 'hub' && <ArrowLeft className="h-3.5 w-3.5 text-red-400" />}
               <span>{exitButtonLabel}</span>
             </button>
           </div>
         </header>
 
-        <main className="mx-auto my-8 grid w-full max-w-4xl items-center gap-8 rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-10 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-7">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-              <Link2 className="h-3.5 w-3.5" />
-              <span>Jumelage instantané TV</span>
-            </div>
-
-            <h1 className="font-display text-2xl font-extrabold text-white sm:text-3xl">
-              Entrez ce code dans votre Régie DJ
-            </h1>
-
-            <div className="rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-6 text-center shadow-[0_0_32px_rgba(251,191,36,0.12)]">
-              <p className="text-xs font-medium uppercase tracking-widest text-zinc-400">
-                Code à 6 chiffres de cette télé
-              </p>
-              <p className="mt-2 font-mono text-5xl font-black tracking-[0.22em] text-amber-300 sm:text-6xl tabular-nums">
-                {pairingBusy ? '··· ···' : formattedCode}
-              </p>
-              <p className="mt-3 text-xs text-zinc-400">
-                {pairingBusy
-                  ? 'Préparation du code en cours...'
-                  : 'En attente de connexion depuis la Régie DJ ou l’Espace Gérant...'}
-              </p>
-            </div>
-
-            {pairingError && (
-              <p className="rounded-xl border border-red-500/35 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
-                {pairingError}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setPairingNonce((n) => n + 1)}
-                disabled={pairingBusy}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
-                <span>Nouveau code</span>
-              </button>
-
-              {bar && !bar.suspended && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPairedTvBarSlug(bar.slug);
-                    setPairingMode(false);
-                  }}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-                >
-                  <Tv className="h-3.5 w-3.5" />
-                  <span>Ouvrir directement « {bar.name} »</span>
-                </button>
-              )}
-            </div>
+        <main className="mx-auto my-8 w-full max-w-xl rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 text-center sm:p-10">
+          <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+            <Link2 className="h-3.5 w-3.5" />
+            <span>Code TV temporaire</span>
           </div>
 
-          <div className="space-y-4 rounded-2xl border border-white/10 bg-black/75 p-5 text-sm text-zinc-300 lg:col-span-5">
-            <h2 className="font-display text-base font-bold text-white">
-              Comment relier en 10 secondes
-            </h2>
-            <ol className="space-y-3 text-xs leading-relaxed">
-              <li className="flex gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-600 font-mono text-[11px] font-bold text-white">
-                  1
-                </span>
-                <span>
-                  Sur votre ordinateur ou téléphone, ouvrez l’<strong className="text-white">Espace Gérant</strong> ou la <strong className="text-white">Régie DJ</strong> sur <span className="font-mono text-amber-200 break-all">{getPublicAppOrigin()}</span>.
-                </span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-600 font-mono text-[11px] font-bold text-white">
-                  2
-                </span>
-                <span>
-                  Cliquez sur <strong className="text-white">« Envoyer vers TV »</strong> puis saisissez le code <strong className="font-mono text-amber-300">{formattedCode}</strong>.
-                </span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-600 font-mono text-[11px] font-bold text-white">
-                  3
-                </span>
-                <span>
-                  La télé bascule automatiquement sur votre salle et mémorise ce choix même après redémarrage.
-                </span>
-              </li>
-            </ol>
+          <h1 className="mt-4 font-display text-2xl font-extrabold text-white sm:text-3xl">
+            Saisissez ce code depuis votre console DJ
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            Une fois validé dans « Envoyer vers l’Écran TV », cette télé affichera automatiquement la salle en direct.
+          </p>
+
+          <div className="mt-6 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-7 shadow-[0_0_32px_rgba(251,191,36,0.12)]">
+            <p className="font-mono text-5xl font-black tracking-[0.22em] text-amber-300 sm:text-6xl tabular-nums">
+              {pairingBusy ? '··· ···' : formattedCode}
+            </p>
+            <p className="mt-3 text-xs text-zinc-400">
+              {pairingBusy
+                ? 'Génération du code...'
+                : 'En attente de validation depuis la Régie DJ...'}
+            </p>
+          </div>
+
+          {pairingError && (
+            <p className="mt-4 rounded-xl border border-red-500/35 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
+              {pairingError}
+            </p>
+          )}
+
+          <div className="mt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setPairingNonce((n) => n + 1)}
+              disabled={pairingBusy}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
+              <span>Nouveau code</span>
+            </button>
           </div>
         </main>
 
@@ -494,12 +444,24 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         variant="session_closed"
         sceneVariant="tv"
         title="Écran TV en attente d’activation"
-        description="Reliez cette télé avec un code à 6 chiffres depuis votre Régie DJ, ou activez d’abord votre établissement."
-        primaryAction={{
-          label: 'Associer cette TV (Code)',
-          onClick: () => setPairingMode(true),
-          icon: 'tv',
-        }}
+        description={
+          isOperator
+            ? 'Reliez cette télé avec un code à 6 chiffres depuis votre Régie DJ, ou activez d’abord votre établissement.'
+            : 'Cet écran TV attend l’ouverture de la salle par le DJ ou le gérant.'
+        }
+        primaryAction={
+          isOperator
+            ? {
+                label: 'Associer cette TV (Code)',
+                onClick: () => setPairingMode(true),
+                icon: 'tv',
+              }
+            : {
+                label: 'Actualiser l’écran TV',
+                onClick: () => window.location.reload(),
+                icon: 'retry',
+              }
+        }
         secondaryAction={{
           label: unexpectedExitLabel,
           onClick: handleExit,
@@ -651,15 +613,17 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               )}
               <span>{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setPairingMode(true)}
-              title="Lier cette TV à une autre salle par code à 6 chiffres"
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
-            >
-              <Link2 className="h-4 w-4 text-amber-300" />
-              <span>Changer de salle</span>
-            </button>
+            {isOperator && (
+              <button
+                type="button"
+                onClick={() => setPairingMode(true)}
+                title="Lier cette TV à une autre salle par code à 6 chiffres"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
+              >
+                <Link2 className="h-4 w-4 text-amber-300" />
+                <span>Changer de salle</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExit}
