@@ -147,11 +147,17 @@ export async function sortQueueByLikes(params: {
 
   try {
     const batch = writeBatch(db);
+    let hasWrites = false;
     sorted.forEach((item, idx) => {
-      batch.update(doc(db, 'bars', params.barId, 'queue', item.id), {
-        order: idx + 1,
-      });
+      const nextOrder = idx + 1;
+      if (item.order !== nextOrder) {
+        hasWrites = true;
+        batch.update(doc(db, 'bars', params.barId, 'queue', item.id), {
+          order: nextOrder,
+        });
+      }
     });
+    if (!hasWrites) return false;
     await batch.commit();
     return true;
   } catch (error) {

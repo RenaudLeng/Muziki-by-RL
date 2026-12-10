@@ -108,12 +108,14 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
           id="rl-qr-print-poster"
           className="mt-4 overflow-hidden rounded-2xl border border-red-600/35 bg-white text-black"
         >
-          <div className="flex items-center justify-between gap-3 border-b-2 border-red-600 bg-black px-5 py-3">
+          <div className="flex items-center justify-between gap-3 border-b-2 border-red-600 bg-black px-5 py-3 print:border-black print:bg-white">
             <BrandMark size="sm" />
             <div className="min-w-0 text-right">
-              <p className="truncate font-display text-sm font-bold text-white">{barName}</p>
+              <p className="truncate font-display text-sm font-bold text-white print:text-black">
+                {barName}
+              </p>
               {cleanTableLabel && (
-                <p className="truncate text-[11px] font-semibold text-red-400">
+                <p className="truncate text-[11px] font-semibold text-red-400 print:text-red-600">
                   {cleanTableLabel}
                 </p>
               )}

@@ -698,10 +698,28 @@ export async function batchUpdateLocalTracks(params: {
   let nextAmbientOrder =
     params.existingAmbient.reduce((max, item) => Math.max(max, item.order), -1) + 1;
 
+  const ambientByTrackId = new Map(
+    params.existingAmbient.map((item) => [item.localTrackId, item])
+  );
+
+  const toUpdate = params.tracks.filter((track) => {
+    const nextAvailable =
+      params.patch.available !== undefined ? params.patch.available : track.available;
+    const nextInAmbient =
+      params.patch.inAmbient !== undefined ? params.patch.inAmbient : track.inAmbient;
+    const hasAmbientDoc = ambientByTrackId.has(track.id);
+    const libraryChanged = nextAvailable !== track.available || nextInAmbient !== track.inAmbient;
+    const ambientChanged =
+      params.patch.inAmbient !== undefined && params.patch.inAmbient !== hasAmbientDoc;
+    return libraryChanged || ambientChanged;
+  });
+
+  if (toUpdate.length === 0) return;
+
   try {
     const chunkSize = 180;
-    for (let i = 0; i < params.tracks.length; i += chunkSize) {
-      const slice = params.tracks.slice(i, i + chunkSize);
+    for (let i = 0; i < toUpdate.length; i += chunkSize) {
+      const slice = toUpdate.slice(i, i + chunkSize);
       const batch = writeBatch(db);
       for (const track of slice) {
         const trackRef = doc(db, 'bars', params.barId, 'localLibrary', track.id);
@@ -722,8 +740,8 @@ export async function batchUpdateLocalTracks(params: {
 
         if (params.patch.inAmbient !== undefined) {
           const ambientRef = doc(db, 'bars', params.barId, 'ambientPlaylist', track.id);
-          if (params.patch.inAmbient) {
-            const existingEntry = params.existingAmbient.find((a) => a.localTrackId === track.id);
+          const existingEntry = ambientByTrackId.get(track.id);
+          if (params.patch.inAmbient && !existingEntry) {
             batch.set(ambientRef, {
               barId: params.barId,
               ownerUid: params.ownerUid,
@@ -731,9 +749,9 @@ export async function batchUpdateLocalTracks(params: {
               title: track.title.slice(0, 160),
               artist: track.artist.slice(0, 120),
               durationSec: Math.max(1, Math.min(7200, Math.round(track.durationSec))),
-              order: existingEntry ? existingEntry.order : nextAmbientOrder++,
+              order: nextAmbientOrder++,
             });
-          } else {
+          } else if (!params.patch.inAmbient && existingEntry) {
             batch.delete(ambientRef);
           }
         }
@@ -744,3 +762,4 @@ export async function batchUpdateLocalTracks(params: {
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/localLibrary`);
   }
 }
+

@@ -26,7 +26,7 @@ function timestampToMs(ts: unknown): number {
   return 0;
 }
 
-export function useBarPublicSync(barId: string, uid: string | null) {
+export function useBarPublicSync(barId: string, uid: string | null, authReady = true) {
   const [bar, setBar] = useState<BarDocument | null>(null);
   const [barLoading, setBarLoading] = useState(true);
   const [barNotFound, setBarNotFound] = useState(false);
@@ -39,7 +39,14 @@ export function useBarPublicSync(barId: string, uid: string | null) {
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
-    if (!barId) {
+    if (!authReady) {
+      setBarLoading(true);
+      return;
+    }
+    if (!barId || !uid) {
+      setBar(null);
+      setBarNotFound(false);
+      setSyncConnected(false);
       setBarLoading(false);
       return;
     }
@@ -65,7 +72,7 @@ export function useBarPublicSync(barId: string, uid: string | null) {
       }
     );
     return () => unsub();
-  }, [barId]);
+  }, [barId, uid, authReady]);
 
   useEffect(() => {
     if (!barId || !uid || barLoading || barNotFound || !bar) {

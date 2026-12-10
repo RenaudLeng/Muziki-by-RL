@@ -17,6 +17,7 @@ import {ClientQueueTab} from '../components/client/ClientQueueTab';
 import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {SessionClosedScene} from '../components/SessionClosedScene';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {
@@ -62,7 +63,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     myVotedQueueIds,
     recentHistory,
     syncConnected,
-  } = useBarPublicSync(barId, user?.uid || null);
+  } = useBarPublicSync(barId, user?.uid || null, authReady);
 
   const [nickname, setNickname] = useState(() => {
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
@@ -108,12 +109,13 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   }, []);
 
   useEffect(() => {
+    if (!authReady || !user) return;
     void fetchPlatformConfig()
       .then(setPlatformConfig)
       .catch(() => {
         /* ignore optional maintenance fetch error */
       });
-  }, []);
+  }, [authReady, user]);
 
   useEffect(() => {
     if (barUser?.nickname && !nickname) {
@@ -533,11 +535,56 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     );
   }
 
+  if (authReady && !user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
+        <BrandMark size="lg" />
+        <div className="mt-6 w-full max-w-md rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-6 text-left">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
+            <div>
+              <h1 className="font-display text-lg font-bold text-white text-balance">
+                Connexion requise pour accéder à la salle
+              </h1>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">
+                {anonymousBlocked
+                  ? 'L’accès invité anonyme n’est pas encore activé dans Firebase Console. Connectez-vous avec Google pour rejoindre la file d’attente.'
+                  : 'Connectez-vous pour rejoindre la file d’attente musicale de cet établissement.'}
+              </p>
+            </div>
+          </div>
+          {authError && (
+            <p className="mt-3 rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+              {authError}
+            </p>
+          )}
+          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => void signInGoogle()}
+              className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+            >
+              Continuer avec Google
+            </button>
+            <button
+              type="button"
+              onClick={onExit}
+              className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+            >
+              Retour à l’accueil
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (barNotFound || !bar) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
         <BrandMark size="lg" />
-        <h1 className="mt-5 font-display text-2xl font-bold text-white">
+        <SessionClosedScene variant="client" />
+        <h1 className="mt-5 font-display text-2xl font-bold text-white text-balance">
           Session musicale non ouverte
         </h1>
         <p className="mt-2 max-w-sm text-sm text-zinc-400">

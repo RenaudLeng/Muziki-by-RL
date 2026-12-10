@@ -112,7 +112,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     syncConnected,
   } = useBarRegieSync(
     barId,
-    user?.uid || null,
+    user && !user.isAnonymous ? user.uid : null,
     staffAccount?.active ? staffAccount.assignedBarSlug : null
   );
 

@@ -12,6 +12,7 @@ import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {HeroMusicCartoonScene} from '../components/HeroMusicCartoonScene';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {WiringManualSection} from '../components/WiringManualSection';
 import {
   StepCatalogSearchScene,
   StepQrScanScene,
@@ -91,6 +92,12 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
             >
               Notre histoire
+            </a>
+            <a
+              href="#manuel-branchements"
+              className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
+            >
+              Branchements
             </a>
             <button
               type="button"
@@ -338,6 +345,8 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               </div>
             </div>
           </div>
+
+          <WiringManualSection />
         </section>
 
         {/* Section 4: Unified Direct Launch Band */}
