@@ -17,6 +17,12 @@ export async function acceptRequestToQueue(params: {
   const isPriority = Boolean(params.request.isPriority);
 
   try {
+    const reqSnap = await getDoc(reqRef);
+    const currentStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+    if (!reqSnap.exists() || currentStatus !== 'pending') {
+      throw new Error('Cette demande a déjà été traitée ou retirée.');
+    }
+
     const batch = writeBatch(db);
     batch.update(reqRef, {
       status: 'queued',
@@ -36,17 +42,22 @@ export async function acceptRequestToQueue(params: {
       });
     }
 
+    const safeTitle = (params.request.title || '').trim().slice(0, 160) || 'Sans titre';
+    const safeArtist = (params.request.artist || '').trim().slice(0, 120) || 'Artiste inconnu';
+    const safeClientName = (params.request.nickname || '').trim().slice(0, 40) || 'Invité';
+    const safeDuration = Math.max(0, Math.min(7200, Math.round(Number(params.request.durationSec) || 180)));
+
     const queueItem: QueueItemDocument = {
       id: queueId,
       barId: params.barId,
       ownerUid: params.ownerUid,
       requestId: params.request.id,
       clientUid: params.request.uid,
-      clientName: params.request.nickname.slice(0, 40),
-      title: params.request.title.slice(0, 160),
-      artist: params.request.artist.slice(0, 120),
+      clientName: safeClientName,
+      title: safeTitle,
+      artist: safeArtist,
       source: params.request.source,
-      durationSec: params.request.durationSec,
+      durationSec: safeDuration,
       order: effectiveOrder,
       likesCount: 0,
       ...(isPriority ? {isPriority: true} : {}),
@@ -77,16 +88,23 @@ export async function acceptRequestToQueue(params: {
       }
     }
     if (params.request.youtubeVideoId) {
-      queuePayload.youtubeVideoId = params.request.youtubeVideoId;
-      queueItem.youtubeVideoId = params.request.youtubeVideoId;
+      const cleanYt = params.request.youtubeVideoId.trim().slice(0, 32);
+      if (cleanYt) {
+        queuePayload.youtubeVideoId = cleanYt;
+        queueItem.youtubeVideoId = cleanYt;
+      }
     }
     if (params.request.localTrackId) {
-      queuePayload.localTrackId = params.request.localTrackId;
-      queueItem.localTrackId = params.request.localTrackId;
+      const cleanLocal = params.request.localTrackId.trim().slice(0, 128);
+      if (cleanLocal) {
+        queuePayload.localTrackId = cleanLocal;
+        queueItem.localTrackId = cleanLocal;
+      }
     }
-    if (params.request.thumbnailUrl) {
-      queuePayload.thumbnailUrl = params.request.thumbnailUrl;
-      queueItem.thumbnailUrl = params.request.thumbnailUrl;
+    if (params.request.thumbnailUrl && params.request.thumbnailUrl.trim().length <= 512) {
+      const cleanThumb = params.request.thumbnailUrl.trim();
+      queuePayload.thumbnailUrl = cleanThumb;
+      queueItem.thumbnailUrl = cleanThumb;
     }
     if (params.request.dedication) {
       const cleanDed = params.request.dedication.trim().slice(0, 140);
@@ -98,12 +116,15 @@ export async function acceptRequestToQueue(params: {
 
     batch.set(queueRef, queuePayload);
     batch.update(barRef, {
-      'publicState.queueCount': Math.min(50, Math.max(0, params.newQueueCount)),
+      'publicState.queueCount': Math.min(50, Math.max(0, Math.round(params.newQueueCount))),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
     return queueItem;
   } catch (error) {
+    if (error instanceof Error && error.message.includes('déjà été traitée')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/queue/${queueId}`);
   }
 }
@@ -117,10 +138,14 @@ export async function rejectRequest(params: {
   const userRef = doc(db, 'bars', params.barId, 'barUsers', params.clientUid);
   try {
     const batch = writeBatch(db);
-    batch.update(reqRef, {
-      status: 'rejected',
-      updatedAt: serverTimestamp(),
-    });
+    const reqSnap = await getDoc(reqRef);
+    const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+    if (reqStatus === 'pending' || reqStatus === 'queued') {
+      batch.update(reqRef, {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+    }
     const userSnap = await getDoc(userRef);
     if (userSnap.exists()) {
       batch.update(userRef, {
@@ -198,15 +223,18 @@ export async function removeQueueItem(params: {
     const batch = writeBatch(db);
     batch.delete(qRef);
     const reqSnap = await getDoc(reqRef);
-    if (reqSnap.exists()) {
+    const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+    if (reqStatus === 'pending' || reqStatus === 'queued') {
       batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+    } else if (reqStatus === 'playing') {
+      batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
     }
     const userSnap = await getDoc(userRef);
     if (userSnap.exists()) {
       batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
     }
     batch.update(barRef, {
-      'publicState.queueCount': Math.max(0, params.remainingCount),
+      'publicState.queueCount': Math.min(50, Math.max(0, Math.round(params.remainingCount))),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -226,9 +254,15 @@ export async function clearEntireQueue(params: {
       batch.delete(doc(db, 'bars', params.barId, 'queue', item.id));
       const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
       const reqSnap = await getDoc(reqRef);
-      if (reqSnap.exists() && ['pending', 'queued', 'playing'].includes(reqSnap.data()?.status)) {
+      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+      if (reqStatus === 'pending' || reqStatus === 'queued') {
         batch.update(reqRef, {
           status: 'rejected',
+          updatedAt: serverTimestamp(),
+        });
+      } else if (reqStatus === 'playing') {
+        batch.update(reqRef, {
+          status: 'completed',
           updatedAt: serverTimestamp(),
         });
       }
@@ -260,14 +294,20 @@ export async function acceptAllPendingRequests(params: {
 }): Promise<number> {
   const availableSlots = Math.max(0, params.maxQueueLength - params.currentQueue.length);
   const prioritized = [...params.pending].sort((a, b) => Number(Boolean(b.isPriority)) - Number(Boolean(a.isPriority)));
-  const toAccept = prioritized.slice(0, availableSlots);
-  if (toAccept.length === 0) return 0;
+  const candidates = prioritized.slice(0, availableSlots);
+  if (candidates.length === 0) return 0;
 
   let nextOrder = params.currentQueue.reduce((m, q) => Math.max(m, q.order), 0) + 1;
   const batch = writeBatch(db);
+  let acceptedCount = 0;
 
-  for (const req of toAccept) {
+  for (const req of candidates) {
     const reqRef = doc(db, 'bars', params.barId, 'requests', req.id);
+    const reqSnap = await getDoc(reqRef);
+    if (!reqSnap.exists() || reqSnap.data()?.status !== 'pending') {
+      continue;
+    }
+    acceptedCount += 1;
     const queueId = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const queueRef = doc(db, 'bars', params.barId, 'queue', queueId);
     batch.update(reqRef, {
@@ -279,11 +319,11 @@ export async function acceptAllPendingRequests(params: {
       ownerUid: params.ownerUid,
       requestId: req.id,
       clientUid: req.uid,
-      clientName: req.nickname.slice(0, 40),
-      title: req.title.slice(0, 160),
-      artist: req.artist.slice(0, 120),
+      clientName: (req.nickname || '').trim().slice(0, 40) || 'Invité',
+      title: (req.title || '').trim().slice(0, 160) || 'Sans titre',
+      artist: (req.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
       source: req.source,
-      durationSec: req.durationSec,
+      durationSec: Math.max(0, Math.min(7200, Math.round(Number(req.durationSec) || 180))),
       order: nextOrder++,
       likesCount: 0,
       createdAt: serverTimestamp(),
@@ -293,9 +333,17 @@ export async function acceptAllPendingRequests(params: {
       const cleanTable = req.tableLabel.trim().slice(0, 24);
       if (cleanTable) queuePayload.tableLabel = cleanTable;
     }
-    if (req.youtubeVideoId) queuePayload.youtubeVideoId = req.youtubeVideoId;
-    if (req.localTrackId) queuePayload.localTrackId = req.localTrackId;
-    if (req.thumbnailUrl) queuePayload.thumbnailUrl = req.thumbnailUrl;
+    if (req.youtubeVideoId) {
+      const cleanYt = req.youtubeVideoId.trim().slice(0, 32);
+      if (cleanYt) queuePayload.youtubeVideoId = cleanYt;
+    }
+    if (req.localTrackId) {
+      const cleanLocal = req.localTrackId.trim().slice(0, 128);
+      if (cleanLocal) queuePayload.localTrackId = cleanLocal;
+    }
+    if (req.thumbnailUrl && req.thumbnailUrl.trim().length <= 512) {
+      queuePayload.thumbnailUrl = req.thumbnailUrl.trim();
+    }
     if (req.dedication) {
       const cleanDed = req.dedication.trim().slice(0, 140);
       if (cleanDed) queuePayload.dedication = cleanDed;
@@ -303,14 +351,16 @@ export async function acceptAllPendingRequests(params: {
     batch.set(queueRef, queuePayload);
   }
 
+  if (acceptedCount === 0) return 0;
+
   batch.update(doc(db, 'bars', params.barId), {
-    'publicState.queueCount': Math.min(50, params.currentQueue.length + toAccept.length),
+    'publicState.queueCount': Math.min(50, params.currentQueue.length + acceptedCount),
     updatedAt: serverTimestamp(),
   });
 
   try {
     await batch.commit();
-    return toAccept.length;
+    return acceptedCount;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/queue`);
   }

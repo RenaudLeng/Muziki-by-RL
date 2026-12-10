@@ -450,6 +450,13 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           stats,
           stopOnly,
         });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        setAudioError(
+          msg.includes('permission') || msg.includes('insufficient')
+            ? 'Autorisation refusée pour piloter la lecture de cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.'
+            : 'Impossible de mettre à jour la lecture pour le moment. Réessayez dans un instant.'
+        );
       } finally {
         setTimeout(() => {
           advancingRef.current = false;

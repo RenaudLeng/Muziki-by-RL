@@ -517,20 +517,25 @@ export async function advancePlayback(params: {
     const batch = writeBatch(db);
 
     if (prevTrack) {
+      const safePrevTitle = (prevTrack.title || '').trim().slice(0, 160) || 'Sans titre';
+      const safePrevArtist = (prevTrack.artist || '').trim().slice(0, 120) || 'Artiste inconnu';
+      const safePrevClient = (prevTrack.clientName || '').trim().slice(0, 40) || 'Invité';
+
       // Log history
       const histId = `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       batch.set(doc(db, 'bars', params.barId, 'history', histId), {
         barId: params.barId,
         ownerUid: params.ownerUid,
-        title: prevTrack.title.slice(0, 160),
-        artist: prevTrack.artist.slice(0, 120),
+        title: safePrevTitle,
+        artist: safePrevArtist,
         source: prevTrack.source,
-        clientName: prevTrack.clientName.slice(0, 40),
+        clientName: safePrevClient,
         playedAt: serverTimestamp(),
       });
 
-      // Update stats
-      const prevStats = params.stats || {
+      // Read existing stats if not yet loaded in client state so we never overwrite ownerUid or counts
+      let statsDocExists = Boolean(params.stats);
+      let prevStats: BarStatisticsDocument = params.stats || {
         barId: params.barId,
         ownerUid: params.ownerUid,
         totalPlays: 0,
@@ -539,31 +544,58 @@ export async function advancePlayback(params: {
         ambientPlays: 0,
         topTracks: [],
       };
-      const trackKey = `${prevTrack.artist}::${prevTrack.title}`.toLowerCase().slice(0, 120);
-      const nextTop: TopTrackStat[] = [...(prevStats.topTracks || [])];
+      if (!params.stats) {
+        const statsSnap = await getDoc(statsRef);
+        if (statsSnap.exists()) {
+          statsDocExists = true;
+          prevStats = statsSnap.data() as BarStatisticsDocument;
+        }
+      }
+
+      const trackKey = `${safePrevArtist}::${safePrevTitle}`.toLowerCase().slice(0, 120);
+      const nextTop: TopTrackStat[] = (prevStats.topTracks || []).map((t) => ({
+        key: String(t.key || '').slice(0, 120),
+        title: String(t.title || '').slice(0, 100) || 'Sans titre',
+        artist: String(t.artist || '').slice(0, 80) || 'Artiste inconnu',
+        count: Math.max(0, Math.round(Number(t.count) || 0)),
+      }));
       const foundIdx = nextTop.findIndex((t) => t.key === trackKey);
       if (foundIdx >= 0) {
         nextTop[foundIdx] = {...nextTop[foundIdx], count: nextTop[foundIdx].count + 1};
       } else {
         nextTop.push({
           key: trackKey,
-          title: prevTrack.title.slice(0, 100),
-          artist: prevTrack.artist.slice(0, 80),
+          title: safePrevTitle.slice(0, 100),
+          artist: safePrevArtist.slice(0, 80),
           count: 1,
         });
       }
       nextTop.sort((a, b) => b.count - a.count);
 
-      batch.set(statsRef, {
-        barId: params.barId,
-        ownerUid: params.ownerUid,
-        totalPlays: prevStats.totalPlays + 1,
-        localPlays: prevStats.localPlays + (prevTrack.source === 'local' ? 1 : 0),
-        youtubePlays: prevStats.youtubePlays + (prevTrack.source === 'youtube' ? 1 : 0),
-        ambientPlays: prevStats.ambientPlays + (prevTrack.source === 'ambient' ? 1 : 0),
+      const nextCounts = {
+        totalPlays: Math.max(0, Math.round(Number(prevStats.totalPlays) || 0)) + 1,
+        localPlays:
+          Math.max(0, Math.round(Number(prevStats.localPlays) || 0)) +
+          (prevTrack.source === 'local' ? 1 : 0),
+        youtubePlays:
+          Math.max(0, Math.round(Number(prevStats.youtubePlays) || 0)) +
+          (prevTrack.source === 'youtube' ? 1 : 0),
+        ambientPlays:
+          Math.max(0, Math.round(Number(prevStats.ambientPlays) || 0)) +
+          (prevTrack.source === 'ambient' ? 1 : 0),
         topTracks: nextTop.slice(0, 20),
         updatedAt: serverTimestamp(),
-      });
+      };
+
+      if (statsDocExists) {
+        batch.update(statsRef, nextCounts);
+      } else {
+        batch.set(statsRef, {
+          barId: params.barId,
+          ownerUid: params.ownerUid,
+          ...nextCounts,
+        });
+      }
 
       // Complete client request & set cooldown
       if (prevTrack.source !== 'ambient' && prevTrack.clientUid) {
@@ -579,12 +611,20 @@ export async function advancePlayback(params: {
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
           const existingUser = userSnap.data() as {playedTracksCount?: number};
-          batch.update(userRef, {
+          const prevPlayed = Math.max(0, Math.round(Number(existingUser.playedTracksCount) || 0));
+          const safeCooldownSec = Math.max(
+            0,
+            Math.min(3600, Math.round(Number(params.bar.configuration.cooldownSec) || 0))
+          );
+          const userPatch: Record<string, unknown> = {
             activeRequestId: null,
-            cooldownUntilMs: Date.now() + params.bar.configuration.cooldownSec * 1000,
-            playedTracksCount: Math.max(0, Number(existingUser.playedTracksCount) || 0) + 1,
+            cooldownUntilMs: Date.now() + safeCooldownSec * 1000,
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (prevPlayed < 10000) {
+            userPatch.playedTracksCount = prevPlayed + 1;
+          }
+          batch.update(userRef, userPatch);
         }
       }
     }
@@ -600,50 +640,66 @@ export async function advancePlayback(params: {
 
         const reqRef = doc(db, 'bars', params.barId, 'requests', nextItem.requestId);
         const reqSnap = await getDoc(reqRef);
-        if (reqSnap.exists()) {
+        if (reqSnap.exists() && reqSnap.data()?.status === 'queued') {
           batch.update(reqRef, {
             status: 'playing',
             updatedAt: serverTimestamp(),
           });
         }
 
-        const effectiveDuration =
-          nextItem.durationSec >= 10
-            ? nextItem.durationSec
-            : params.bar.configuration.maxTrackDurationSec;
+        const configMaxDuration = Math.max(
+          30,
+          Math.min(600, Math.round(Number(params.bar.configuration.maxTrackDurationSec) || 180))
+        );
+        const rawDuration = Number(nextItem.durationSec) || 0;
+        const effectiveDuration = Math.max(
+          0,
+          Math.min(7200, Math.round(rawDuration >= 10 ? rawDuration : configMaxDuration))
+        );
+        const effectiveMaxDuration = Math.max(
+          10,
+          Math.min(7200, Math.min(effectiveDuration || configMaxDuration, configMaxDuration))
+        );
+
         nextCurrent = {
-          id: nextItem.requestId,
-          title: nextItem.title,
-          artist: nextItem.artist,
+          id: (nextItem.requestId || `trk_${Date.now()}`).slice(0, 128),
+          title: (nextItem.title || '').trim().slice(0, 160) || 'Sans titre',
+          artist: (nextItem.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
           source: nextItem.source,
-          clientUid: nextItem.clientUid,
-          clientName: nextItem.clientName,
+          clientName: (nextItem.clientName || '').trim().slice(0, 40) || 'Invité',
           startedAtMs: Date.now(),
           durationSec: effectiveDuration,
-          maxDurationSec: Math.max(
-            10,
-            Math.min(effectiveDuration, params.bar.configuration.maxTrackDurationSec)
-          ),
+          maxDurationSec: effectiveMaxDuration,
           status: 'playing',
           elapsedBeforePauseMs: 0,
         };
-        if (nextItem.youtubeVideoId) nextCurrent.youtubeVideoId = nextItem.youtubeVideoId;
-        if (nextItem.localTrackId) nextCurrent.localTrackId = nextItem.localTrackId;
-        if (nextItem.thumbnailUrl) nextCurrent.thumbnailUrl = nextItem.thumbnailUrl;
-        if (nextItem.tableLabel) nextCurrent.tableLabel = nextItem.tableLabel.trim().slice(0, 24);
-        if (nextItem.dedication) nextCurrent.dedication = nextItem.dedication.trim().slice(0, 140);
+        const cleanClientUid = (nextItem.clientUid || '').trim().slice(0, 128);
+        if (cleanClientUid) nextCurrent.clientUid = cleanClientUid;
+        const cleanYt = (nextItem.youtubeVideoId || '').trim().slice(0, 32);
+        if (cleanYt) nextCurrent.youtubeVideoId = cleanYt;
+        const cleanLocal = (nextItem.localTrackId || '').trim().slice(0, 128);
+        if (cleanLocal) nextCurrent.localTrackId = cleanLocal;
+        const cleanThumb = (nextItem.thumbnailUrl || '').trim();
+        if (cleanThumb && cleanThumb.length <= 512) nextCurrent.thumbnailUrl = cleanThumb;
+        const cleanTable = (nextItem.tableLabel || '').trim().slice(0, 24);
+        if (cleanTable) nextCurrent.tableLabel = cleanTable;
+        const cleanDedication = (nextItem.dedication || '').trim().slice(0, 140);
+        if (cleanDedication) nextCurrent.dedication = cleanDedication;
       } else if (params.bar.configuration.ambientEnabled && params.ambientTracks.length > 0) {
         const currentAmbientIdx = prevTrack?.source === 'ambient'
           ? params.ambientTracks.findIndex((t) => t.localTrackId === prevTrack.localTrackId)
           : -1;
         const nextAmbient = params.ambientTracks[(currentAmbientIdx + 1) % params.ambientTracks.length];
-        const ambientDur = Math.max(10, nextAmbient.durationSec || 240);
+        const ambientDur = Math.max(
+          10,
+          Math.min(7200, Math.round(Number(nextAmbient.durationSec) || 240))
+        );
         nextCurrent = {
           id: `amb_${Date.now()}`,
-          title: nextAmbient.title,
-          artist: nextAmbient.artist,
+          title: (nextAmbient.title || '').trim().slice(0, 160) || 'Ambiance',
+          artist: (nextAmbient.artist || '').trim().slice(0, 120) || 'RL-Miziki',
           source: 'ambient',
-          localTrackId: nextAmbient.localTrackId,
+          localTrackId: (nextAmbient.localTrackId || '').trim().slice(0, 128),
           clientName: 'Ambiance Bar',
           startedAtMs: Date.now(),
           durationSec: ambientDur,
@@ -656,7 +712,7 @@ export async function advancePlayback(params: {
 
     batch.update(barRef, {
       currentTrack: nextCurrent,
-      'publicState.queueCount': Math.min(50, nextQueueCount),
+      'publicState.queueCount': Math.max(0, Math.min(50, Math.round(nextQueueCount))),
       updatedAt: serverTimestamp(),
     });
 
@@ -666,26 +722,57 @@ export async function advancePlayback(params: {
   }
 }
 
+function sanitizeCurrentTrackPatch(track: CurrentTrackState): CurrentTrackState {
+  const safeDuration = Math.max(0, Math.min(7200, Math.round(Number(track.durationSec) || 0)));
+  const safeMaxDuration = Math.max(
+    10,
+    Math.min(7200, Math.round(Number(track.maxDurationSec) || 180))
+  );
+  const clean: CurrentTrackState = {
+    id: (track.id || `trk_${Date.now()}`).slice(0, 128),
+    title: (track.title || '').trim().slice(0, 160) || 'Sans titre',
+    artist: (track.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
+    source: track.source,
+    clientName: (track.clientName || '').trim().slice(0, 40) || 'Invité',
+    startedAtMs: Math.max(0, Number(track.startedAtMs) || Date.now()),
+    durationSec: safeDuration,
+    maxDurationSec: safeMaxDuration,
+    status: track.status,
+    elapsedBeforePauseMs: Math.max(0, Number(track.elapsedBeforePauseMs) || 0),
+  };
+  if (track.youtubeVideoId) clean.youtubeVideoId = track.youtubeVideoId.trim().slice(0, 32);
+  if (track.localTrackId) clean.localTrackId = track.localTrackId.trim().slice(0, 128);
+  if (track.thumbnailUrl && track.thumbnailUrl.trim().length <= 512) {
+    clean.thumbnailUrl = track.thumbnailUrl.trim();
+  }
+  if (track.clientUid) clean.clientUid = track.clientUid.trim().slice(0, 128);
+  if (track.tableLabel) clean.tableLabel = track.tableLabel.trim().slice(0, 24);
+  if (track.dedication) clean.dedication = track.dedication.trim().slice(0, 140);
+  return clean;
+}
+
 export async function toggleTrackPlayPause(params: {
   barId: string;
   currentTrack: CurrentTrackState;
 }): Promise<void> {
   const barRef = doc(db, 'bars', params.barId);
   const now = Date.now();
-  const nextTrack: CurrentTrackState =
+  const nextTrack: CurrentTrackState = sanitizeCurrentTrackPatch(
     params.currentTrack.status === 'playing'
       ? {
           ...params.currentTrack,
           status: 'paused',
           elapsedBeforePauseMs:
-            params.currentTrack.elapsedBeforePauseMs + Math.max(0, now - params.currentTrack.startedAtMs),
+            Math.max(0, params.currentTrack.elapsedBeforePauseMs) +
+            Math.max(0, now - params.currentTrack.startedAtMs),
           startedAtMs: now,
         }
       : {
           ...params.currentTrack,
           status: 'playing',
           startedAtMs: now,
-        };
+        }
+  );
 
   try {
     await updateDoc(barRef, {
@@ -704,14 +791,15 @@ export async function extendCurrentTrackDuration(params: {
 }): Promise<void> {
   const barRef = doc(db, 'bars', params.barId);
   const delta = Math.max(15, Math.min(300, Math.round(params.extraSec ?? 60)));
-  const baseMax = Math.max(10, Number(params.currentTrack.maxDurationSec) || 180);
+  const baseMax = Math.max(10, Math.round(Number(params.currentTrack.maxDurationSec) || 180));
   const nextMaxDurationSec = Math.min(7200, baseMax + delta);
+  const nextTrack = sanitizeCurrentTrackPatch({
+    ...params.currentTrack,
+    maxDurationSec: nextMaxDurationSec,
+  });
   try {
     await updateDoc(barRef, {
-      currentTrack: {
-        ...params.currentTrack,
-        maxDurationSec: nextMaxDurationSec,
-      },
+      currentTrack: nextTrack,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -873,21 +961,34 @@ export async function closeEveningSession(params: {
   try {
     const batch = writeBatch(db);
     const affectedUserUids = new Set<string>();
+    const updatedReqIds = new Set<string>();
 
     for (const item of params.queueItems) {
       batch.delete(doc(db, 'bars', params.barId, 'queue', item.id));
       affectedUserUids.add(item.clientUid);
+      if (updatedReqIds.has(item.requestId)) continue;
       const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
       const reqSnap = await getDoc(reqRef);
-      if (reqSnap.exists() && ['pending', 'queued', 'playing'].includes(reqSnap.data()?.status)) {
+      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+      if (reqStatus === 'pending' || reqStatus === 'queued') {
+        updatedReqIds.add(item.requestId);
         batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+      } else if (reqStatus === 'playing') {
+        updatedReqIds.add(item.requestId);
+        batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
       }
     }
 
     for (const req of params.pendingRequests) {
       affectedUserUids.add(req.uid);
+      if (updatedReqIds.has(req.id)) continue;
       const reqRef = doc(db, 'bars', params.barId, 'requests', req.id);
-      batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+      const reqSnap = await getDoc(reqRef);
+      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+      if (reqStatus === 'pending' || reqStatus === 'queued') {
+        updatedReqIds.add(req.id);
+        batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+      }
     }
 
     const barSnap = await getDoc(barRef);
@@ -896,10 +997,13 @@ export async function closeEveningSession(params: {
       if (barData.currentTrack.clientUid) {
         affectedUserUids.add(barData.currentTrack.clientUid);
       }
-      const playingReqRef = doc(db, 'bars', params.barId, 'requests', barData.currentTrack.id);
-      const playingReqSnap = await getDoc(playingReqRef);
-      if (playingReqSnap.exists() && playingReqSnap.data()?.status === 'playing') {
-        batch.update(playingReqRef, {status: 'completed', updatedAt: serverTimestamp()});
+      if (!updatedReqIds.has(barData.currentTrack.id)) {
+        const playingReqRef = doc(db, 'bars', params.barId, 'requests', barData.currentTrack.id);
+        const playingReqSnap = await getDoc(playingReqRef);
+        if (playingReqSnap.exists() && playingReqSnap.data()?.status === 'playing') {
+          updatedReqIds.add(barData.currentTrack.id);
+          batch.update(playingReqRef, {status: 'completed', updatedAt: serverTimestamp()});
+        }
       }
     }
 
