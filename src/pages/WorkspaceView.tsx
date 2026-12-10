@@ -304,6 +304,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 referrerPolicy="no-referrer"
                 loading="eager"
                 decoding="async"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fallbackStep) {
+                    img.dataset.fallbackStep = '1';
+                    img.src = '/src/assets/images/gabon_neighborhood_bar_scene_1796891011466.jpg';
+                  } else if (img.dataset.fallbackStep === '1') {
+                    img.dataset.fallbackStep = '2';
+                    img.src = '/assets/aistudio/t_l_chargement__13__d579b4d5.jfif';
+                  } else {
+                    img.style.display = 'none';
+                  }
+                }}
                 className="absolute inset-0 z-0 h-full w-full object-cover object-center"
               />
               <div

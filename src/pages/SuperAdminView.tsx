@@ -494,6 +494,18 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
               referrerPolicy="no-referrer"
               loading="eager"
               decoding="async"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallbackStep) {
+                  img.dataset.fallbackStep = '1';
+                  img.src = '/src/assets/images/gabon_superadmin_lounge_scene_1796891366167.jpg';
+                } else if (img.dataset.fallbackStep === '1') {
+                  img.dataset.fallbackStep = '2';
+                  img.src = '/assets/aistudio/d819840f-266d-4df4-8874-5f8fd68e4910_8e2fba80.webp';
+                } else {
+                  img.style.display = 'none';
+                }
+              }}
               className="absolute inset-0 z-0 h-full w-full object-cover object-center"
             />
             <div
@@ -549,6 +561,8 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
                   busy={authBusy || setupBusy}
                   error={setupError || authError}
                   onSubmit={handleFirstSuperAdminSetup}
+                  onOptionalGoogle={signInGoogle}
+                  googleLabel="Ou activer directement avec Google"
                 />
               </div>
             ) : (
@@ -602,46 +616,81 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
   if (!isAuthorized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-black p-6 text-zinc-100">
-        <div className="w-full max-w-md rounded-2xl border border-red-600/40 bg-[#0A0A0C] p-8 text-center">
-          <ShieldAlert className="mx-auto h-11 w-11 text-red-500" />
-          <h1 className="mt-4 font-display text-xl font-bold text-white">Accès refusé</h1>
-          <p className="mt-2 text-sm text-zinc-300">
-            Le compte{' '}
-            <span className="font-mono text-red-300">
-              {formatAccountLabel(user.email) || user.uid}
-            </span>{' '}
-            ne dispose pas des privilèges SuperAdmin RL-Services Inc.
-          </p>
-
-          {bootstrapped === false && (
-            <button
-              type="button"
-              disabled={setupBusy}
-              onClick={() => {
-                setSetupBusy(true);
-                void bootstrapFirstSuperAdmin({
-                  uid: user.uid,
-                  email: user.email || `${user.uid}@rl-miziki.app`,
-                  label: setupLabel,
-                })
-                  .then(() => {
-                    setBootstrapped(true);
-                    setIsAuthorized(true);
+        <div
+          className={`w-full max-w-md rounded-2xl border bg-[#0A0A0C] p-8 text-center ${
+            bootstrapped === false ? 'border-red-500/40' : 'border-red-600/40'
+          }`}
+        >
+          {bootstrapped === false ? (
+            <>
+              <Shield className="mx-auto h-11 w-11 text-red-500" />
+              <h1 className="mt-4 font-display text-xl font-bold text-white">
+                Activer le SuperAdmin principal
+              </h1>
+              <p className="mt-2 text-sm text-zinc-300">
+                Vous êtes connecté avec{' '}
+                <span className="font-mono text-red-300">
+                  {formatAccountLabel(user.email) || user.uid}
+                </span>
+                . Activez ce compte pour gérer vos réseaux sociaux et vos salles.
+              </p>
+              <div className="mt-4 text-left">
+                <label
+                  htmlFor="superadmin-google-label"
+                  className="block text-xs font-medium text-zinc-400"
+                >
+                  Nom affiché
+                </label>
+                <input
+                  id="superadmin-google-label"
+                  type="text"
+                  value={setupLabel}
+                  onChange={(e) => setSetupLabel(e.target.value)}
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-sm text-white focus:border-red-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={setupBusy}
+                onClick={() => {
+                  setSetupBusy(true);
+                  setSetupError(null);
+                  void bootstrapFirstSuperAdmin({
+                    uid: user.uid,
+                    email: user.email || `${user.uid}@rl-miziki.app`,
+                    label: setupLabel,
                   })
-                  .catch((err) => {
-                    setSetupError(err instanceof Error ? err.message : 'Erreur d’initialisation.');
-                  })
-                  .finally(() => setSetupBusy(false));
-              }}
-              className="mt-5 w-full rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 cursor-pointer"
-            >
-              {setupBusy ? 'Activation...' : 'Activer ce compte comme premier SuperAdmin'}
-            </button>
+                    .then(() => {
+                      setBootstrapped(true);
+                      setIsAuthorized(true);
+                    })
+                    .catch((err) => {
+                      setSetupError(
+                        err instanceof Error ? err.message : 'Erreur d’initialisation.'
+                      );
+                    })
+                    .finally(() => setSetupBusy(false));
+                }}
+                className="mt-5 min-h-[46px] w-full rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60 cursor-pointer"
+              >
+                {setupBusy ? 'Activation...' : 'Activer ce compte comme premier SuperAdmin'}
+              </button>
+            </>
+          ) : (
+            <>
+              <ShieldAlert className="mx-auto h-11 w-11 text-red-500" />
+              <h1 className="mt-4 font-display text-xl font-bold text-white">Accès refusé</h1>
+              <p className="mt-2 text-sm text-zinc-300">
+                Le compte{' '}
+                <span className="font-mono text-red-300">
+                  {formatAccountLabel(user.email) || user.uid}
+                </span>{' '}
+                ne dispose pas des privilèges SuperAdmin RL-Services Inc.
+              </p>
+            </>
           )}
 
-          {setupError && (
-            <p className="mt-3 text-xs text-red-300">{setupError}</p>
-          )}
+          {setupError && <p className="mt-3 text-xs text-red-300">{setupError}</p>}
 
           <div className="mt-6 flex flex-col gap-2.5">
             <button

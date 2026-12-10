@@ -17,6 +17,7 @@ import {
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import loungeBackdrop from '../assets/images/lounge_backdrop_1796374919440.jpg';
 import {BrandMark} from '../components/BrandMark';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
@@ -292,9 +293,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
       {/* Subtle lounge backdrop */}
       <div className="pointer-events-none absolute inset-0 opacity-20">
         <img
-          src="/src/assets/images/lounge_backdrop_1796374919440.jpg"
+          src={loungeBackdrop}
           alt=""
           referrerPolicy="no-referrer"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
           className="h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#000000] via-[#000000]/85 to-[#000000]" />
