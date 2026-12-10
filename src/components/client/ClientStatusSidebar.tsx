@@ -3,6 +3,7 @@ import React from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
 import {REACTION_META} from '../../services/venueExtensionsService';
 import {BarDocument, LiveReactionKind, TrackRequestDocument} from '../../types/miziki';
+import {TrackArtwork} from '../TrackArtwork';
 
 interface ClientStatusSidebarProps {
   bar: BarDocument;
@@ -78,14 +79,12 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
         {currentTrack ? (
           <div className="mt-4">
             <div className="flex items-center gap-4">
-              <img
-                src={
-                  currentTrack.thumbnailUrl ||
-                  '/src/assets/images/vinyl_lounge_cover_1796374918858.jpg'
-                }
-                alt={currentTrack.title}
-                referrerPolicy="no-referrer"
-                className="h-16 w-16 shrink-0 rounded-xl border border-white/10 object-cover"
+              <TrackArtwork
+                title={currentTrack.title}
+                artist={currentTrack.artist}
+                thumbnailUrl={currentTrack.thumbnailUrl}
+                size="md"
+                isPlaying={currentTrack.status === 'playing'}
               />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-display text-lg font-bold text-white">

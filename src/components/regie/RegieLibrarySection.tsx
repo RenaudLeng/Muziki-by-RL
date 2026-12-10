@@ -1,4 +1,4 @@
-import {CheckSquare, Disc3, Eye, EyeOff, FolderUp, Radio, Search, Square, Trash2} from 'lucide-react';
+import {CheckSquare, Disc3, Eye, EyeOff, FolderUp, Radio, Search, Square, Trash2, X} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
 import {LocalTrackMetaDocument} from '../../types/miziki';
@@ -24,6 +24,8 @@ interface RegieLibrarySectionProps {
   libraryGenre: string;
   editingTrack: LocalTrackMetaDocument | null;
   batchBusy?: boolean;
+  importNotice?: string | null;
+  onClearImportNotice?: () => void;
   onLibrarySearchChange: (val: string) => void;
   onLibraryGenreChange: (val: string) => void;
   onImportAudioFiles: (files: FileList | null) => Promise<void>;
@@ -44,6 +46,8 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
   libraryGenre,
   editingTrack,
   batchBusy = false,
+  importNotice = null,
+  onClearImportNotice,
   onLibrarySearchChange,
   onLibraryGenreChange,
   onImportAudioFiles,
@@ -130,11 +134,30 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
               type="file"
               multiple
               accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
-              onChange={(e) => void onImportAudioFiles(e.target.files)}
+              onChange={(e) => {
+                void onImportAudioFiles(e.target.files);
+                e.currentTarget.value = '';
+              }}
               className="hidden"
             />
           </label>
         </div>
+
+        {importNotice && (
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-4 py-2.5 text-xs text-emerald-200">
+            <span>{importNotice}</span>
+            {onClearImportNotice && (
+              <button
+                type="button"
+                onClick={onClearImportNotice}
+                aria-label="Fermer la notification"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-emerald-300 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {localLibrary.length === 0 ? (
           <div className="mt-6 rounded-xl border border-dashed border-white/10 px-4 py-12 text-center text-sm text-zinc-400">

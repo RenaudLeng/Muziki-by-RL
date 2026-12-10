@@ -7,6 +7,7 @@ import {
   Disc3,
   Flame,
   ListMusic,
+  MessageCircle,
   Music2,
   Tag,
   Ticket,
@@ -20,10 +21,16 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {ClientLocalCatalogTab} from '../components/client/ClientLocalCatalogTab';
 import {ClientQueueTab} from '../components/client/ClientQueueTab';
+import {
+  ClientRequestConfirmModal,
+  PendingSelectionTrack,
+} from '../components/client/ClientRequestConfirmModal';
 import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {SessionClosedScene} from '../components/SessionClosedScene';
+import {TrackArtwork} from '../components/TrackArtwork';
+import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {
@@ -93,6 +100,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
   });
   const [tableLabel, setTableLabel] = useState(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('table')?.trim().slice(0, 24);
+      if (fromUrl) {
+        localStorage.setItem(`rl_miziki_table_${barId}`, fromUrl);
+        return fromUrl;
+      }
+    } catch {
+      // Ignore invalid URL query parsing
+    }
     return localStorage.getItem(`rl_miziki_table_${barId}`) || '';
   });
   const [dedication, setDedication] = useState('');
@@ -114,6 +130,11 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [ytCachedHint, setYtCachedHint] = useState(false);
 
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<
+    | {type: 'local'; track: LocalTrackMetaDocument; preview: PendingSelectionTrack}
+    | {type: 'youtube'; item: YouTubeSearchResult; preview: PendingSelectionTrack}
+    | null
+  >(null);
   const [votingId, setVotingId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{type: 'ok' | 'err'; text: string} | null>(
     null
@@ -520,6 +541,76 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     }
   };
 
+  const handleOpenConfirmLocal = async (track: LocalTrackMetaDocument) => {
+    const duplicate = getLocalDuplicateStatus(track);
+    if (duplicate) {
+      setActionFeedback({
+        type: 'err',
+        text:
+          duplicate === 'playing'
+            ? 'Ce titre est déjà en cours de lecture.'
+            : 'Ce titre est déjà dans la file d’attente.',
+      });
+      return;
+    }
+    setPendingSelection({
+      type: 'local',
+      track,
+      preview: {
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        source: 'local',
+        genre: track.genre,
+        durationSec: track.durationSec,
+      },
+    });
+  };
+
+  const handleOpenConfirmYouTube = async (item: YouTubeSearchResult) => {
+    if (!item.embeddable) {
+      setActionFeedback({
+        type: 'err',
+        text: 'Cette vidéo bloque la lecture intégrée. Choisissez un autre résultat.',
+      });
+      return;
+    }
+    const duplicate = getYouTubeDuplicateStatus(item);
+    if (duplicate) {
+      setActionFeedback({
+        type: 'err',
+        text:
+          duplicate === 'playing'
+            ? 'Ce titre est déjà en cours de lecture.'
+            : 'Ce titre est déjà dans la file d’attente.',
+      });
+      return;
+    }
+    setPendingSelection({
+      type: 'youtube',
+      item,
+      preview: {
+        id: item.videoId,
+        title: item.title,
+        artist: item.channelTitle,
+        source: 'youtube',
+        thumbnailUrl: item.thumbnailUrl,
+        durationSec: item.durationSec || bar?.configuration.maxTrackDurationSec || 180,
+      },
+    });
+  };
+
+  const handleConfirmPendingSelection = async () => {
+    if (!pendingSelection) return;
+    const target = pendingSelection;
+    setPendingSelection(null);
+    if (target.type === 'local') {
+      await handleRequestLocal(target.track);
+    } else {
+      await handleRequestYouTube(target.item);
+    }
+  };
+
   const handleSendReaction = async (kind: LiveReactionKind) => {
     if (!user || reactionCooldown) return;
     setReactionCooldown(true);
@@ -619,11 +710,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   };
 
   if (barLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#000000] text-zinc-300">
-        Connexion à la salle...
-      </div>
-    );
+    return <VenueLoadingScreen label="Connexion à la salle..." />;
   }
 
   if (authReady && !user) {
@@ -823,14 +910,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           <div className="flex items-center gap-3">
             {currentTrack ? (
               <>
-                <img
-                  src={
-                    currentTrack.thumbnailUrl ||
-                    '/src/assets/images/vinyl_lounge_cover_1796374918858.jpg'
-                  }
-                  alt={currentTrack.title}
-                  referrerPolicy="no-referrer"
-                  className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                <TrackArtwork
+                  title={currentTrack.title}
+                  artist={currentTrack.artist}
+                  thumbnailUrl={currentTrack.thumbnailUrl}
+                  size="sm"
+                  isPlaying={currentTrack.status === 'playing'}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-semibold text-red-400">
@@ -934,42 +1019,100 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           </section>
         )}
 
-        {/* Collapsible Bar Promos & Carte */}
-        {promos?.enabled && promos.items.length > 0 && (
-          <section className="mb-4 rounded-2xl border border-white/10 bg-[#0A0A0C]">
-            <button
-              type="button"
-              onClick={() => setPromosExpanded((v) => !v)}
-              className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer"
-            >
-              <span className="flex items-center gap-2 text-xs font-semibold text-white">
-                <Tag className="h-3.5 w-3.5 text-red-400" />
-                <span>{promos.headline}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
-                <span>{promos.items.length} offres</span>
-                {promosExpanded ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </span>
-            </button>
-            {promosExpanded && (
-              <div className="divide-y divide-white/10 border-t border-white/10 px-4 py-1">
-                {promos.items.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <span className="text-zinc-200">{p.title}</span>
-                    <span className="shrink-0 font-mono font-bold text-red-400">{p.price}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+        {/* Collapsible Bar Promos, Carte & Waiter Call */}
+        {(() => {
+          const digits = (bar.configuration.whatsappOrderPhone || '').replace(/\D/g, '');
+          const normalizedPhone =
+            digits.length >= 7
+              ? digits.startsWith('0') && digits.length <= 10
+                ? `241${digits.slice(1)}`
+                : digits
+              : null;
+          const whatsappUrl = normalizedPhone
+            ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(
+                `Bonjour ${bar.name} ! ${nickname.trim() || 'Un client'}${
+                  tableLabel.trim() ? ` (${tableLabel.trim()})` : ''
+                } souhaite commander ou appeler un serveur.`
+              )}`
+            : null;
+          const hasPromos = Boolean(promos?.enabled && promos.items.length > 0);
+
+          if (!hasPromos && !whatsappUrl) return null;
+
+          if (!hasPromos && whatsappUrl) {
+            return (
+              <section className="mb-4">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#0A0A0C] px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-950/20"
+                >
+                  <span className="flex items-center gap-2">
+                    <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>
+                      Appeler un serveur / Commander
+                      {tableLabel.trim() ? ` · ${tableLabel.trim()}` : ''}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[11px] text-emerald-300">WhatsApp →</span>
+                </a>
+              </section>
+            );
+          }
+
+          return (
+            <section className="mb-4 rounded-2xl border border-white/10 bg-[#0A0A0C]">
+              <button
+                type="button"
+                onClick={() => setPromosExpanded((v) => !v)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Tag className="h-3.5 w-3.5 text-red-400" />
+                  <span>{promos!.headline}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                  <span>{promos!.items.length} offres</span>
+                  {promosExpanded ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </span>
+              </button>
+              {promosExpanded && (
+                <div className="divide-y divide-white/10 border-t border-white/10 px-4 py-1">
+                  {promos!.items.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 py-2 text-xs"
+                    >
+                      <span className="text-zinc-200">{p.title}</span>
+                      <span className="shrink-0 font-mono font-bold text-red-400">{p.price}</span>
+                    </div>
+                  ))}
+                  {whatsappUrl && (
+                    <div className="py-2.5">
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/25"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>
+                          Commander / Appeler le serveur
+                          {tableLabel.trim() ? ` (${tableLabel.trim()})` : ''}
+                        </span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Mobile-Only Quick Nickname & VIP Prompt if empty */}
         {activeTab !== 'status' && nickname.trim() === '' && (
@@ -1178,7 +1321,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   setUserPickedTab(true);
                   setActiveTab('youtube');
                 }}
-                onRequestLocal={handleRequestLocal}
+                onRequestLocal={handleOpenConfirmLocal}
               />
             )}
 
@@ -1195,7 +1338,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                 getDuplicateStatus={getYouTubeDuplicateStatus}
                 onYtQueryChange={setYtQuery}
                 onSearch={handleYouTubeSearch}
-                onRequestYouTube={handleRequestYouTube}
+                onRequestYouTube={handleOpenConfirmYouTube}
               />
             )}
 
@@ -1273,6 +1416,23 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           <span>{activeRequest ? 'Mon tour •' : 'Mon tour'}</span>
         </button>
       </nav>
+
+      {pendingSelection && (
+        <ClientRequestConfirmModal
+          track={pendingSelection.preview}
+          nickname={nickname}
+          tableLabel={tableLabel}
+          dedication={dedication}
+          priorityCode={priorityCode}
+          submitting={Boolean(submittingId)}
+          onNicknameChange={setNickname}
+          onTableLabelChange={setTableLabel}
+          onDedicationChange={setDedication}
+          onPriorityCodeChange={setPriorityCode}
+          onConfirm={handleConfirmPendingSelection}
+          onClose={() => setPendingSelection(null)}
+        />
+      )}
     </div>
   );
 };

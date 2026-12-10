@@ -2,6 +2,7 @@ import {Music2, Search, Send, Youtube} from 'lucide-react';
 import React from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
 import {LocalTrackMetaDocument} from '../../types/miziki';
+import {TrackArtwork} from '../TrackArtwork';
 
 interface ClientLocalCatalogTabProps {
   totalLocalCount: number;
@@ -95,11 +96,11 @@ export const ClientLocalCatalogTab: React.FC<ClientLocalCatalogTabProps> = ({
             return (
               <div key={track.id} className="flex items-center justify-between gap-3 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
-                  <img
-                    src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
-                    alt={track.title}
-                    referrerPolicy="no-referrer"
-                    className="h-11 w-11 shrink-0 rounded-lg border border-white/10 object-cover"
+                  <TrackArtwork
+                    title={track.title}
+                    artist={track.artist}
+                    genre={track.genre}
+                    size="sm"
                   />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-white">{track.title}</p>

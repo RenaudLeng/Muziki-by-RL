@@ -27,7 +27,7 @@
         },
         "configuration": {
           "type": "object",
-          "description": "Queue and playback fairness parameters."
+          "description": "Queue, playback fairness, TV dedication visibility (tvShowDedications), and optional waiter/table WhatsApp phone (whatsappOrderPhone)."
         },
         "publicState": {
           "type": "object",

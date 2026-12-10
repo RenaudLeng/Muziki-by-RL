@@ -99,7 +99,7 @@ service cloud.firestore {
         && (!('suspended' in data) || data.suspended is bool)
         && data.configuration is map
         && data.configuration.keys().hasAll(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
-        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement'])
+        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement', 'tvShowDedications', 'whatsappOrderPhone'])
         && data.configuration.maxTrackDurationSec is int && data.configuration.maxTrackDurationSec >= 30 && data.configuration.maxTrackDurationSec <= 600
         && data.configuration.cooldownSec is int && data.configuration.cooldownSec >= 0 && data.configuration.cooldownSec <= 3600
         && data.configuration.maxQueueLength is int && data.configuration.maxQueueLength >= 1 && data.configuration.maxQueueLength <= 50
@@ -112,6 +112,8 @@ service cloud.firestore {
         && (!('crossfadeEnabled' in data.configuration) || data.configuration.crossfadeEnabled is bool)
         && isValidOptionalString(data.configuration, 'blockedKeywordsText', 500)
         && isValidOptionalString(data.configuration, 'tvAnnouncement', 140)
+        && (!('tvShowDedications' in data.configuration) || data.configuration.tvShowDedications is bool)
+        && isValidOptionalString(data.configuration, 'whatsappOrderPhone', 24)
         && data.publicState is map
         && data.publicState.keys().hasAll(['connectedClientsCount', 'queueCount'])
         && data.publicState.keys().hasOnly(['connectedClientsCount', 'queueCount'])

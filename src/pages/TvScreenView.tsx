@@ -19,9 +19,12 @@ import {QRCodeSVG} from 'qrcode.react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {SessionClosedScene} from '../components/SessionClosedScene';
+import {TrackArtwork} from '../components/TrackArtwork';
+import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {YouTubePlayer} from '../components/YouTubePlayer';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
+import {useWakeLock} from '../hooks/useWakeLock';
 import {computeElapsedSec, DEFAULT_VENUE_SLUG, formatDuration} from '../services/mizikiEngine';
 import {
   getTvShowDedications,
@@ -66,10 +69,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
   const hideTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
+  useWakeLock(Boolean(bar && !bar.suspended));
+
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (typeof bar?.configuration.tvShowDedications === 'boolean') {
+      setShowDedications(bar.configuration.tvShowDedications);
+      setTvShowDedications(barId, bar.configuration.tvShowDedications);
+    }
+  }, [bar?.configuration.tvShowDedications, barId]);
 
   useEffect(() => {
     const syncStorage = () => setShowDedications(getTvShowDedications(barId));
@@ -123,6 +135,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
       .slice(0, 8);
   }, [reactions, nowMs]);
 
+  const recentHypeCount = useMemo(() => {
+    return reactions.filter((r) => {
+      const ms = getCreatedAtMs(r.createdAt);
+      return ms === 0 || nowMs - ms <= 20_000;
+    }).length;
+  }, [reactions, nowMs]);
+  const isRoomOnFire = recentHypeCount >= 4;
+
   const currentTrack = bar?.currentTrack || null;
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
   const maxDurationSec = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
@@ -141,11 +161,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
   const pctB = totalDuelVotes > 0 ? 100 - pctA : 50;
 
   if (barLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#000000] text-zinc-300">
-        Chargement de l’écran TV...
-      </div>
-    );
+    return <VenueLoadingScreen label="Chargement de l’écran TV..." />;
   }
 
   if (authReady && !user) {
@@ -256,13 +272,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
         <div className="absolute inset-0 bg-gradient-to-b from-[#000000] via-[#000000]/85 to-[#000000]" />
       </div>
 
-      {/* Live Floating Reactions Overlay */}
-      {liveReactions.length > 0 && (
+      {/* Live Floating Reactions & Crowd Hype Overlay */}
+      {(liveReactions.length > 0 || isRoomOnFire) && (
         <div
           aria-live="off"
           className="pointer-events-none fixed bottom-24 right-8 z-30 flex flex-col-reverse items-end gap-2"
         >
           <AnimatePresence>
+            {isRoomOnFire && (
+              <motion.div
+                key="hype-meter"
+                initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, scale: 0.9}}
+                animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, scale: 1}}
+                exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, scale: 0.9}}
+                transition={{duration: 0.3}}
+                className="flex items-center gap-2 rounded-2xl border border-red-500/70 bg-red-950/90 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl backdrop-blur-md"
+              >
+                <Flame className="h-4 w-4 text-red-400" />
+                <span>Salle en feu · {recentHypeCount} réactions</span>
+              </motion.div>
+            )}
             {liveReactions.map((rx) => {
               const meta = REACTION_META[rx.kind] || REACTION_META.fire;
               return (
@@ -420,17 +449,42 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
                     className="aspect-video w-full max-w-xl shadow-2xl"
                   />
                 ) : (
-                  <div className="relative h-60 w-60 shrink-0 overflow-hidden rounded-2xl border border-red-500/25 shadow-2xl lg:h-72 lg:w-72">
-                    <img
-                      src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
-                      alt={currentTrack.title}
-                      referrerPolicy="no-referrer"
-                      className={`h-full w-full object-cover ${
-                        currentTrack.status === 'playing'
-                          ? 'scale-[1.02] transition-transform duration-700'
-                          : ''
+                  <div className="relative shrink-0">
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -inset-4 rounded-3xl bg-red-600/20 blur-2xl ${
+                        currentTrack.status === 'playing' && !prefersReducedMotion
+                          ? 'animate-pulse'
+                          : 'opacity-40'
                       }`}
                     />
+                    <TrackArtwork
+                      title={currentTrack.title}
+                      artist={currentTrack.artist}
+                      size="xl"
+                      isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
+                      className="relative shadow-2xl"
+                    />
+                    {currentTrack.status === 'playing' && !prefersReducedMotion && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute bottom-3 right-3 flex h-7 items-end gap-1 rounded-xl border border-red-500/40 bg-black/80 px-2.5 py-1.5 backdrop-blur-sm"
+                      >
+                        {[0.55, 0.95, 0.7, 0.85].map((peak, barIdx) => (
+                          <motion.span
+                            key={barIdx}
+                            className="w-1 rounded-full bg-red-500"
+                            animate={{height: ['25%', `${Math.round(peak * 100)}%`, '35%']}}
+                            transition={{
+                              duration: 0.7 + barIdx * 0.14,
+                              repeat: Infinity,
+                              repeatType: 'reverse',
+                              ease: 'easeInOut',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -525,9 +579,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
         {/* Right Panel: Up Next 3 + Permanent QR */}
         <aside className="flex flex-col justify-between gap-6 lg:col-span-4">
           <div className="flex-1 rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-6">
-            <h2 className="font-display text-lg font-semibold text-white">
-              3 prochains passages
-            </h2>
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-white">
+                3 prochains passages
+              </h2>
+              {nextThree.length > 0 && currentTrack?.status === 'playing' && (
+                <span className="font-mono text-xs font-semibold text-red-400 tabular-nums">
+                  À suivre dans {formatDuration(remainingSec)}
+                </span>
+              )}
+            </div>
             {nextThree.length === 0 ? (
               <div className="mt-6 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 py-10 text-center text-sm text-zinc-400">
                 <Music2 className="h-7 w-7 text-zinc-500" />
@@ -582,7 +643,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
             <div>
               <BrandMark size="sm" className="mb-2" />
               <h3 className="font-display text-xl font-bold text-white">
-                Scannez ou ouvrez le site
+                Scannez · Choisissez · Dédicacez
               </h3>
               <p className="mt-1.5 text-sm leading-snug text-zinc-300">
                 1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max par passage

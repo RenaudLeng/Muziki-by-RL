@@ -1,7 +1,10 @@
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
+  Cable,
   FlaskConical,
+  HelpCircle,
   Lock,
   Radio,
   ShieldCheck,
@@ -38,6 +41,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
   const [primaryBar, setPrimaryBar] = useState<BarDocument | null>(null);
   const [loadingVenue, setLoadingVenue] = useState(true);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
+  const [wiringExpanded, setWiringExpanded] = useState(false);
 
   const isManagerSignedIn = Boolean(user && !user.isAnonymous);
 
@@ -67,7 +71,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
     <div className="min-h-screen bg-black text-zinc-100">
       {/* 3-Zone Top Bar */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-black/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2 sm:gap-8 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2.5 sm:gap-6 sm:px-6">
           <a
             href="/"
             onClick={(e) => {
@@ -80,43 +84,57 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             <BrandMark size="md" />
           </a>
 
-          <nav className="hidden items-center gap-6 text-sm font-medium text-zinc-300 md:flex">
+          <nav className="hidden items-center gap-3 text-xs font-medium text-zinc-200 md:flex lg:gap-6 lg:text-sm">
             <a
               href="#comment-ca-marche"
-              className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
+              className="group inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap shrink-0"
             >
-              Comment ça marche
+              <HelpCircle className="h-3.5 w-3.5 shrink-0 text-red-400/90 transition-colors group-hover:text-red-400" />
+              <span>Comment ça marche</span>
             </a>
             <a
               href="#apropos"
-              className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
+              className="group inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap shrink-0"
             >
-              Notre histoire
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-red-400/90 transition-colors group-hover:text-red-400" />
+              <span>Notre histoire</span>
             </a>
             <a
               href="#manuel-branchements"
-              className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
+              onClick={(e) => {
+                e.preventDefault();
+                setWiringExpanded(true);
+                window.setTimeout(() => {
+                  document
+                    .getElementById('manuel-branchements')
+                    ?.scrollIntoView({behavior: 'smooth'});
+                }, 40);
+              }}
+              className="group inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap shrink-0"
             >
-              Branchements
+              <Cable className="h-3.5 w-3.5 shrink-0 text-red-400/90 transition-colors group-hover:text-red-400" />
+              <span>Branchements</span>
             </a>
-            <button
-              type="button"
-              onClick={handleOpenClientDirect}
-              className="hover:text-red-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Choisir un titre
-            </button>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 sm:gap-2.5">
             <PWAInstallButton compact />
             <button
               type="button"
-              onClick={handleOpenManagerWorkspace}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={handleOpenClientDirect}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
             >
-              <span>{isManagerSignedIn ? 'Mon espace' : 'Espace Gérant'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <Smartphone className="h-3.5 w-3.5 shrink-0 text-red-400" />
+              <span>Client</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenManagerWorkspace}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-red-950/50 transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
+            >
+              <Sliders className="h-3.5 w-3.5 shrink-0" />
+              <span>{isManagerSignedIn ? 'Mon espace' : 'Gérant'}</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             </button>
           </div>
         </div>
@@ -169,6 +187,25 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                   <p className="mt-0.5 text-zinc-400">Votre prénom et dédicace à l’écran TV.</p>
                 </div>
               </div>
+              {primaryBar?.currentTrack && (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/75 px-3.5 py-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                      aria-hidden="true"
+                    />
+                    <span className="shrink-0 font-semibold text-red-400">
+                      En direct maintenant :
+                    </span>
+                    <span className="truncate font-medium text-white">
+                      {primaryBar.currentTrack.title} — {primaryBar.currentTrack.artist}
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
+                    {primaryBar.publicState.connectedClientsCount} connectés
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-col gap-3 border-t border-white/10 pt-6 sm:flex-row sm:flex-wrap sm:items-center">
@@ -193,9 +230,9 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               <button
                 type="button"
                 onClick={() => onNavigate('sandbox', '')}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20 sm:w-auto whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-500/40 hover:text-white sm:w-auto whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <FlaskConical className="h-4 w-4 text-amber-400" />
+                <FlaskConical className="h-4 w-4 text-red-400" />
                 <span>Tester l’app</span>
               </button>
             </div>
@@ -346,7 +383,10 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             </div>
           </div>
 
-          <WiringManualSection />
+          <WiringManualSection
+            expanded={wiringExpanded}
+            onToggleExpanded={() => setWiringExpanded((v) => !v)}
+          />
         </section>
 
         {/* Section 4: Unified Direct Launch Band */}

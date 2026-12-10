@@ -25,9 +25,12 @@ import {RegieDynamicToolsSection} from '../components/regie/RegieDynamicToolsSec
 import {RegieLibrarySection} from '../components/regie/RegieLibrarySection';
 import {RegiePlayerDeck} from '../components/regie/RegiePlayerDeck';
 import {RegieSettingsSection} from '../components/regie/RegieSettingsSection';
+import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarRegieSync} from '../hooks/useBarSync';
+import {useWakeLock} from '../hooks/useWakeLock';
 import {formatAccountLabel} from '../lib/firebase';
+import {tryAttachAudioNormalizer} from '../services/audioNormalizer';
 import {
   deleteLocalAudioRecord,
   extractAudioDuration,
@@ -140,16 +143,20 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [showQR, setShowQR] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [eveningSummaryReport, setEveningSummaryReport] = useState<EveningSummaryReport | null>(null);
-  const [showTvDedications, setShowTvDedications] = useState(() => getTvShowDedications(barId));
   const [closingEvening, setClosingEvening] = useState(false);
   const [batchUpdatingLibrary, setBatchUpdatingLibrary] = useState(false);
   const [storedAudioIds, setStoredAudioIds] = useState<Set<string>>(new Set());
   const [importingFiles, setImportingFiles] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [editingTrack, setEditingTrack] = useState<LocalTrackMetaDocument | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [libraryGenre, setLibraryGenre] = useState('Tous');
+
+  const [tabLockHolder, setTabLockHolder] = useState<string | null>(null);
+  const tabIdRef = useRef<string>(`tab_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const audioRefA = useRef<HTMLAudioElement | null>(null);
@@ -231,6 +238,44 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       (bar.ownerUid === user.uid ||
         (staffAccount?.active && staffAccount.assignedBarSlug === bar.slug))
   );
+  const hasTabConflict = Boolean(tabLockHolder && tabLockHolder !== tabIdRef.current);
+
+  const claimActiveRegieTab = useCallback(() => {
+    setTabLockHolder(null);
+    if (broadcastRef.current) {
+      try {
+        broadcastRef.current.postMessage({type: 'CLAIM', tabId: tabIdRef.current});
+      } catch {
+        // Ignore closed channel
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasBarAccess || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(`rl_miziki_regie_lock_${barId}`);
+    broadcastRef.current = channel;
+    setTabLockHolder(null);
+
+    const onMessage = (event: MessageEvent<{type?: string; tabId?: string}>) => {
+      const data = event.data;
+      if (!data?.tabId || data.tabId === tabIdRef.current) return;
+      if (data.type === 'CLAIM') {
+        setTabLockHolder(data.tabId);
+        audioRefA.current?.pause();
+        audioRefB.current?.pause();
+      }
+    };
+
+    channel.addEventListener('message', onMessage);
+    channel.postMessage({type: 'CLAIM', tabId: tabIdRef.current});
+
+    return () => {
+      channel.removeEventListener('message', onMessage);
+      channel.close();
+      broadcastRef.current = null;
+    };
+  }, [barId, hasBarAccess]);
 
   useEffect(() => {
     if (!loading && ownerBarsLoaded && user && !hasBarAccess && ownerBars.length > 0) {
@@ -277,6 +322,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   }, [schedule, ambientTracks, localLibrary, nowMs]);
 
   const currentTrack = bar?.currentTrack || null;
+  useWakeLock(Boolean(bar && hasBarAccess && currentTrack?.status === 'playing' && !hasTabConflict));
+  const showTvDedications = bar?.configuration.tvShowDedications ?? getTvShowDedications(barId);
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
   const maxDurationSec = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
   const remainingSec = Math.max(0, maxDurationSec - elapsedSec);
@@ -302,9 +349,37 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     return null;
   }, [queue, bar?.configuration.ambientEnabled, effectiveAmbientTracks, currentTrack]);
 
+  const nextUpTrack = useMemo(() => {
+    if (queue.length > 0) {
+      const nextQ = queue[0];
+      return {
+        title: nextQ.title,
+        artist: nextQ.artist,
+        clientName: nextQ.clientName,
+        isAmbient: false,
+      };
+    }
+    if (bar?.configuration.ambientEnabled && effectiveAmbientTracks.length > 0) {
+      const idx =
+        currentTrack?.source === 'ambient'
+          ? effectiveAmbientTracks.findIndex((t) => t.localTrackId === currentTrack.localTrackId)
+          : -1;
+      const nextAmb = effectiveAmbientTracks[(idx + 1) % effectiveAmbientTracks.length];
+      if (nextAmb) {
+        return {
+          title: nextAmb.title,
+          artist: nextAmb.artist,
+          clientName: 'Ambiance Bar',
+          isAmbient: true,
+        };
+      }
+    }
+    return null;
+  }, [queue, bar?.configuration.ambientEnabled, effectiveAmbientTracks, currentTrack]);
+
   const handleAdvance = useCallback(
     async (stopOnly = false) => {
-      if (!bar || !user || advancingRef.current) return;
+      if (!bar || !user || advancingRef.current || hasTabConflict) return;
       advancingRef.current = true;
       try {
         await advancePlayback({
@@ -322,17 +397,17 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         }, 600);
       }
     },
-    [bar, user, barId, queue, effectiveAmbientTracks, stats]
+    [bar, user, barId, queue, effectiveAmbientTracks, stats, hasTabConflict]
   );
 
   // Automatic max-duration timer enforcement
   useEffect(() => {
-    if (!bar || !user || !currentTrack) return;
+    if (!bar || !user || !currentTrack || hasTabConflict) return;
     if (currentTrack.status !== 'playing' || bar.configuration.globalPaused) return;
     if (elapsedSec >= maxDurationSec && !advancingRef.current) {
       void handleAdvance(false);
     }
-  }, [bar, user, currentTrack, elapsedSec, maxDurationSec, handleAdvance]);
+  }, [bar, user, currentTrack, elapsedSec, maxDurationSec, handleAdvance, hasTabConflict]);
 
   const getDeckEl = (deck: 'A' | 'B') => (deck === 'A' ? audioRefA.current : audioRefB.current);
 
@@ -368,7 +443,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     const trackKey = `${currentTrack.id}:${currentTrack.localTrackId || ''}`;
     const localKey = currentTrack.localTrackId ? `local:${currentTrack.localTrackId}` : '';
     const shouldPlay =
-      currentTrack.status === 'playing' && !(bar?.configuration.globalPaused ?? false);
+      !hasTabConflict &&
+      currentTrack.status === 'playing' &&
+      !(bar?.configuration.globalPaused ?? false);
     const targetVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
 
     // Check if standby deck already preloaded/crossfaded this exact local track!
@@ -390,6 +467,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         clearDeckAudio(activeDeck);
       }
       if (shouldPlay && standbyAudio.paused) {
+        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
         void standbyAudio.play().catch(() => setNeedsAudioUnlock(true));
       } else if (!shouldPlay && !standbyAudio.paused) {
         standbyAudio.pause();
@@ -422,18 +500,27 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             activeAudio.currentTime = targetStart;
           }
           if (shouldPlay) {
+            void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
             void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
           }
         };
       });
     } else {
       if (shouldPlay && activeAudio.paused && activeAudio.src) {
+        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
         void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
       } else if (!shouldPlay && !activeAudio.paused) {
         activeAudio.pause();
       }
     }
-  }, [currentTrack, bar?.configuration.globalPaused, bar?.configuration.volume, bar?.configuration.crossfadeEnabled, clearDeckAudio]);
+  }, [
+    currentTrack,
+    hasTabConflict,
+    bar?.configuration.globalPaused,
+    bar?.configuration.volume,
+    bar?.configuration.crossfadeEnabled,
+    clearDeckAudio,
+  ]);
 
   // Dual-deck true overlap crossfade & preload engine
   useEffect(() => {
@@ -447,7 +534,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
     const baseVolume = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
     const shouldPlay =
-      currentTrack.status === 'playing' && !(bar?.configuration.globalPaused ?? false);
+      !hasTabConflict &&
+      currentTrack.status === 'playing' &&
+      !(bar?.configuration.globalPaused ?? false);
     const crossfadeOn = bar?.configuration.crossfadeEnabled !== false;
 
     // Finish fading out previous deck after handover
@@ -535,13 +624,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     bar?.configuration.volume,
     bar?.configuration.globalPaused,
     bar?.configuration.crossfadeEnabled,
+    hasTabConflict,
     clearDeckAudio,
   ]);
 
   const handleUnlockAudio = () => {
     const activeAudio = getDeckEl(activeDeckRef.current);
     if (!activeAudio) return;
-    void activeAudio.play().then(() => setNeedsAudioUnlock(false));
+    void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).finally(() => {
+      void activeAudio.play().then(() => setNeedsAudioUnlock(false));
+    });
   };
 
   const handleCreateOrOpenBar = async (e: React.FormEvent) => {
@@ -586,15 +678,39 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     if (!files || !user || !bar) return;
     setImportingFiles(true);
     setAudioError(null);
+    setImportNotice(null);
+
+    const normalizeKey = (title: string, artist: string) =>
+      `${title}::${artist}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9:]+/g, ' ')
+        .trim();
+
+    const existingKeys = new Set(
+      localLibrary.map((track) => normalizeKey(track.title, track.artist))
+    );
+
+    let importedCount = 0;
+    let skippedDuplicates = 0;
+
     try {
       let nextOrder = ambientTracks.length;
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
           continue;
         }
+        const parsed = parseTrackFilename(file.name);
+        const key = normalizeKey(parsed.title, parsed.artist);
+        if (existingKeys.has(key)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        existingKeys.add(key);
+
         const id = `loc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const durationSec = await extractAudioDuration(file);
-        const parsed = parseTrackFilename(file.name);
 
         await saveLocalAudioRecord({
           id,
@@ -620,8 +736,21 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           ambientOrder: nextOrder++,
           isNew: true,
         });
+        importedCount += 1;
       }
       await refreshIndexedDbKeys();
+
+      if (importedCount > 0 && skippedDuplicates > 0) {
+        setImportNotice(
+          `${importedCount} musique(s) ajoutée(s), ${skippedDuplicates} doublon(s) ignoré(s).`
+        );
+      } else if (importedCount > 0) {
+        setImportNotice(`${importedCount} musique(s) ajoutée(s) à votre catalogue.`);
+      } else if (skippedDuplicates > 0) {
+        setImportNotice(
+          `${skippedDuplicates} doublon(s) détecté(s) : ces morceaux figurent déjà dans la bibliothèque.`
+        );
+      }
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : 'Erreur lors de l’importation.');
     } finally {
@@ -775,9 +904,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   };
 
   const handleToggleTvDedications = () => {
+    if (!bar) return;
     const next = !showTvDedications;
-    setShowTvDedications(next);
     setTvShowDedications(barId, next);
+    void updateBarConfiguration({
+      barId,
+      config: {
+        ...bar.configuration,
+        tvShowDedications: next,
+      },
+    });
   };
 
   const handleQuickUpdateAnnouncement = async (msg: string) => {
@@ -898,6 +1034,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         onExit={onExit}
       />
     );
+  }
+
+  if (loading && !bar) {
+    return <VenueLoadingScreen label="Chargement de la Régie DJ..." />;
   }
 
   return (
@@ -1047,7 +1187,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black px-4 py-3 sm:px-6 sm:py-3.5">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={onExit} className="lg:hidden cursor-pointer">
               <BrandMark size="sm" />
             </button>
@@ -1057,6 +1197,23 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             <span className="hidden text-sm text-zinc-300 lg:inline">
               Régie Centrale · <strong className="text-white">{bar?.name}</strong>
             </span>
+            <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+              <span
+                className={`inline-block h-2 w-2 rounded-full ${
+                  firebaseOnline && syncConnected ? 'bg-emerald-400' : 'bg-red-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span className={firebaseOnline && syncConnected ? 'text-emerald-300' : 'text-red-300'}>
+                {firebaseOnline && syncConnected ? 'En direct' : 'Hors ligne'}
+              </span>
+              <span className="text-zinc-600 lg:hidden" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-zinc-300 tabular-nums lg:hidden">
+                {activePresenceCount} en salle
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1090,6 +1247,29 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 sm:p-6 lg:pb-6">
+          {hasTabConflict && (
+            <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-500/45 bg-amber-950/35 p-4 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <div>
+                  <p className="font-semibold text-white">
+                    Un autre onglet Régie contrôle déjà cet établissement
+                  </p>
+                  <p className="mt-0.5 text-amber-200/90">
+                    La lecture audio a été mise en pause sur cette fenêtre pour éviter les doublons de son.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={claimActiveRegieTab}
+                className="min-h-[40px] shrink-0 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 whitespace-nowrap cursor-pointer"
+              >
+                Prendre la main sur cet onglet
+              </button>
+            </div>
+          )}
+
           {bar?.suspended && (
             <div className="mb-6 flex items-start gap-3 rounded-2xl border border-red-500/45 bg-red-950/30 p-4 text-xs text-red-100">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
@@ -1144,6 +1324,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               remainingSec={remainingSec}
               progressPct={progressPct}
               canStartPlayback={queue.length > 0 || ambientTracks.length > 0}
+              nextUpTrack={nextUpTrack}
               audioError={audioError}
               needsAudioUnlock={needsAudioUnlock}
               onUnlockAudio={handleUnlockAudio}
@@ -1183,6 +1364,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               libraryGenre={libraryGenre}
               editingTrack={editingTrack}
               batchBusy={batchUpdatingLibrary}
+              importNotice={importNotice}
+              onClearImportNotice={() => setImportNotice(null)}
               onLibrarySearchChange={setLibrarySearch}
               onLibraryGenreChange={setLibraryGenre}
               onImportAudioFiles={handleImportAudioFiles}

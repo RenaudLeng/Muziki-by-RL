@@ -1,8 +1,21 @@
-import {Pause, Play, SkipForward, Square, Volume2} from 'lucide-react';
-import React from 'react';
-import {formatDuration, toggleTrackPlayPause, updateBarConfiguration} from '../../services/mizikiEngine';
+import {Pause, Play, PlusCircle, SkipForward, Square, Volume2} from 'lucide-react';
+import React, {useState} from 'react';
+import {
+  extendCurrentTrackDuration,
+  formatDuration,
+  toggleTrackPlayPause,
+  updateBarConfiguration,
+} from '../../services/mizikiEngine';
 import {BarDocument} from '../../types/miziki';
+import {TrackArtwork} from '../TrackArtwork';
 import {YouTubePlayer} from '../YouTubePlayer';
+
+export interface RegieNextUpSummary {
+  title: string;
+  artist: string;
+  clientName: string;
+  isAmbient?: boolean;
+}
 
 interface RegiePlayerDeckProps {
   barId: string;
@@ -12,6 +25,7 @@ interface RegiePlayerDeckProps {
   remainingSec: number;
   progressPct: number;
   canStartPlayback: boolean;
+  nextUpTrack?: RegieNextUpSummary | null;
   audioError: string | null;
   needsAudioUnlock: boolean;
   onUnlockAudio: () => void;
@@ -28,6 +42,7 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
   remainingSec,
   progressPct,
   canStartPlayback,
+  nextUpTrack,
   audioError,
   needsAudioUnlock,
   onUnlockAudio,
@@ -36,10 +51,21 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
   onMarkMissingLocalUnavailable,
 }) => {
   const currentTrack = bar.currentTrack || null;
+  const [extending, setExtending] = useState(false);
+
+  const handleExtend60s = async () => {
+    if (!currentTrack || extending) return;
+    setExtending(true);
+    try {
+      await extendCurrentTrackDuration({barId, currentTrack, extraSec: 60});
+    } finally {
+      setExtending(false);
+    }
+  };
 
   return (
-    <section className="mb-6 rounded-2xl border border-white/10 bg-[#0A0A0C] p-6">
-      <div className="grid items-center gap-6 lg:grid-cols-12">
+    <section className="mb-5 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5">
+      <div className="grid items-center gap-5 lg:grid-cols-12">
         {/* Media Preview / YouTube Official Player */}
         <div className="lg:col-span-4">
           {currentTrack?.source === 'youtube' && currentTrack.youtubeVideoId ? (
@@ -54,11 +80,13 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
             />
           ) : (
             <div className="flex items-center gap-4">
-              <img
-                src="/src/assets/images/vinyl_lounge_cover_1796374918858.jpg"
-                alt={currentTrack?.title || 'En attente'}
-                referrerPolicy="no-referrer"
-                className="h-24 w-24 shrink-0 rounded-2xl border border-red-500/20 object-cover"
+              <TrackArtwork
+                title={currentTrack?.title}
+                artist={currentTrack?.artist}
+                size="lg"
+                isPlaying={
+                  currentTrack?.status === 'playing' && !bar.configuration.globalPaused
+                }
               />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-red-400">
@@ -132,6 +160,16 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               </span>
               <span>Max : {formatDuration(maxDurationSec)}</span>
             </div>
+            {nextUpTrack && (
+              <p className="mt-2 truncate border-t border-white/5 pt-2 text-xs text-zinc-400">
+                <span className="font-semibold text-red-400">À suivre :</span>{' '}
+                <span className="font-medium text-zinc-200">{nextUpTrack.title}</span> —{' '}
+                {nextUpTrack.artist}
+                <span className="text-zinc-500">
+                  {nextUpTrack.isAmbient ? ' · Ambiance auto' : ` · ${nextUpTrack.clientName}`}
+                </span>
+              </p>
+            )}
           </div>
 
           {audioError && (
@@ -208,6 +246,17 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               >
                 <SkipForward className="h-4 w-4" />
                 <span>Suivant</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExtend60s()}
+                disabled={!currentTrack || extending}
+                title="Ajouter 60 secondes au morceau en cours"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <PlusCircle className="h-3.5 w-3.5 text-red-400" />
+                <span>+60s</span>
               </button>
 
               <button

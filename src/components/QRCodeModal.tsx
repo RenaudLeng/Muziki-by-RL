@@ -15,12 +15,14 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
   const [viewMode, setViewMode] = useState<'quick' | 'poster'>('poster');
   const [tableLabel, setTableLabel] = useState('');
 
-  const clientUrl =
+  const cleanTableLabel = tableLabel.trim().slice(0, 24);
+  const baseClientUrl =
     barId === DEFAULT_VENUE_SLUG
       ? `${window.location.origin}/?mode=client`
       : `${window.location.origin}/?mode=client&bar=${encodeURIComponent(barId)}`;
-
-  const cleanTableLabel = tableLabel.trim().slice(0, 24);
+  const clientUrl = cleanTableLabel
+    ? `${baseClientUrl}&table=${encodeURIComponent(cleanTableLabel)}`
+    : baseClientUrl;
 
   const handleCopy = async () => {
     try {
@@ -99,6 +101,9 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({barId, barName, onClose
                 placeholder="Ex : Table 4, Terrasse, Comptoir..."
                 className="mt-1 min-h-[40px] w-full rounded-xl border border-white/15 bg-black px-3 text-xs text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
               />
+              <p className="mt-1 text-[11px] text-zinc-500">
+                La table saisie est encodée dans ce QR Code pour pré-remplir le téléphone du client.
+              </p>
             </div>
           )}
         </div>

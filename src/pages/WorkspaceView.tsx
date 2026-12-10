@@ -326,9 +326,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 <button
                   type="button"
                   onClick={() => onNavigate('sandbox', '')}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-500/40 hover:text-white cursor-pointer"
                 >
-                  <FlaskConical className="h-4 w-4 text-amber-400" />
+                  <FlaskConical className="h-4 w-4 text-red-400" />
                   <span>Tester librement sans compte</span>
                 </button>
               </div>

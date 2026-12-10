@@ -193,6 +193,29 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
               </div>
             </div>
 
+            <div>
+              <label
+                htmlFor="whatsapp-order-phone"
+                className="block text-xs font-medium text-zinc-300"
+              >
+                Numéro WhatsApp serveur / commandes (optionnel)
+              </label>
+              <input
+                id="whatsapp-order-phone"
+                type="tel"
+                maxLength={24}
+                value={configDraft.whatsappOrderPhone || ''}
+                onChange={(e) =>
+                  onConfigChange({...configDraft, whatsappOrderPhone: e.target.value})
+                }
+                placeholder="Ex : +241 06 12 34 56"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Permet aux clients d’appeler un serveur ou de commander depuis leur table en 1 clic.
+              </p>
+            </div>
+
             <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
               <button
                 type="button"

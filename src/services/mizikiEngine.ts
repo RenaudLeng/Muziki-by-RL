@@ -47,6 +47,8 @@ export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   crossfadeEnabled: true,
   blockedKeywordsText: '',
   tvAnnouncement: '',
+  tvShowDedications: true,
+  whatsappOrderPhone: '',
 };
 
 export function findBlockedKeywordMatch(
@@ -481,6 +483,28 @@ export async function toggleTrackPlayPause(params: {
   }
 }
 
+export async function extendCurrentTrackDuration(params: {
+  barId: string;
+  currentTrack: CurrentTrackState;
+  extraSec?: number;
+}): Promise<void> {
+  const barRef = doc(db, 'bars', params.barId);
+  const delta = Math.max(15, Math.min(300, Math.round(params.extraSec ?? 60)));
+  const baseMax = Math.max(10, Number(params.currentTrack.maxDurationSec) || 180);
+  const nextMaxDurationSec = Math.min(7200, baseMax + delta);
+  try {
+    await updateDoc(barRef, {
+      currentTrack: {
+        ...params.currentTrack,
+        maxDurationSec: nextMaxDurationSec,
+      },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}`);
+  }
+}
+
 export function sanitizeBarConfiguration(config: BarConfiguration): BarConfiguration {
   const clampInt = (val: number, min: number, max: number, fallback: number): number => {
     if (!Number.isFinite(val)) return fallback;
@@ -505,6 +529,11 @@ export function sanitizeBarConfiguration(config: BarConfiguration): BarConfigura
     crossfadeEnabled: config.crossfadeEnabled !== false,
     blockedKeywordsText: (config.blockedKeywordsText || '').trim().slice(0, 500),
     tvAnnouncement: (config.tvAnnouncement || '').trim().slice(0, 140),
+    tvShowDedications: config.tvShowDedications !== false,
+    whatsappOrderPhone: (config.whatsappOrderPhone || '')
+      .replace(/[^0-9+\s()-]/g, '')
+      .trim()
+      .slice(0, 24),
   };
 }
 
@@ -673,7 +702,10 @@ export async function closeEveningSession(params: {
         where('ownerUid', '==', params.ownerUid)
       )
     );
-    presenceSnap.docs.forEach((d) => batch.delete(d.ref));
+
+    const reactionsSnap = await getDocs(
+      query(collection(db, 'bars', params.barId, 'reactions'), where('barId', '==', params.barId))
+    );
 
     batch.update(barRef, {
       currentTrack: null,
@@ -683,6 +715,17 @@ export async function closeEveningSession(params: {
     });
 
     await batch.commit();
+
+    // Clean up presence and ephemeral reactions in safe batches to avoid 500-op Firestore batch limit
+    const cleanupRefs = [
+      ...presenceSnap.docs.map((d) => d.ref),
+      ...reactionsSnap.docs.map((d) => d.ref),
+    ];
+    for (let i = 0; i < cleanupRefs.length; i += 200) {
+      const cleanupBatch = writeBatch(db);
+      cleanupRefs.slice(i, i + 200).forEach((ref) => cleanupBatch.delete(ref));
+      await cleanupBatch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}`);
   }

@@ -18,6 +18,8 @@ export interface BarConfiguration {
   crossfadeEnabled?: boolean;
   blockedKeywordsText?: string;
   tvAnnouncement?: string;
+  tvShowDedications?: boolean;
+  whatsappOrderPhone?: string;
 }
 
 export interface BarPublicState {
