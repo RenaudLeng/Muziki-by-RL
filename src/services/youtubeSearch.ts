@@ -180,3 +180,99 @@ export async function searchYouTubeTracks(rawQuery: string): Promise<YouTubeSear
     );
   }
 }
+
+export function hasBrowserYouTubeKey(): boolean {
+  const key = import.meta.env.VITE_YOUTUBE_API_KEY;
+  return Boolean(key && key !== 'MY_YOUTUBE_API_KEY');
+}
+
+export interface YouTubeDiagnosticResult {
+  ok: boolean;
+  source: 'server' | 'browser' | 'none';
+  sampleTitle?: string;
+  count?: number;
+  errorCode?: string;
+  message: string;
+}
+
+export async function testYouTubeIntegration(): Promise<YouTubeDiagnosticResult> {
+  try {
+    const resp = await fetch('/api/youtube/search?q=afrobeats');
+    const contentType = resp.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const payload = (await resp.json()) as YouTubeSearchResponse & {
+        error?: string;
+        message?: string;
+      };
+      if (resp.ok) {
+        const first = payload.items?.[0];
+        return {
+          ok: true,
+          source: 'server',
+          count: payload.items?.length || 0,
+          sampleTitle: first?.title,
+          message: first
+            ? `API YouTube active côté serveur (${payload.items.length} résultats · ex : « ${first.title} »).`
+            : 'API YouTube active côté serveur.',
+        };
+      }
+      if (payload.error === 'YOUTUBE_API_KEY_MISSING' && hasBrowserYouTubeKey()) {
+        const direct = await searchDirectWithBrowserKey(
+          'afrobeats',
+          import.meta.env.VITE_YOUTUBE_API_KEY as string
+        );
+        const first = direct.items?.[0];
+        return {
+          ok: true,
+          source: 'browser',
+          count: direct.items?.length || 0,
+          sampleTitle: first?.title,
+          message: first
+            ? `API YouTube active via clé navigateur (${direct.items.length} résultats · ex : « ${first.title} »).`
+            : 'API YouTube active via clé navigateur.',
+        };
+      }
+      return {
+        ok: false,
+        source: 'server',
+        errorCode: payload.error || 'YOUTUBE_API_ERROR',
+        message: payload.message || 'La recherche YouTube a retourné une erreur.',
+      };
+    }
+
+    if (hasBrowserYouTubeKey()) {
+      const direct = await searchDirectWithBrowserKey(
+        'afrobeats',
+        import.meta.env.VITE_YOUTUBE_API_KEY as string
+      );
+      const first = direct.items?.[0];
+      return {
+        ok: true,
+        source: 'browser',
+        count: direct.items?.length || 0,
+        sampleTitle: first?.title,
+        message: first
+          ? `API YouTube active (${direct.items.length} résultats · ex : « ${first.title} »).`
+          : 'API YouTube active.',
+      };
+    }
+
+    return {
+      ok: false,
+      source: 'none',
+      errorCode: 'YOUTUBE_API_KEY_MISSING',
+      message: 'Aucune clé YOUTUBE_API_KEY détectée sur cet hébergement.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      source: 'none',
+      errorCode: 'NETWORK_ERROR',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Impossible de joindre l’API YouTube depuis cet appareil.',
+    };
+  }
+}
+

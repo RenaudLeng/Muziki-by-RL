@@ -21,6 +21,7 @@ import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
 import {TvLaunchModal} from '../components/TvLaunchModal';
+import {TvQuickPairCard} from '../components/TvQuickPairCard';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {formatAccountLabel} from '../lib/firebase';
@@ -677,24 +678,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 </button>
               </div>
 
-              {/* Dynamic Highlighted TV URL Strip */}
-              <div className="mt-5 rounded-xl border border-amber-400/45 bg-amber-950/20 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  <span className="inline-flex items-center gap-1.5">
-                    <MonitorPlay className="h-3.5 w-3.5" />
-                    <span>Adresse TV prête (détectée depuis cet appareil)</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyTvLink(primaryBar.slug)}
-                    className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold normal-case text-black hover:bg-amber-300 cursor-pointer"
-                  >
-                    {copiedTvLink ? 'Adresse TV copiée ✓' : 'Copier l’adresse TV'}
-                  </button>
+              {/* Instant 6-digit Netflix/YouTube TV Pairing + Direct TV URL */}
+              <div className="mt-5 grid gap-4 lg:grid-cols-12">
+                <div className="lg:col-span-7">
+                  <TvQuickPairCard
+                    barId={primaryBar.slug}
+                    barName={primaryBar.name}
+                    compact
+                  />
                 </div>
-                <p className="mt-2 select-all break-all rounded-lg border border-amber-400/20 bg-black/85 px-3 py-2 font-mono text-xs font-semibold text-amber-200">
-                  {getPublicTvUrl(primaryBar.slug)}
-                </p>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-amber-400/35 bg-amber-950/15 p-4 lg:col-span-5">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MonitorPlay className="h-3.5 w-3.5" />
+                        <span>Adresse TV directe</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTvLink(primaryBar.slug)}
+                        className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold normal-case text-black hover:bg-amber-300 cursor-pointer"
+                      >
+                        {copiedTvLink ? 'Copiée ✓' : 'Copier'}
+                      </button>
+                    </div>
+                    <p className="mt-2 select-all break-all rounded-lg border border-amber-400/20 bg-black/85 px-3 py-2 font-mono text-xs font-semibold text-amber-200">
+                      {getPublicTvUrl(primaryBar.slug)}
+                    </p>
+                  </div>
+                  <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+                    Utilisez le <strong className="text-zinc-200">code à 6 chiffres</strong> sur une Smart TV, ou cliquez sur <strong className="text-zinc-200">Écran TV</strong> ci-dessous pour le câble HDMI.
+                  </p>
+                </div>
               </div>
 
               <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">

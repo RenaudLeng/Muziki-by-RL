@@ -168,6 +168,10 @@ export function getPublicTvPairingUrl(): string {
   return `${getPublicAppOrigin()}/tv`;
 }
 
+export function getPublicTvForcePairUrl(): string {
+  return `${getPublicAppOrigin()}/tv/pair`;
+}
+
 export function getLocalWindowTvUrl(
   barId: string,
   from?: 'regie' | 'workspace' | 'superadmin'
@@ -1078,7 +1082,16 @@ export async function createTvPairingSession(tvUid: string): Promise<TvPairingDo
       };
     } catch (error) {
       if (attempt === 5) {
-        handleFirestoreError(error, OperationType.WRITE, `tvPairings/${code}`);
+        console.error('createTvPairingSession failed:', error);
+        const msg = error instanceof Error ? error.message.toLowerCase() : '';
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          throw new Error(
+            'Accès refusé pour créer un code TV temporaire. Vérifiez que l’authentification anonyme est activée et que les règles Firestore sont déployées.'
+          );
+        }
+        throw new Error(
+          'Impossible de générer un code TV pour le moment. Vérifiez la connexion internet puis cliquez sur « Nouveau code ».'
+        );
       }
     }
   }
@@ -1118,6 +1131,18 @@ export async function deleteTvPairingSession(code: string): Promise<void> {
   }
 }
 
+function formatPairingErrorMessage(error: unknown, fallback: string): string {
+  const code = (error as {code?: string})?.code || '';
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
+    return 'Autorisation refusée pour associer cette télé. Vérifiez que votre compte Gérant/DJ possède bien cette salle (et que votre e-mail ou compte staff est actif).';
+  }
+  if (code === 'unavailable' || msg.includes('offline')) {
+    return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';
+  }
+  return fallback;
+}
+
 export async function pairTvWithCode(params: {
   code: string;
   barId: string;
@@ -1133,10 +1158,18 @@ export async function pairTvWithCode(params: {
   try {
     snap = await getDoc(ref);
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `tvPairings/${cleanCode}`);
+    console.error('pairTvWithCode getDoc failed:', error);
+    throw new Error(
+      formatPairingErrorMessage(
+        error,
+        'Impossible de vérifier le code TV. Réessayez dans un instant.'
+      )
+    );
   }
   if (!snap.exists()) {
-    throw new Error('Code TV introuvable. Vérifiez les 6 chiffres affichés sur la télé.');
+    throw new Error(
+      'Code TV introuvable. Vérifiez les 6 chiffres affichés sur la télé (ou cliquez sur « Nouveau code » sur la TV).'
+    );
   }
   const data = snap.data() as TvPairingDocument;
   if (data.status === 'paired') {
@@ -1145,7 +1178,8 @@ export async function pairTvWithCode(params: {
   if (typeof data.expiresAtMs === 'number' && data.expiresAtMs < Date.now()) {
     throw new Error('Ce code a expiré. Cliquez sur « Nouveau code » sur la TV.');
   }
-  const cleanBarName = params.barName.trim().slice(0, 80) || params.barId;
+  const trimmedName = (params.barName || '').trim().slice(0, 80);
+  const cleanBarName = trimmedName.length >= 2 ? trimmedName : params.barId;
   try {
     await updateDoc(ref, {
       status: 'paired',
@@ -1155,7 +1189,13 @@ export async function pairTvWithCode(params: {
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `tvPairings/${cleanCode}`);
+    console.error('pairTvWithCode updateDoc failed:', error);
+    throw new Error(
+      formatPairingErrorMessage(
+        error,
+        'Impossible de relier cet écran TV pour le moment.'
+      )
+    );
   }
   return {barId: params.barId, barName: cleanBarName};
 }

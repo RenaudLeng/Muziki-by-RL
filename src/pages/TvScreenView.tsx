@@ -334,19 +334,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         title="Connexion requise pour l’écran TV"
         description={
           anonymousBlocked
-            ? 'Activez l’authentification anonyme dans Firebase Console pour afficher la salle automatiquement, ou connectez un compte.'
-            : 'Connectez un compte pour afficher la file d’attente de la salle en direct.'
+            ? 'Activez l’authentification anonyme dans Firebase Console pour afficher la salle ou le code TV automatiquement, ou connectez un compte.'
+            : 'Actualisez l’écran TV ou connectez un compte pour lancer le jumelage ou la file d’attente.'
         }
         detailBox={authError}
         primaryAction={{
+          label: 'Réessayer la connexion TV',
+          onClick: () => window.location.reload(),
+          icon: 'retry',
+        }}
+        secondaryAction={{
           label: 'Connecter un compte',
           onClick: () => void signInGoogle(),
           icon: 'login',
-        }}
-        secondaryAction={{
-          label: unexpectedExitLabel,
-          onClick: handleExit,
-          icon: 'home',
         }}
       />
     );
@@ -364,10 +364,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <div className="hidden h-8 w-px bg-white/15 sm:block" aria-hidden="true" />
             <div>
               <p className="font-display text-xl font-bold text-white sm:text-2xl">
-                Écran TV · Jumelage
+                Écran TV · Association par code
               </p>
               <p className="text-xs text-zinc-400">
-                En attente d’association par votre Régie DJ
+                Mode Netflix / YouTube · En attente de la Régie DJ
               </p>
             </div>
           </div>
@@ -399,10 +399,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           </div>
 
           <h1 className="mt-4 font-display text-2xl font-extrabold text-white sm:text-3xl">
-            Saisissez ce code depuis votre console DJ
+            Associer cet écran TV à votre salle
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-            Une fois validé dans « Envoyer vers l’Écran TV », cette télé affichera automatiquement la salle en direct.
+            Sur votre ordinateur ou téléphone, ouvrez <strong className="text-zinc-200">Régie DJ → Technique & Réglages</strong> (ou <strong className="text-zinc-200">Écran TV</strong>) puis saisissez ces 6 chiffres :
           </p>
 
           <div className="mt-6 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-7 shadow-[0_0_32px_rgba(251,191,36,0.12)]">
@@ -412,7 +412,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <p className="mt-3 text-xs text-zinc-400">
               {pairingBusy
                 ? 'Génération du code...'
-                : 'En attente de validation depuis la Régie DJ...'}
+                : 'En attente de validation depuis la Régie DJ ou l’Espace Gérant...'}
             </p>
           </div>
 

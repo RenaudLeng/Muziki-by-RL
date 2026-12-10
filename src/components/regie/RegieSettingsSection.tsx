@@ -1,12 +1,16 @@
 import {
+  AlertTriangle,
   Check,
   Copy,
+  ExternalLink,
   HardDrive,
   KeyRound,
   Megaphone,
   MonitorPlay,
   QrCode,
+  RefreshCw,
   RotateCcw,
+  Save,
   ShieldBan,
   Sliders,
   Volume2,
@@ -14,8 +18,20 @@ import {
   Youtube,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
-import {getPublicClientUrl, getPublicTvUrl} from '../../services/mizikiEngine';
+import {
+  getLocalWindowTvUrl,
+  getPublicAppOrigin,
+  getPublicClientUrl,
+  getPublicTvUrl,
+  isPrivateDevOrigin,
+} from '../../services/mizikiEngine';
+import {
+  hasBrowserYouTubeKey,
+  testYouTubeIntegration,
+  YouTubeDiagnosticResult,
+} from '../../services/youtubeSearch';
 import {BarConfiguration} from '../../types/miziki';
+import {TvQuickPairCard} from '../TvQuickPairCard';
 
 interface RegieSettingsSectionProps {
   barId: string;
@@ -107,6 +123,8 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
 }) => {
   const [copiedTarget, setCopiedTarget] = useState<'client' | 'tv' | null>(null);
   const [health, setHealth] = useState<HealthSummary | null>(null);
+  const [ytTestBusy, setYtTestBusy] = useState(false);
+  const [ytTestResult, setYtTestResult] = useState<YouTubeDiagnosticResult | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -127,44 +145,148 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
 
   const clientUrl = getPublicClientUrl(barId);
   const tvUrl = getPublicTvUrl(barId);
+  const localHdmiTvUrl = getLocalWindowTvUrl(barId, 'regie');
+  const isPrivatePreview = isPrivateDevOrigin();
+  const browserYtKeyPresent = hasBrowserYouTubeKey();
+  const anyYtConfigured = Boolean(health?.youtubeConfigured || browserYtKeyPresent);
 
-  const handleCopy = (target: 'client' | 'tv', text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedTarget(target);
-    setTimeout(() => setCopiedTarget(null), 1800);
+  const handleCopy = async (target: 'client' | 'tv', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedTarget(target);
+      window.setTimeout(() => setCopiedTarget(null), 1800);
+    } catch {
+      // Clipboard blocked fallback ignored
+    }
+  };
+
+  const handleRunYouTubeTest = async () => {
+    setYtTestBusy(true);
+    setYtTestResult(null);
+    try {
+      const result = await testYouTubeIntegration();
+      setYtTestResult(result);
+      if (result.ok && result.source === 'server') {
+        setHealth((prev) => ({...(prev || {}), youtubeConfigured: true}));
+      }
+    } finally {
+      setYtTestBusy(false);
+    }
   };
 
   return (
     <form onSubmit={(e) => void onSaveSettings(e)} className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* Top Priority Bar */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div>
           <h3 className="font-display text-xl font-bold text-white">
-            Partie technique & Réglages
+            Réglages prioritaires & Technique
           </h3>
           <p className="mt-1 text-xs text-zinc-400">
-            Réglez le fonctionnement de votre salle, les liens d’accès et vérifiez l’état du système.
+            1. Connectez votre Écran TV (code 6 chiffres ou HDMI) · 2. Vérifiez YouTube et le son · 3. Ajustez la file.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onResetDefaults}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 self-start rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Réglages par défaut</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onResetDefaults}
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Par défaut</span>
+          </button>
+          <button
+            type="submit"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer whitespace-nowrap"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Enregistrer</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* 1. Identité & Accès */}
-        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 sm:p-6">
-          <h4 className="font-display text-base font-semibold text-white">
-            1. Nom de la salle & Liens d’accès
-          </h4>
-          <div className="mt-4 space-y-4">
+      {savedNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-xs font-semibold text-emerald-200">
+          <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>Réglages enregistrés et appliqués en direct sur votre salle et l’Écran TV.</span>
+        </div>
+      )}
+
+      {/* PRIORITÉ 1 : ÉCRAN TV (CODE NETFLIX/YOUTUBE + HDMI + LIEN DIRECT) & ACCÈS CLIENTS */}
+      <section className="rounded-2xl border border-amber-400/35 bg-[#0A0A0C] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
+          <div className="flex items-center gap-2">
+            <span className="rounded-lg bg-amber-400/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Priorité 1
+            </span>
+            <h4 className="font-display text-base font-bold text-white">
+              Écran TV, QR Code & Identité de la salle
+            </h4>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenTV}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:border-amber-400/50 cursor-pointer"
+          >
+            <MonitorPlay className="h-3.5 w-3.5 text-amber-300" />
+            <span>Toutes les options TV / HDMI</span>
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-6 lg:grid-cols-12">
+          {/* Colonne TV (7 cols) : Code 6 chiffres en direct + adresse directe + HDMI */}
+          <div className="space-y-4 lg:col-span-7">
+            <TvQuickPairCard
+              barId={barId}
+              barName={barNameDraft || barId}
+            />
+
+            <div className="rounded-xl border border-white/10 bg-black/75 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-zinc-300">
+                <span className="inline-flex items-center gap-1.5 text-amber-300">
+                  <MonitorPlay className="h-3.5 w-3.5" />
+                  <span>Ou par adresse directe / câble HDMI</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('tv', tvUrl)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:text-white cursor-pointer"
+                  >
+                    {copiedTarget === 'tv' ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-400" />
+                        <span className="text-emerald-300">Copié</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copier lien TV</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={localHdmiTvUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>2e fenêtre (HDMI)</span>
+                  </a>
+                </div>
+              </div>
+              <p className="mt-2 select-all break-all rounded-lg border border-white/10 bg-black px-2.5 py-1.5 font-mono text-[11px] text-amber-200">
+                {tvUrl}
+              </p>
+            </div>
+          </div>
+
+          {/* Colonne Salle & Clients (5 cols) */}
+          <div className="space-y-4 lg:col-span-5">
             <div>
               <label className="block text-xs font-medium text-zinc-300">
-                Nom affiché aux clients et sur la TV
+                Nom de la salle (affiché aux clients et sur la TV)
               </label>
               <input
                 type="text"
@@ -181,10 +303,38 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
               <label className="block text-xs font-medium text-zinc-400">
                 Identifiant technique de la salle
               </label>
-              <div className="mt-1.5 flex min-h-[44px] items-center justify-between rounded-xl border border-white/10 bg-black/60 px-3.5 py-2 font-mono text-xs text-zinc-300">
+              <div className="mt-1.5 flex min-h-[40px] items-center justify-between rounded-xl border border-white/10 bg-black/60 px-3.5 py-2 font-mono text-xs text-zinc-300">
                 <span className="truncate">{barId}</span>
-                <span className="shrink-0 text-[11px] text-zinc-500">Salle unique</span>
+                <span className="shrink-0 text-[11px] text-zinc-500">Automatique</span>
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenQR}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-600/15 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-600/25 cursor-pointer"
+              >
+                <QrCode className="h-4 w-4" />
+                <span>QR Code Clients</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopy('client', clientUrl)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:text-white cursor-pointer"
+              >
+                {copiedTarget === 'client' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-300">Lien copié</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-red-400" />
+                    <span>Lien Client</span>
+                  </>
+                )}
+              </button>
             </div>
 
             <div>
@@ -192,7 +342,7 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
                 htmlFor="whatsapp-order-phone"
                 className="block text-xs font-medium text-zinc-300"
               >
-                Numéro WhatsApp serveur / commandes (optionnel)
+                WhatsApp serveur / commandes (optionnel)
               </label>
               <input
                 id="whatsapp-order-phone"
@@ -206,153 +356,245 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
               />
               <p className="mt-1 text-[11px] text-zinc-500">
-                Permet aux clients d’appeler un serveur ou de commander depuis leur table en 1 clic.
+                Bouton d’appel serveur ou commande directe sur le téléphone des clients.
               </p>
             </div>
+          </div>
+        </div>
+      </section>
 
-            <div className="rounded-xl border border-emerald-500/25 bg-black/70 p-3.5 space-y-3">
-              <SwitchRow
-                label="Pass Habitué gratuit par fidélité"
-                description="Débloque gratuitement la priorité en file dès qu’un client atteint le seuil de participations (soirées connectées + titres joués)."
-                checked={configDraft.loyaltyVipEnabled !== false}
-                onChange={(next) =>
-                  onConfigChange({...configDraft, loyaltyVipEnabled: next})
-                }
-              />
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* PRIORITÉ 2 : SON, YOUTUBE & DIAGNOSTIC API EN DIRECT */}
+        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-red-600/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-red-300">
+                Priorité 2
+              </span>
+              <h4 className="font-display text-base font-semibold text-white">
+                Son, YouTube & État du système
+              </h4>
+            </div>
+            <Volume2 className="h-4 w-4 text-red-400" />
+          </div>
 
-              {configDraft.loyaltyVipEnabled !== false && (
-                <div className="px-1 pt-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <label
-                      htmlFor="loyalty-threshold-input"
-                      className="font-medium text-zinc-300"
-                    >
-                      Seuil pour débloquer le Pass Habitué (2 à 30)
-                    </label>
-                    <span className="font-mono font-semibold text-emerald-400 tabular-nums">
-                      {configDraft.loyaltyVipThreshold ?? 5} participations
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <input
-                      id="loyalty-threshold-input"
-                      type="number"
-                      min={2}
-                      max={30}
-                      value={configDraft.loyaltyVipThreshold ?? 5}
-                      onChange={(e) =>
-                        onConfigChange({
-                          ...configDraft,
-                          loyaltyVipThreshold: Number(e.target.value),
-                        })
-                      }
-                      className="min-h-[42px] w-24 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white tabular-nums focus:border-emerald-400 focus:outline-none"
-                    />
-                    {[3, 5, 8, 10].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() =>
-                          onConfigChange({...configDraft, loyaltyVipThreshold: val})
-                        }
-                        className={`min-h-[38px] rounded-lg px-2.5 text-xs font-medium cursor-pointer tabular-nums ${
-                          (configDraft.loyaltyVipThreshold ?? 5) === val
-                            ? 'bg-emerald-600 text-white'
-                            : 'border border-white/10 bg-black text-zinc-300 hover:border-white/25'
-                        }`}
-                      >
-                        {val} fois
-                      </button>
-                    ))}
-                  </div>
+          <div className="mt-4 space-y-3.5">
+            {/* Diagnostic & Test YouTube API */}
+            <div className="rounded-xl border border-white/15 bg-black/85 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Youtube className="h-4 w-4 text-red-500" />
+                  <span>API Recherche YouTube</span>
+                </div>
+                <span
+                  className={`rounded-lg px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                    ytTestResult
+                      ? ytTestResult.ok
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-red-500/20 text-red-300'
+                      : anyYtConfigured
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-200'
+                  }`}
+                >
+                  {ytTestResult
+                    ? ytTestResult.ok
+                      ? 'Opérationnelle ✓'
+                      : 'Erreur API'
+                    : health?.youtubeConfigured
+                    ? `Active (${health.quotaUsedToday ?? 0}/${health.quotaLimit ?? 10000})`
+                    : browserYtKeyPresent
+                    ? 'Active (clé navigateur)'
+                    : 'Non détectée ici'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] leading-relaxed text-zinc-400">
+                  {isPrivatePreview && !anyYtConfigured
+                    ? `Vous testez depuis l’aperçu AI Studio (${getPublicAppOrigin()}). La variable YOUTUBE_API_KEY de Vercel s’applique uniquement sur votre site déployé Vercel.`
+                    : 'Vérifiez en 1 clic si la recherche de clips YouTube répond bien sur ce serveur.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleRunYouTubeTest()}
+                  disabled={ytTestBusy}
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-600/15 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/25 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${ytTestBusy ? 'animate-spin' : ''}`} />
+                  <span>{ytTestBusy ? 'Test en cours...' : 'Tester l’API YouTube'}</span>
+                </button>
+              </div>
+
+              {ytTestResult && (
+                <div
+                  className={`rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                    ytTestResult.ok
+                      ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-200'
+                      : 'border-amber-500/40 bg-amber-950/30 text-amber-100'
+                  }`}
+                >
+                  <p className="font-semibold">{ytTestResult.message}</p>
+                  {!ytTestResult.ok && ytTestResult.errorCode === 'YOUTUBE_API_KEY_MISSING' && (
+                    <p className="mt-1 text-zinc-300">
+                      Sur Vercel : ajoutez <span className="font-mono text-white">YOUTUBE_API_KEY</span> dans Settings → Environment Variables (Production + Preview), laissez <strong className="text-white">Aucune restriction d’application</strong> sur la clé Google Cloud, puis faites un <strong className="text-white">Redeploy</strong>.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!ytTestResult && !anyYtConfigured && !isPrivatePreview && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-100">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>
+                    Si vous venez d’ajouter <span className="font-mono">YOUTUBE_API_KEY</span> sur Vercel, pensez à relancer un déploiement (Redeploy) pour qu’elle soit prise en compte.
+                  </span>
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl border border-amber-400/45 bg-amber-950/20 p-3">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <MonitorPlay className="h-3.5 w-3.5" />
-                  <span>Adresse complète Écran TV</span>
+            <SwitchRow
+              label="Autoriser YouTube aux clients"
+              description="Permet aux clients de chercher et demander des clips YouTube en salle."
+              checked={configDraft.youtubeEnabled}
+              onChange={(next) => onConfigChange({...configDraft, youtubeEnabled: next})}
+            />
+
+            <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3.5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-white">Volume de la salle</span>
+                <span className="font-mono font-semibold text-red-400 tabular-nums">
+                  {configDraft.volume}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={configDraft.volume}
+                onChange={(e) =>
+                  onConfigChange({...configDraft, volume: Number(e.target.value)})
+                }
+                className="mt-3 w-full accent-red-600 cursor-pointer"
+              />
+            </div>
+
+            <SwitchRow
+              label="Musique d’ambiance automatique"
+              description="Joue vos titres d’ambiance dès que la file d’attente est vide."
+              checked={configDraft.ambientEnabled}
+              onChange={(next) => onConfigChange({...configDraft, ambientEnabled: next})}
+            />
+
+            <SwitchRow
+              label="Fondu enchaîné (musiques locales)"
+              description="Enchaîne en douceur le début et la fin des morceaux audio importés."
+              checked={configDraft.crossfadeEnabled !== false}
+              onChange={(next) => onConfigChange({...configDraft, crossfadeEnabled: next})}
+            />
+
+            <SwitchRow
+              label="Pause générale de la salle"
+              description="Met en pause la musique et fige le chrono partout."
+              checked={configDraft.globalPaused}
+              onChange={(next) => onConfigChange({...configDraft, globalPaused: next})}
+              dangerWhenActive
+            />
+
+            <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <label
+                  htmlFor="tv-announcement-input"
+                  className="inline-flex items-center gap-1.5 font-medium text-white"
+                >
+                  <Megaphone className="h-3.5 w-3.5 text-red-400" />
+                  <span>Annonce en direct sur l’Écran TV</span>
+                </label>
+                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                  {(configDraft.tvAnnouncement || '').length}/140
+                </span>
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input
+                  id="tv-announcement-input"
+                  type="text"
+                  maxLength={140}
+                  value={configDraft.tvAnnouncement || ''}
+                  onChange={(e) =>
+                    onConfigChange({...configDraft, tvAnnouncement: e.target.value})
+                  }
+                  placeholder="Ex : Happy Hour jusqu'à 22h ! -20% sur les cocktails"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
+                />
+                {Boolean(configDraft.tvAnnouncement) && (
+                  <button
+                    type="button"
+                    onClick={() => onConfigChange({...configDraft, tvAnnouncement: ''})}
+                    className="min-h-[44px] shrink-0 rounded-xl border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+                  >
+                    Effacer
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* État matériel & sécurité */}
+            <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-xs">
+                <span className="flex items-center gap-2 text-zinc-300">
+                  <Wifi className="h-3.5 w-3.5 text-red-400" />
+                  <span>Sync temps réel</span>
+                </span>
+                <span
+                  className={`font-semibold ${
+                    firebaseOnline && syncConnected ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {firebaseOnline && syncConnected ? 'Connectée' : 'Hors ligne'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-xs">
+                <span className="flex items-center gap-2 text-zinc-300">
+                  <HardDrive className="h-3.5 w-3.5 text-red-400" />
+                  <span>Titres locaux prêts</span>
+                </span>
+                <span className="font-mono font-semibold text-white tabular-nums">
+                  {storedAudioCount} / {localLibraryCount}
+                </span>
+              </div>
+            </div>
+
+            {isPasswordUser && onOpenChangePassword && (
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm">
+                <span className="flex items-center gap-2.5 text-zinc-300">
+                  <KeyRound className="h-4 w-4 text-red-400" />
+                  <span>Sécurité du compte</span>
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleCopy('tv', tvUrl)}
-                  className="font-semibold normal-case text-amber-200 hover:text-white cursor-pointer"
+                  onClick={onOpenChangePassword}
+                  className="min-h-[40px] rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-white hover:bg-white/10 whitespace-nowrap cursor-pointer"
                 >
-                  {copiedTarget === 'tv' ? 'Copié ✓' : 'Copier'}
+                  Changer mon mot de passe
                 </button>
               </div>
-              <p className="mt-1.5 select-all break-all rounded-lg border border-amber-400/20 bg-black/80 px-2.5 py-2 font-mono text-xs font-semibold text-amber-200">
-                {tvUrl}
-              </p>
-            </div>
-
-            <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('client', clientUrl)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:text-white cursor-pointer"
-              >
-                {copiedTarget === 'client' ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span className="text-emerald-300">Lien client copié</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 text-red-400" />
-                    <span>Copier le lien Client</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleCopy('tv', tvUrl)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:text-white cursor-pointer"
-              >
-                {copiedTarget === 'tv' ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span className="text-emerald-300">Lien TV copié</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 text-red-400" />
-                    <span>Copier le lien TV</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenQR}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-600/10 px-3.5 py-2 text-xs font-semibold text-red-300 hover:bg-red-600/20 cursor-pointer"
-              >
-                <QrCode className="h-3.5 w-3.5" />
-                <span>Afficher le QR Code</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenTV}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
-              >
-                <MonitorPlay className="h-3.5 w-3.5 text-red-400" />
-                <span>Lancer l’Écran TV</span>
-              </button>
-            </div>
+            )}
           </div>
         </section>
 
-        {/* 2. Règles de passage */}
+        {/* PRIORITÉ 3 : RÈGLES DE FILE, MODÉRATION & FIDÉLITÉ */}
         <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 sm:p-6">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-white/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                Priorité 3
+              </span>
+              <h4 className="font-display text-base font-semibold text-white">
+                File d’attente, Modération & Fidélité
+              </h4>
+            </div>
             <Sliders className="h-4 w-4 text-red-400" />
-            <h4 className="font-display text-base font-semibold text-white">
-              2. Règles de passage & File d’attente
-            </h4>
           </div>
 
           <div className="mt-4 space-y-4">
@@ -365,7 +607,7 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
 
             <SwitchRow
               label="Validation automatique des demandes"
-              description="Ajoute directement les titres autorisés en file d’attente dès que la Régie est ouverte."
+              description="Ajoute directement les titres autorisés en file dès que la Régie est ouverte."
               checked={Boolean(configDraft.autoAcceptRequests)}
               onChange={(next) => onConfigChange({...configDraft, autoAcceptRequests: next})}
             />
@@ -520,185 +762,80 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
               />
             </div>
-          </div>
-        </section>
 
-        {/* 3. Audio, Sources & Diffusion */}
-        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 sm:p-6">
-          <div className="flex items-center gap-2">
-            <Volume2 className="h-4 w-4 text-red-400" />
-            <h4 className="font-display text-base font-semibold text-white">
-              3. Son, Sources & Diffusion
-            </h4>
-          </div>
-
-          <div className="mt-4 space-y-3.5">
-            <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3.5">
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-white">Volume de la salle</span>
-                <span className="font-mono font-semibold text-red-400 tabular-nums">
-                  {configDraft.volume}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={configDraft.volume}
-                onChange={(e) =>
-                  onConfigChange({...configDraft, volume: Number(e.target.value)})
+            <div className="rounded-xl border border-emerald-500/25 bg-black/70 p-3.5 space-y-3">
+              <SwitchRow
+                label="Pass Habitué gratuit par fidélité"
+                description="Débloque gratuitement la priorité en file dès qu’un client atteint le seuil de participations."
+                checked={configDraft.loyaltyVipEnabled !== false}
+                onChange={(next) =>
+                  onConfigChange({...configDraft, loyaltyVipEnabled: next})
                 }
-                className="mt-3 w-full accent-red-600 cursor-pointer"
               />
+
+              {configDraft.loyaltyVipEnabled !== false && (
+                <div className="px-1 pt-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="loyalty-threshold-input"
+                      className="font-medium text-zinc-300"
+                    >
+                      Seuil pour débloquer le Pass Habitué (2 à 30)
+                    </label>
+                    <span className="font-mono font-semibold text-emerald-400 tabular-nums">
+                      {configDraft.loyaltyVipThreshold ?? 5} participations
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      id="loyalty-threshold-input"
+                      type="number"
+                      min={2}
+                      max={30}
+                      value={configDraft.loyaltyVipThreshold ?? 5}
+                      onChange={(e) =>
+                        onConfigChange({
+                          ...configDraft,
+                          loyaltyVipThreshold: Number(e.target.value),
+                        })
+                      }
+                      className="min-h-[42px] w-24 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white tabular-nums focus:border-emerald-400 focus:outline-none"
+                    />
+                    {[3, 5, 8, 10].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() =>
+                          onConfigChange({...configDraft, loyaltyVipThreshold: val})
+                        }
+                        className={`min-h-[38px] rounded-lg px-2.5 text-xs font-medium cursor-pointer tabular-nums ${
+                          (configDraft.loyaltyVipThreshold ?? 5) === val
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-white/10 bg-black text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        {val} fois
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <SwitchRow
-              label="Autoriser YouTube"
-              description="Les clients peuvent chercher et demander des clips YouTube."
-              checked={configDraft.youtubeEnabled}
-              onChange={(next) => onConfigChange({...configDraft, youtubeEnabled: next})}
-            />
-
-            <SwitchRow
-              label="Musique d’ambiance automatique"
-              description="Joue vos titres d’ambiance dès que la file d’attente est vide."
-              checked={configDraft.ambientEnabled}
-              onChange={(next) => onConfigChange({...configDraft, ambientEnabled: next})}
-            />
-
-            <SwitchRow
-              label="Fondu enchaîné sur les musiques locales"
-              description="Enchaîne en douceur le début et la fin des morceaux audio importés."
-              checked={configDraft.crossfadeEnabled !== false}
-              onChange={(next) => onConfigChange({...configDraft, crossfadeEnabled: next})}
-            />
-
-            <SwitchRow
-              label="Pause générale de la salle"
-              description="Met en pause la musique et fige le chrono partout."
-              checked={configDraft.globalPaused}
-              onChange={(next) => onConfigChange({...configDraft, globalPaused: next})}
-              dangerWhenActive
-            />
-
-            <div className="rounded-xl border border-white/10 bg-black/70 px-4 py-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <label
-                  htmlFor="tv-announcement-input"
-                  className="inline-flex items-center gap-1.5 font-medium text-white"
-                >
-                  <Megaphone className="h-3.5 w-3.5 text-red-400" />
-                  <span>Annonce en direct sur l’Écran TV</span>
-                </label>
-                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                  {(configDraft.tvAnnouncement || '').length}/140
-                </span>
-              </div>
-              <div className="mt-2 flex gap-2">
-                <input
-                  id="tv-announcement-input"
-                  type="text"
-                  maxLength={140}
-                  value={configDraft.tvAnnouncement || ''}
-                  onChange={(e) =>
-                    onConfigChange({...configDraft, tvAnnouncement: e.target.value})
-                  }
-                  placeholder="Ex : Happy Hour jusqu'à 22h ! -20% sur les cocktails"
-                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
-                />
-                {Boolean(configDraft.tvAnnouncement) && (
-                  <button
-                    type="button"
-                    onClick={() => onConfigChange({...configDraft, tvAnnouncement: ''})}
-                    className="min-h-[44px] shrink-0 rounded-xl border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 whitespace-nowrap cursor-pointer"
-                  >
-                    Effacer
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Diagnostic technique en direct */}
-        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 sm:p-6">
-          <h4 className="font-display text-base font-semibold text-white">
-            4. État technique de la salle
-          </h4>
-          <p className="mt-1 text-xs text-zinc-400">
-            Vérification en direct des connexions et fichiers disponibles sur cet appareil.
-          </p>
-
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm">
-              <span className="flex items-center gap-2.5 text-zinc-300">
-                <Wifi className="h-4 w-4 text-red-400" />
-                <span>Synchronisation temps réel</span>
-              </span>
-              <span
-                className={`font-medium ${
-                  firebaseOnline && syncConnected ? 'text-emerald-400' : 'text-red-400'
-                }`}
+            <div className="flex flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="submit"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-500 sm:w-auto cursor-pointer whitespace-nowrap"
               >
-                {firebaseOnline && syncConnected ? 'Connectée' : 'Hors ligne'}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm">
-              <span className="flex items-center gap-2.5 text-zinc-300">
-                <HardDrive className="h-4 w-4 text-red-400" />
-                <span>Musiques prêtes sur cet appareil</span>
-              </span>
-              <span className="font-mono font-semibold text-white tabular-nums">
-                {storedAudioCount} / {localLibraryCount}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm">
-              <span className="flex items-center gap-2.5 text-zinc-300">
-                <Youtube className="h-4 w-4 text-red-400" />
-                <span>Recherche YouTube</span>
-              </span>
-              <span className="font-mono text-xs text-zinc-300 tabular-nums">
-                {health
-                  ? health.youtubeConfigured
-                    ? `Active (${health.quotaUsedToday ?? 0}/${health.quotaLimit ?? 100})`
-                    : 'Non configurée'
-                  : configDraft.youtubeEnabled
-                  ? 'Activée'
-                  : 'Désactivée'}
-              </span>
-            </div>
-
-            {isPasswordUser && onOpenChangePassword && (
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/70 px-4 py-3 text-sm">
-                <span className="flex items-center gap-2.5 text-zinc-300">
-                  <KeyRound className="h-4 w-4 text-red-400" />
-                  <span>Sécurité du compte</span>
+                <Save className="h-4 w-4" />
+                <span>Enregistrer les réglages</span>
+              </button>
+              {savedNotice && (
+                <span className="text-center text-xs font-medium text-emerald-400 sm:text-left">
+                  Réglages enregistrés ✓
                 </span>
-                <button
-                  type="button"
-                  onClick={onOpenChangePassword}
-                  className="min-h-[40px] rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-white hover:bg-white/10 whitespace-nowrap cursor-pointer"
-                >
-                  Changer mon mot de passe
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <button
-              type="submit"
-              className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-500 sm:w-auto cursor-pointer whitespace-nowrap"
-            >
-              Enregistrer les réglages
-            </button>
-            {savedNotice && (
-              <span className="text-center text-xs font-medium text-emerald-400 sm:text-left">
-                Réglages enregistrés et appliqués en direct.
-              </span>
-            )}
+              )}
+            </div>
           </div>
         </section>
       </div>

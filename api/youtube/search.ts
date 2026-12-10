@@ -95,7 +95,10 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
     if (!searchResp.ok) {
       const reason = searchJson.error?.errors?.[0]?.reason || '';
-      if (reason === 'quotaExceeded' || searchResp.status === 403) {
+      const rawMsg = searchJson.error?.message || '';
+      const lowerMsg = rawMsg.toLowerCase();
+
+      if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
         res.status(429).json({
           error: 'YOUTUBE_QUOTA_EXCEEDED',
           message:
@@ -103,9 +106,32 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
         });
         return;
       }
+
+      if (
+        reason === 'ipRefererBlocked' ||
+        lowerMsg.includes('referer') ||
+        lowerMsg.includes('referrer')
+      ) {
+        res.status(403).json({
+          error: 'YOUTUBE_KEY_RESTRICTED',
+          message:
+            'Clé bloquée par restriction de site web (référent HTTP). Pour YOUTUBE_API_KEY sur Vercel, mettez « Restrictions d’application : Aucune » dans Google Cloud Console.',
+        });
+        return;
+      }
+
+      if (reason === 'accessNotConfigured' || lowerMsg.includes('has not been used in project')) {
+        res.status(403).json({
+          error: 'YOUTUBE_API_DISABLED',
+          message:
+            'YouTube Data API v3 n’est pas encore activée sur ce projet Google Cloud Console.',
+        });
+        return;
+      }
+
       res.status(searchResp.status).json({
         error: 'YOUTUBE_API_ERROR',
-        message: searchJson.error?.message || 'Erreur lors de la recherche YouTube.',
+        message: rawMsg || 'Erreur lors de la recherche YouTube.',
       });
       return;
     }
