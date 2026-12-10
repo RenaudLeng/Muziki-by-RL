@@ -1,5 +1,7 @@
-import {Check, ChevronDown, Copy, Share2, X} from 'lucide-react';
+import {Check, ChevronDown, Copy, QrCode, Share2, X} from 'lucide-react';
+import {QRCodeSVG} from 'qrcode.react';
 import React, {useEffect, useRef, useState} from 'react';
+import {useWakeLock} from '../hooks/useWakeLock';
 import {BrandMark} from './BrandMark';
 
 export const FacebookLogoIcon: React.FC<{className?: string}> = ({className = 'h-4 w-4'}) => (
@@ -311,6 +313,13 @@ interface ShareAppModalProps {
   title?: string;
   description?: string;
   shareText?: string;
+  showQrCode?: boolean;
+  qrVenueName?: string;
+  tableOption?: {
+    label: string;
+    enabled: boolean;
+    onToggle: (next: boolean) => void;
+  };
   onClose: () => void;
 }
 
@@ -319,9 +328,15 @@ export const ShareAppModal: React.FC<ShareAppModalProps> = ({
   title = 'Partager RL-Miziki',
   description = 'Faites découvrir l’application à vos amis, clients ou gérants sur leurs réseaux.',
   shareText = 'Découvrez RL-Miziki : chacun choisit sa musique à tour de rôle depuis son téléphone !',
+  showQrCode = true,
+  qrVenueName,
+  tableOption,
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+
+  // Keep the client's phone screen awake while a neighbor scans the QR code
+  useWakeLock(showQrCode);
 
   const channels = buildShareChannels(url, shareText);
   const canNativeShare =
@@ -365,7 +380,7 @@ export const ShareAppModal: React.FC<ShareAppModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-modal-title"
-        className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0E0E11] p-5 shadow-2xl sm:p-6"
+        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#0E0E11] p-5 shadow-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -386,6 +401,58 @@ export const ShareAppModal: React.FC<ShareAppModalProps> = ({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {showQrCode && (
+          <div className="mt-4 flex flex-col items-center rounded-2xl border border-white/10 bg-black/75 px-4 py-4 text-center">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-400">
+              <QrCode className="h-3.5 w-3.5" />
+              <span>Faites scanner votre écran à votre voisin</span>
+            </div>
+            {qrVenueName && (
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Accès direct à <span className="font-medium text-zinc-200">{qrVenueName}</span>
+                {tableOption?.label.trim() && tableOption.enabled
+                  ? ` · ${tableOption.label.trim()}`
+                  : ''}
+              </p>
+            )}
+
+            <div className="mt-3 rounded-2xl bg-white p-3.5 shadow-lg">
+              <QRCodeSVG
+                value={url}
+                size={184}
+                bgColor="#FFFFFF"
+                fgColor="#000000"
+                level="M"
+              />
+            </div>
+
+            <p className="mt-2.5 text-[11px] text-zinc-400">
+              Appareil photo du téléphone · aucune application à installer
+            </p>
+
+            {tableOption && tableOption.label.trim() !== '' && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={tableOption.enabled}
+                onClick={() => tableOption.onToggle(!tableOption.enabled)}
+                className="mt-3 flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-left text-xs transition-colors hover:border-red-500/40 cursor-pointer"
+              >
+                <span className="text-zinc-200">
+                  Associer ma table (<strong className="text-white">{tableOption.label.trim()}</strong>)
+                </span>
+                <span
+                  className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                    tableOption.enabled ? 'bg-red-600 justify-end' : 'bg-zinc-700 justify-start'
+                  }`}
+                >
+                  <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="mt-5 grid grid-cols-4 gap-x-2 gap-y-4">
           {channels.map(({id, label, href, Logo}) => (

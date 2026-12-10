@@ -1,4 +1,4 @@
-import {Award, CheckCircle2, Disc3, MapPin, MessageSquareQuote, Ticket, Timer, User, Users} from 'lucide-react';
+import {Award, CheckCircle2, Disc3, MapPin, MessageSquareQuote, QrCode, Ticket, Timer, User, Users} from 'lucide-react';
 import React from 'react';
 import {ClientLoyaltySummary} from '../../services/clientRequestService';
 import {formatDuration} from '../../services/mizikiEngine';
@@ -38,6 +38,7 @@ interface ClientStatusSidebarProps {
   onSendReaction?: (kind: LiveReactionKind) => Promise<void>;
   onSaveNickname: (e: React.FormEvent) => Promise<void>;
   onCancelPending: () => Promise<void>;
+  onOpenInviteQr?: () => void;
 }
 
 export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
@@ -68,6 +69,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   onSendReaction,
   onSaveNickname,
   onCancelPending,
+  onOpenInviteQr,
 }) => {
   const currentTrack = bar.currentTrack || null;
 
@@ -425,6 +427,30 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
           <span>Pause {Math.round(bar.configuration.cooldownSec / 60)} min</span>
         </div>
       </section>
+
+      {onOpenInviteQr && (
+        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+                <QrCode className="h-4 w-4 shrink-0 text-red-400" />
+                <span>Inviter un voisin</span>
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                Affichez le QR Code de {bar.name} sur votre téléphone pour que votre voisin scanne et choisisse sa musique avec vous.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenInviteQr}
+            className="mt-3.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-600/15 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-red-500 hover:bg-red-600 cursor-pointer"
+          >
+            <QrCode className="h-4 w-4" />
+            <span>Afficher le QR Code à scanner</span>
+          </button>
+        </section>
+      )}
     </div>
   );
 };

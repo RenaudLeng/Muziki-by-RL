@@ -10,7 +10,7 @@ import {
   ListMusic,
   MessageCircle,
   Music2,
-  Share2,
+  QrCode,
   Tag,
   Ticket,
   UserCheck,
@@ -133,6 +133,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [promosExpanded, setPromosExpanded] = useState(false);
   const [showLoyaltyModal, setShowLoyaltyModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [includeTableInInvite, setIncludeTableInInvite] = useState(true);
   const [useLoyaltyPriority, setUseLoyaltyPriority] = useState(true);
   const hasCheckedInRef = useRef<string | null>(null);
   const lastPresenceSentAtRef = useRef(0);
@@ -897,11 +898,13 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              aria-label="Partager cette salle"
-              title="Partager"
-              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:border-red-500/50 hover:text-white cursor-pointer"
+              aria-label="Inviter un voisin (QR Code)"
+              title="Inviter un voisin (QR Code)"
+              className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 cursor-pointer"
             >
-              <Share2 className="h-4 w-4 text-red-400" />
+              <QrCode className="h-4 w-4 text-red-400" />
+              <span className="sm:hidden">QR</span>
+              <span className="hidden sm:inline">Inviter · QR</span>
             </button>
           </div>
         </div>
@@ -1268,6 +1271,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               onSendReaction={handleSendReaction}
               onSaveNickname={handleSaveNickname}
               onCancelPending={handleCancelPending}
+              onOpenInviteQr={() => setShowShareModal(true)}
             />
           </div>
 
@@ -1548,10 +1552,16 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
 
       {showShareModal && (
         <ShareAppModal
-          url={getPublicClientUrl(bar.slug)}
-          title={`Partager · ${bar.name}`}
-          description="Invitez vos amis à choisir la musique en direct avec vous."
+          url={getPublicClientUrl(bar.slug, includeTableInInvite ? tableLabel : '')}
+          title={`Inviter un voisin · ${bar.name}`}
+          description="Montrez ce QR Code à votre voisin ou envoyez-lui le lien direct."
           shareText={`Rejoignez ${bar.name} sur RL-Miziki pour choisir vos morceaux en direct depuis votre téléphone !`}
+          qrVenueName={bar.name}
+          tableOption={{
+            label: tableLabel,
+            enabled: includeTableInInvite,
+            onToggle: setIncludeTableInInvite,
+          }}
           onClose={() => setShowShareModal(false)}
         />
       )}

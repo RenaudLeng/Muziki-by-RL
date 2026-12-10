@@ -75,7 +75,14 @@ export function translateFirebaseAuthError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
     case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
       return 'Connexion Google annulée.';
+    case 'auth/popup-blocked':
+      return 'La fenêtre de connexion Google a été bloquée par le navigateur (autorisez les pop-ups ou réessayez).';
+    case 'auth/web-storage-unsupported':
+      return 'Le stockage du navigateur est désactivé (désactivez la navigation privée ou autorisez les cookies pour vous connecter).';
+    case 'auth/network-request-failed':
+      return 'Erreur réseau lors de la connexion. Vérifiez votre connexion internet et réessayez.';
     case 'auth/requires-recent-login':
       return 'Par sécurité, vérifiez votre mot de passe actuel pour effectuer cette modification.';
     default:

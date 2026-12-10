@@ -1,11 +1,13 @@
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithCredential,
   signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
   User,
@@ -31,6 +33,17 @@ export function useAuthSession(autoAnonymous: boolean) {
     void testFirestoreConnection().then((res) => {
       setFirebaseOnline(!res.offline);
     });
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          setUser(res.user);
+          setAnonymousBlocked(false);
+          setAuthError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        setAuthError(translateFirebaseAuthError(err));
+      });
   }, []);
 
   useEffect(() => {
@@ -148,6 +161,22 @@ export function useAuthSession(autoAnonymous: boolean) {
       setUser(cred.user);
       setAnonymousBlocked(false);
     } catch (err: unknown) {
+      const code = (err as {code?: string})?.code || '';
+      const isTopLevel =
+        typeof window !== 'undefined' && window.self === window.top;
+      if (
+        isTopLevel &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr: unknown) {
+          setAuthError(translateFirebaseAuthError(redirectErr));
+          return;
+        }
+      }
       setAuthError(translateFirebaseAuthError(err));
     } finally {
       setAuthBusy(false);
