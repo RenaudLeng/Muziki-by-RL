@@ -354,3 +354,14 @@ export interface EveningSummaryReport {
   peakHourLabel: string;
 }
 
+export interface TvPairingDocument {
+  code: string;
+  tvUid: string;
+  status: 'waiting' | 'paired';
+  barId?: string;
+  barName?: string;
+  pairedByUid?: string;
+  expiresAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

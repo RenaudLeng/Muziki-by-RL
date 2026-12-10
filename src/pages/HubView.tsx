@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Lock,
   Menu,
+  MonitorPlay,
   Music2,
   Radio,
   Share2,
@@ -47,7 +48,11 @@ import {AppMode, BarDocument, PlatformConfig} from '../types/miziki';
 
 interface HubViewProps {
   initialBarId: string;
-  onNavigate: (mode: AppMode, barId: string) => void;
+  onNavigate: (
+    mode: AppMode,
+    barId: string,
+    options?: {from?: 'regie' | 'workspace' | 'superadmin' | null; pair?: boolean}
+  ) => void;
 }
 
 export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
@@ -95,6 +100,11 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
 
   const handleOpenClientDirect = () => {
     onNavigate('client', targetBarSlug);
+  };
+
+  const handleOpenTvPairing = () => {
+    setMobileMenuOpen(false);
+    onNavigate('tv', targetBarSlug, {pair: true});
   };
 
   const publicShareUrl = getPublicAppOrigin();
@@ -154,6 +164,15 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
 
           <div className="flex items-center gap-1.5 shrink-0 sm:gap-2.5">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={handleOpenTvPairing}
+              title="Lier une Smart TV avec un code"
+              className="hidden min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-amber-400/50 hover:text-white whitespace-nowrap shrink-0 cursor-pointer sm:inline-flex sm:px-3"
+            >
+              <MonitorPlay className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>Écran TV</span>
+            </button>
             <button
               type="button"
               onClick={handleOpenClientDirect}
@@ -223,6 +242,17 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                   <span>Notre histoire</span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenTvPairing}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-amber-500/30 bg-black/70 px-3.5 py-2.5 text-left text-sm font-medium text-amber-200 transition-colors hover:border-amber-400/60 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <MonitorPlay className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>Associer un Écran TV (Code)</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-amber-400/70" />
               </button>
             </div>
           </nav>
@@ -525,6 +555,14 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               >
                 <UserCog className="h-4 w-4 text-red-500" />
                 <span>Espace Gérant</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenTvPairing}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/20 px-4 py-3 text-sm font-semibold text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
+              >
+                <MonitorPlay className="h-4 w-4 text-amber-400" />
+                <span>Lier une TV</span>
               </button>
               <button
                 type="button"

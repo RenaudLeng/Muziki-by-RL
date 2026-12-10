@@ -444,6 +444,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTvPairing(data) {
+      return data.keys().hasAll(['code', 'tvUid', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'tvUid', 'status', 'barId', 'barName', 'pairedByUid', 'expiresAtMs', 'createdAt', 'updatedAt'])
+        && data.code is string && data.code.size() == 6 && data.code.matches('^[0-9]{6}$')
+        && isValidId(data.tvUid)
+        && data.status in ['waiting', 'paired']
+        && (!('barId' in data) || (data.barId is string && data.barId.size() >= 2 && data.barId.size() <= 64 && data.barId.matches('^[a-z0-9-]+$')))
+        && (!('barName' in data) || (data.barName is string && data.barName.size() >= 2 && data.barName.size() <= 80))
+        && (!('pairedByUid' in data) || isValidId(data.pairedByUid))
+        && data.expiresAtMs is number && data.expiresAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /systemLock/{lockId} {
       allow get: if lockId == 'superadminBootstrapped';
@@ -522,6 +536,46 @@ service cloud.firestore {
         && incoming().actorUid == request.auth.uid
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /tvPairings/{pairCode} {
+      allow get: if isSignedIn()
+        && isValidId(pairCode)
+        && pairCode.matches('^[0-9]{6}$')
+        && (resource == null || resource.data.tvUid == request.auth.uid || isAuthorizedOperator());
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(pairCode)
+        && pairCode.matches('^[0-9]{6}$')
+        && isValidTvPairing(incoming())
+        && incoming().code == pairCode
+        && incoming().tvUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && !('barId' in incoming())
+        && !('barName' in incoming())
+        && !('pairedByUid' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedOperator()
+        && isValidId(pairCode)
+        && pairCode.matches('^[0-9]{6}$')
+        && isValidTvPairing(incoming())
+        && incoming().code == existing().code
+        && incoming().tvUid == existing().tvUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'waiting'
+        && incoming().status == 'paired'
+        && incoming().pairedByUid == request.auth.uid
+        && ('barId' in incoming())
+        && ('barName' in incoming())
+        && barExists(incoming().barId)
+        && isBarOwner(incoming().barId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'barId', 'barName', 'pairedByUid', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(pairCode)
+        && pairCode.matches('^[0-9]{6}$')
+        && (existing().tvUid == request.auth.uid || isSuperAdmin());
     }
 
     match /bars/{barId} {

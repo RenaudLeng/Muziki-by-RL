@@ -884,6 +884,56 @@
         }
       },
       "required": ["barId", "ownerUid", "code", "label", "used", "createdAt", "updatedAt"]
+    },
+    "TvPairing": {
+      "title": "TvPairing",
+      "description": "Short-lived 6-digit pairing session linking a Smart TV screen to an establishment without typing a long URL.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "tvUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "paired"]
+        },
+        "barId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "barName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "pairedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "tvUid", "status", "expiresAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -966,6 +1016,10 @@
     "/adminLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable SuperAdmin audit log entries."
+    },
+    "/tvPairings/{pairCode}": {
+      "schema": { "$ref": "#/entities/TvPairing" },
+      "description": "6-digit Smart TV pairing sessions linking TVs to bars from Régie DJ."
     }
   }
 }

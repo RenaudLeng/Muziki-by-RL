@@ -5,8 +5,10 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -23,6 +25,7 @@ import {
   QueueItemDocument,
   TopTrackStat,
   TrackRequestDocument,
+  TvPairingDocument,
 } from '../types/miziki';
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
@@ -125,6 +128,11 @@ export function getPublicAppOrigin(): string {
   const override = getPublicAppOriginOverride();
   if (override) return override;
 
+  const envUrl = sanitizeOriginUrl(
+    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
+  );
+  if (envUrl) return envUrl;
+
   try {
     const parsed = new URL(currentOrigin);
     // AI Studio's `ais-dev-*` preview URLs are locked to the developer session and return HTTP 403 on phones.
@@ -136,11 +144,6 @@ export function getPublicAppOrigin(): string {
   } catch {
     // Ignore malformed origin
   }
-
-  const envUrl = sanitizeOriginUrl(
-    import.meta.env.VITE_PUBLIC_APP_URL as string | undefined
-  );
-  if (envUrl) return envUrl;
 
   return currentOrigin;
 }
@@ -160,6 +163,10 @@ export function getPublicTvUrl(barId: string): string {
   return barId === DEFAULT_VENUE_SLUG
     ? `${origin}/tv`
     : `${origin}/tv/${encodeURIComponent(barId)}`;
+}
+
+export function getPublicTvPairingUrl(): string {
+  return `${getPublicAppOrigin()}/tv?pair=1`;
 }
 
 export function getLocalWindowTvUrl(
@@ -1005,5 +1012,154 @@ export async function batchUpdateLocalTracks(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}/localLibrary`);
   }
+}
+
+const TV_PAIRED_BAR_STORAGE_KEY = 'rl_miziki_tv_paired_bar';
+
+export function getPairedTvBarSlug(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = window.localStorage.getItem(TV_PAIRED_BAR_STORAGE_KEY) || '';
+    return sanitizeBarSlug(raw);
+  } catch {
+    return '';
+  }
+}
+
+export function setPairedTvBarSlug(barId: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = sanitizeBarSlug(barId);
+  if (!clean) return;
+  try {
+    window.localStorage.setItem(TV_PAIRED_BAR_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearPairedTvBarSlug(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(TV_PAIRED_BAR_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function generateSixDigitTvCode(): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const buf = new Uint32Array(1);
+    window.crypto.getRandomValues(buf);
+    return String(100000 + (buf[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+export async function createTvPairingSession(tvUid: string): Promise<TvPairingDocument> {
+  const expiresAtMs = Date.now() + 15 * 60_000;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const code = generateSixDigitTvCode();
+    const ref = doc(db, 'tvPairings', code);
+    try {
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        continue;
+      }
+      await setDoc(ref, {
+        code,
+        tvUid,
+        status: 'waiting',
+        expiresAtMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        code,
+        tvUid,
+        status: 'waiting',
+        expiresAtMs,
+      };
+    } catch (error) {
+      if (attempt === 5) {
+        handleFirestoreError(error, OperationType.WRITE, `tvPairings/${code}`);
+      }
+    }
+  }
+  throw new Error('Impossible de générer un code TV temporaire.');
+}
+
+export function subscribeTvPairing(
+  code: string,
+  onPaired: (pairing: TvPairingDocument) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+  if (cleanCode.length !== 6) return () => {};
+  const ref = doc(db, 'tvPairings', cleanCode);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as TvPairingDocument;
+      if (data.status === 'paired' && data.barId) {
+        onPaired(data);
+      }
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function deleteTvPairingSession(code: string): Promise<void> {
+  const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+  if (cleanCode.length !== 6) return;
+  try {
+    await deleteDoc(doc(db, 'tvPairings', cleanCode));
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+export async function pairTvWithCode(params: {
+  code: string;
+  barId: string;
+  barName: string;
+  operatorUid: string;
+}): Promise<{barId: string; barName: string}> {
+  const cleanCode = params.code.replace(/\D/g, '');
+  if (cleanCode.length !== 6) {
+    throw new Error('Entrez les 6 chiffres affichés sur l’écran TV.');
+  }
+  const ref = doc(db, 'tvPairings', cleanCode);
+  let snap;
+  try {
+    snap = await getDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `tvPairings/${cleanCode}`);
+  }
+  if (!snap.exists()) {
+    throw new Error('Code TV introuvable. Vérifiez les 6 chiffres affichés sur la télé.');
+  }
+  const data = snap.data() as TvPairingDocument;
+  if (data.status === 'paired') {
+    throw new Error('Ce code a déjà été utilisé. Demandez un nouveau code sur la TV.');
+  }
+  if (typeof data.expiresAtMs === 'number' && data.expiresAtMs < Date.now()) {
+    throw new Error('Ce code a expiré. Cliquez sur « Nouveau code » sur la TV.');
+  }
+  const cleanBarName = params.barName.trim().slice(0, 80) || params.barId;
+  try {
+    await updateDoc(ref, {
+      status: 'paired',
+      barId: params.barId,
+      barName: cleanBarName,
+      pairedByUid: params.operatorUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `tvPairings/${cleanCode}`);
+  }
+  return {barId: params.barId, barName: cleanBarName};
 }
 

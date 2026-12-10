@@ -9,7 +9,7 @@ import {SandboxPanelMode, SandboxView} from './pages/SandboxView';
 import {SuperAdminView} from './pages/SuperAdminView';
 import {TvScreenView} from './pages/TvScreenView';
 import {WorkspaceView} from './pages/WorkspaceView';
-import {DEFAULT_VENUE_SLUG, sanitizeBarSlug} from './services/mizikiEngine';
+import {DEFAULT_VENUE_SLUG, getPairedTvBarSlug, sanitizeBarSlug} from './services/mizikiEngine';
 import {AppMode} from './types/miziki';
 
 type ReturnOriginMode = 'regie' | 'workspace' | 'superadmin';
@@ -45,13 +45,21 @@ function parseLocationState(): {
   barId: string;
   sandboxPanel: SandboxPanelMode;
   from: ReturnOriginMode | null;
+  pairMode: boolean;
   notFound: boolean;
 } {
   const params = new URLSearchParams(window.location.search);
   const path = window.location.pathname.toLowerCase();
   const segments = path.split('/').filter(Boolean);
   const rawMode = (params.get('mode') || '').trim().toLowerCase();
-  const rawBar = params.get('bar') || (segments.length >= 2 ? decodeURIComponent(segments[1]) : '');
+  const pairMode =
+    params.get('pair') === '1' ||
+    (segments[0] === 'tv' && segments[1] === 'pair');
+  const rawBar =
+    params.get('bar') ||
+    (segments.length >= 2 && segments[1] !== 'pair'
+      ? decodeURIComponent(segments[1])
+      : '');
   const cleanBar = sanitizeBarSlug(rawBar);
   const barId = cleanBar || DEFAULT_VENUE_SLUG;
   const sandboxPanel = parseSandboxPanel(params.get('panel'));
@@ -64,10 +72,10 @@ function parseLocationState(): {
     path.startsWith('/test') ||
     path.startsWith('/preprod')
   ) {
-    return {mode: 'sandbox', barId, sandboxPanel, from: null, notFound: false};
+    return {mode: 'sandbox', barId, sandboxPanel, from: null, pairMode: false, notFound: false};
   }
   if (rawMode === 'superadmin' || path.startsWith('/superadmin')) {
-    return {mode: 'superadmin', barId, sandboxPanel, from: null, notFound: false};
+    return {mode: 'superadmin', barId, sandboxPanel, from: null, pairMode: false, notFound: false};
   }
   if (
     rawMode === 'workspace' ||
@@ -75,25 +83,33 @@ function parseLocationState(): {
     path.startsWith('/workspace') ||
     path.startsWith('/espace')
   ) {
-    return {mode: 'workspace', barId, sandboxPanel, from: null, notFound: false};
+    return {mode: 'workspace', barId, sandboxPanel, from: null, pairMode: false, notFound: false};
   }
   if (rawMode === 'client' || path.startsWith('/client')) {
-    return {mode: 'client', barId, sandboxPanel, from, notFound: false};
+    return {mode: 'client', barId, sandboxPanel, from, pairMode: false, notFound: false};
   }
   if (rawMode === 'regie' || path.startsWith('/regie')) {
-    return {mode: 'regie', barId, sandboxPanel, from: null, notFound: false};
+    return {mode: 'regie', barId, sandboxPanel, from: null, pairMode: false, notFound: false};
   }
   if (rawMode === 'tv' || path.startsWith('/tv')) {
-    return {mode: 'tv', barId, sandboxPanel, from, notFound: false};
+    const rememberedBar = !cleanBar ? getPairedTvBarSlug() : '';
+    return {
+      mode: 'tv',
+      barId: cleanBar || rememberedBar || DEFAULT_VENUE_SLUG,
+      sandboxPanel,
+      from,
+      pairMode,
+      notFound: false,
+    };
   }
 
   const isRootPath = path === '/' || path === '' || path === '/index.html';
   const hasUnknownMode = Boolean(rawMode && !VALID_MODES.has(rawMode));
   if (!isRootPath || hasUnknownMode) {
-    return {mode: 'hub', barId, sandboxPanel, from: null, notFound: true};
+    return {mode: 'hub', barId, sandboxPanel, from: null, pairMode: false, notFound: true};
   }
 
-  return {mode: 'hub', barId: cleanBar, sandboxPanel, from: null, notFound: false};
+  return {mode: 'hub', barId: cleanBar, sandboxPanel, from: null, pairMode: false, notFound: false};
 }
 
 export default function App() {
@@ -105,7 +121,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigateTo = (mode: AppMode, barId: string, options?: {from?: ReturnOriginMode | null}) => {
+  const navigateTo = (
+    mode: AppMode,
+    barId: string,
+    options?: {from?: ReturnOriginMode | null; pair?: boolean}
+  ) => {
     const cleanBar = sanitizeBarSlug(barId) || DEFAULT_VENUE_SLUG;
     const shouldTrackOrigin = mode === 'tv' || mode === 'client';
     const currentOrigin: ReturnOriginMode | null =
@@ -117,6 +137,7 @@ export default function App() {
         ? options.from
         : currentOrigin
       : null;
+    const isPair = mode === 'tv' && Boolean(options?.pair);
 
     let nextUrl = '/';
     if (mode === 'sandbox') {
@@ -128,8 +149,11 @@ export default function App() {
     } else if (mode !== 'hub') {
       const sp = new URLSearchParams();
       sp.set('mode', mode);
-      if (cleanBar !== DEFAULT_VENUE_SLUG) {
+      if (!isPair && cleanBar !== DEFAULT_VENUE_SLUG) {
         sp.set('bar', cleanBar);
+      }
+      if (isPair) {
+        sp.set('pair', '1');
       }
       if (resolvedFrom) {
         sp.set('from', resolvedFrom);
@@ -143,6 +167,7 @@ export default function App() {
       barId: mode === 'hub' ? sanitizeBarSlug(barId) : cleanBar,
       sandboxPanel: 'regie',
       from: resolvedFrom,
+      pairMode: isPair,
       notFound: false,
     });
   };
@@ -196,7 +221,7 @@ export default function App() {
               returnMode={route.from}
               onExit={(targetMode) => {
                 const dest = targetMode || route.from || 'hub';
-                navigateTo(dest, dest === 'hub' ? route.barId : route.barId, {from: null});
+                navigateTo(dest, route.barId, {from: null});
               }}
             />
           )}
@@ -214,6 +239,10 @@ export default function App() {
             <TvScreenView
               barId={route.barId}
               returnMode={route.from}
+              initialPairMode={route.pairMode}
+              onSwitchBar={(nextBar) =>
+                navigateTo('tv', nextBar, {from: route.from, pair: false})
+              }
               onExit={(targetMode) => {
                 const dest = targetMode || route.from || 'hub';
                 navigateTo(dest, route.barId, {from: null});

@@ -4,6 +4,7 @@ import {
   Home,
   KeyRound,
   LogOut,
+  MonitorPlay,
   RotateCcw,
   ShieldAlert,
   Smartphone,
@@ -24,7 +25,7 @@ export type UnexpectedStateVariant =
 export interface UnexpectedAction {
   label: string;
   onClick: () => void;
-  icon?: 'retry' | 'login' | 'home' | 'client' | 'logout';
+  icon?: 'retry' | 'login' | 'home' | 'client' | 'logout' | 'tv';
 }
 
 interface UnexpectedStateScreenProps {
@@ -48,6 +49,8 @@ function renderActionIcon(icon?: UnexpectedAction['icon']) {
       return <Smartphone className="h-4 w-4 shrink-0" />;
     case 'logout':
       return <LogOut className="h-4 w-4 shrink-0" />;
+    case 'tv':
+      return <MonitorPlay className="h-4 w-4 shrink-0" />;
     case 'home':
       return <Home className="h-4 w-4 shrink-0" />;
     default:

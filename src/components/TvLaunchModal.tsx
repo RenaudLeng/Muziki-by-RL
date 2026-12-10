@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  Link2,
   MonitorPlay,
   QrCode,
   Wifi,
@@ -12,12 +13,15 @@ import {
 } from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useEffect, useState} from 'react';
+import {auth} from '../lib/firebase';
 import {
   getLocalWindowTvUrl,
   getPublicAppOrigin,
   getPublicAppOriginOverride,
+  getPublicTvPairingUrl,
   getPublicTvUrl,
   isPrivateDevOrigin,
+  pairTvWithCode,
   setPublicAppOriginOverride,
 } from '../services/mizikiEngine';
 import {BrandMark} from './BrandMark';
@@ -43,10 +47,16 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
   const [showOriginEditor, setShowOriginEditor] = useState(false);
   const [originVersion, setOriginVersion] = useState(0);
 
+  const [tvCodeDraft, setTvCodeDraft] = useState('');
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingSuccess, setPairingSuccess] = useState<string | null>(null);
+
   void originVersion;
   const activePublicOrigin = getPublicAppOrigin();
   const isPrivatePreview = isPrivateDevOrigin();
   const publicTvUrl = getPublicTvUrl(barId);
+  const publicPairingUrl = getPublicTvPairingUrl();
   const localWindowTvUrl = getLocalWindowTvUrl(barId, from);
 
   useEffect(() => {
@@ -79,6 +89,32 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
     setCustomOriginDraft('');
     setOriginVersion((v) => v + 1);
     setShowOriginEditor(false);
+  };
+
+  const handlePairTv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const uid = auth.currentUser?.uid;
+    if (!uid) {
+      setPairingError('Session opérateur requise pour associer une TV.');
+      return;
+    }
+    setPairingBusy(true);
+    setPairingError(null);
+    setPairingSuccess(null);
+    try {
+      const res = await pairTvWithCode({
+        code: tvCodeDraft,
+        barId,
+        barName,
+        operatorUid: uid,
+      });
+      setPairingSuccess(`Écran TV connecté à « ${res.barName} » !`);
+      setTvCodeDraft('');
+    } catch (err) {
+      setPairingError(err instanceof Error ? err.message : 'Échec de connexion à la TV.');
+    } finally {
+      setPairingBusy(false);
+    }
   };
 
   return (
@@ -117,31 +153,66 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
           </button>
         </div>
 
-        {isPrivatePreview && (
-          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-950/30 p-3 text-xs text-amber-100">
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-              <div className="min-w-0 space-y-1">
-                <p className="font-semibold text-amber-200">
-                  Adresse publique automatique pour Smart TV
-                </p>
-                <p className="text-[11px] leading-relaxed text-amber-100/85">
-                  L’adresse de prévisualisation (<span className="font-mono">ais-dev</span>) est privée. Le lien Smart TV ci-dessous utilise{' '}
-                  <span className="font-mono break-all">{activePublicOrigin}</span> pour éviter une erreur 403 sur une autre TV.
-                </p>
-              </div>
+        {/* Option 1: Instant 6-digit Smart TV Pairing (Best UX — zero long URL typing!) */}
+        <section className="mt-4 rounded-2xl border-2 border-amber-400/50 bg-gradient-to-br from-amber-950/35 via-black to-black p-4 shadow-[0_0_24px_rgba(251,191,36,0.1)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+              <Link2 className="h-4 w-4 shrink-0" />
+              <span>1. Par Code TV (Smart TV · Le plus simple)</span>
             </div>
+            <span className="rounded-md bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+              Recommandé
+            </span>
           </div>
-        )}
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+            Sur la télé, ouvrez votre site puis cliquez sur <strong className="text-white">« Écran TV »</strong> (ou <span className="font-mono text-amber-200">/tv?pair=1</span>). Tapez ici le <strong className="text-white">code à 6 chiffres</strong> affiché sur la TV :
+          </p>
 
-        {/* Option 1: Cable HDMI / 2nd Screen on this PC */}
+          <form onSubmit={(e) => void handlePairTv(e)} className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={9}
+              value={tvCodeDraft}
+              onChange={(e) => setTvCodeDraft(e.target.value)}
+              placeholder="Ex : 482 915"
+              aria-label="Code à 6 chiffres affiché sur la TV"
+              className="min-h-[44px] flex-1 rounded-xl border border-amber-400/40 bg-black px-3.5 text-center font-mono text-base font-bold tracking-[0.2em] text-amber-200 placeholder:text-zinc-600 placeholder:tracking-normal focus:border-amber-300 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={pairingBusy || tvCodeDraft.replace(/\D/g, '').length < 6}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-black transition-colors hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <MonitorPlay className="h-4 w-4 shrink-0" />
+              <span>{pairingBusy ? 'Connexion...' : 'Envoyer sur cette TV'}</span>
+            </button>
+          </form>
+
+          {pairingError && (
+            <p className="mt-2 rounded-lg border border-red-500/35 bg-red-950/30 px-3 py-2 text-[11px] text-red-200">
+              {pairingError}
+            </p>
+          )}
+          {pairingSuccess && (
+            <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-[11px] font-semibold text-emerald-200">
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span>{pairingSuccess}</span>
+            </p>
+          )}
+          <p className="mt-2 text-[10px] text-zinc-400">
+            Raccourci d’association : <span className="font-mono text-zinc-300 break-all">{publicPairingUrl}</span>
+          </p>
+        </section>
+
+        {/* Option 2: Cable HDMI / 2nd Screen on this PC */}
         <section className="mt-4 rounded-2xl border border-red-500/35 bg-black/80 p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-red-400">
             <Cable className="h-4 w-4 shrink-0" />
-            <span>1. Par câble HDMI (2e écran sur cet ordinateur)</span>
+            <span>2. Par câble HDMI (2e écran sur cet ordinateur)</span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-            Ouvre l’Écran TV dans un autre onglet ou fenêtre sans couper la musique de votre Régie DJ. Glissez cette fenêtre sur la télé et cliquez sur{' '}
+            Ouvre l’Écran TV dans une 2e fenêtre sans couper le son de votre Régie DJ. Glissez cette fenêtre sur la télé et cliquez sur{' '}
             <strong className="text-white">Plein écran</strong>.
           </p>
 
@@ -171,12 +242,12 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
           </div>
         </section>
 
-        {/* Option 2: Smart TV / Wi-Fi by complete highlighted URL or QR code */}
+        {/* Option 3: Smart TV / Wi-Fi by complete highlighted URL or QR code */}
         <section className="mt-4 rounded-2xl border border-white/10 bg-black/80 p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-white">
               <Wifi className="h-4 w-4 shrink-0 text-red-400" />
-              <span>2. Par adresse complète (Smart TV / Wi-Fi)</span>
+              <span>3. Par adresse complète ou QR Code</span>
             </div>
             <button
               type="button"
@@ -188,14 +259,33 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
             </button>
           </div>
 
-          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-            Voici l’adresse complète prête à saisir dans le navigateur de la TV ou à envoyer vers un autre écran :
-          </p>
+          {isPrivatePreview && (
+            <div className="mt-2.5 rounded-xl border border-amber-500/35 bg-amber-950/25 p-3 text-[11px] text-amber-100">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <div className="min-w-0 space-y-1.5">
+                  <p className="leading-relaxed text-amber-100/90">
+                    Vous êtes actuellement dans l’aperçu AI Studio (<span className="font-mono">{activePublicOrigin}</span>). Sur votre site déployé Vercel, l’adresse Vercel s’affiche automatiquement ici.
+                  </p>
+                  {!showOriginEditor && (
+                    <button
+                      type="button"
+                      onClick={() => setShowOriginEditor(true)}
+                      className="inline-flex items-center gap-1 font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200 cursor-pointer"
+                    >
+                      <Globe className="h-3 w-3" />
+                      <span>Indiquer mon adresse Vercel ici</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {showOriginEditor && (
             <div className="mt-2.5 space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
               <p className="text-[11px] font-medium text-amber-200">
-                Personnaliser le domaine (ex : votre adresse Vercel)
+                Collez votre adresse déployée (ex : https://votre-app.vercel.app)
               </p>
               <input
                 type="url"
@@ -224,16 +314,16 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
           )}
 
           {/* Highlighted, un-truncated, immediately identifiable full TV address */}
-          <div className="mt-3 rounded-xl border-2 border-amber-400/60 bg-gradient-to-br from-amber-950/40 via-black to-black p-3.5 shadow-[0_0_24px_rgba(251,191,36,0.12)]">
+          <div className="mt-3 rounded-xl border border-amber-400/45 bg-black/90 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
                 <MonitorPlay className="h-3.5 w-3.5" />
-                <span>Adresse prête pour l’Écran TV</span>
+                <span>Adresse directe Écran TV</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-400">Salle : {barId}</span>
             </div>
 
-            <p className="mt-2 select-all break-all rounded-lg border border-amber-400/25 bg-black/90 px-3 py-2.5 font-mono text-sm font-bold leading-relaxed text-amber-200">
+            <p className="mt-2 select-all break-all rounded-lg border border-amber-400/25 bg-[#0A0A0C] px-3 py-2 font-mono text-xs font-bold leading-relaxed text-amber-200 sm:text-sm">
               {publicTvUrl}
             </p>
 
@@ -244,7 +334,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
                 className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
                   copied
                     ? 'bg-emerald-500 text-black'
-                    : 'bg-amber-400 text-black hover:bg-amber-300'
+                    : 'bg-white/10 text-white hover:bg-white/15'
                 }`}
               >
                 {copied ? (
@@ -255,7 +345,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
                 ) : (
                   <>
                     <Copy className="h-4 w-4" />
-                    <span>Copier l’adresse complète</span>
+                    <span>Copier l’adresse</span>
                   </>
                 )}
               </button>
@@ -276,7 +366,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
             <div className="shrink-0 rounded-xl bg-white p-2.5 shadow-md">
               <QRCodeSVG
                 value={publicTvUrl}
-                size={104}
+                size={96}
                 bgColor="#FFFFFF"
                 fgColor="#000000"
                 level="M"
@@ -287,7 +377,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
               <div className="flex items-start gap-2 text-[11px] leading-relaxed text-zinc-300">
                 <QrCode className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
                 <span>
-                  Scannez ce QR Code ou envoyez l’adresse ci-dessus vers la TV. Laissez le son TV coupé : la musique sort de la Régie DJ.
+                  Scannez ce QR Code ou envoyez l’adresse vers la TV. Laissez le son TV coupé : la musique sort de la Régie DJ.
                 </span>
               </div>
 
