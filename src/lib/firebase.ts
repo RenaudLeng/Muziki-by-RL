@@ -53,8 +53,12 @@ export function formatAccountLabel(
 export function translateFirebaseAuthError(err: unknown): string {
   const code = (err as {code?: string})?.code || '';
   switch (code) {
-    case 'auth/unauthorized-domain':
-      return 'Domaine non autorisé pour la connexion Google. Utilisez la connexion par identifiant et mot de passe, ou ajoutez ce domaine dans Firebase Console.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return host
+        ? `Domaine non autorisé pour la connexion Google (${host}). Utilisez la connexion par identifiant et mot de passe, ou ajoutez « ${host} » dans Firebase Console → Authentication → Paramètres → Domaines autorisés.`
+        : 'Domaine non autorisé pour la connexion Google. Utilisez la connexion par identifiant et mot de passe, ou ajoutez ce domaine dans Firebase Console.';
+    }
     case 'auth/operation-not-allowed':
     case 'auth/configuration-not-found':
       return 'La connexion par identifiant/mot de passe n’est pas encore activée dans Firebase Console (Authentication → Sign-in method → Adresse e-mail/Mot de passe).';
