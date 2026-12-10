@@ -1,10 +1,10 @@
 import {Plus, Trash2} from 'lucide-react';
 import React from 'react';
-import {PRIMARY_SUPERADMIN_EMAIL} from '../../services/superAdminService';
 import {AdminAuditLog, SuperAdminRecord} from '../../types/miziki';
 
 interface SuperAdminAdminsTabProps {
   currentUserUid: string;
+  currentUserEmail: string;
   superAdmins: SuperAdminRecord[];
   logs: AdminAuditLog[];
   newAdminUid: string;
@@ -20,6 +20,7 @@ interface SuperAdminAdminsTabProps {
 
 export const SuperAdminAdminsTab: React.FC<SuperAdminAdminsTabProps> = ({
   currentUserUid,
+  currentUserEmail,
   superAdmins,
   logs,
   newAdminUid,
@@ -32,15 +33,19 @@ export const SuperAdminAdminsTab: React.FC<SuperAdminAdminsTabProps> = ({
   onAddSuperAdmin,
   onRemoveSuperAdmin,
 }) => {
+  const principalRecord = superAdmins[0];
+
   return (
     <div className="mt-6 grid gap-6 lg:grid-cols-12">
       <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 lg:col-span-5">
         <h2 className="font-display text-lg font-bold text-white">Opérateurs SuperAdmin</h2>
         <div className="mt-4 rounded-xl border border-red-500/30 bg-black p-3.5">
           <p className="text-xs font-semibold text-red-400">
-            SuperAdmin Principal (RL-Services Inc)
+            SuperAdmin connecté (RL-Services Inc)
           </p>
-          <p className="mt-1 font-mono text-xs text-white">{PRIMARY_SUPERADMIN_EMAIL}</p>
+          <p className="mt-1 font-mono text-xs text-white">
+            {currentUserEmail || principalRecord?.email || currentUserUid}
+          </p>
         </div>
 
         <form onSubmit={(e) => void onAddSuperAdmin(e)} className="mt-5 space-y-3">

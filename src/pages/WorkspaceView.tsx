@@ -8,6 +8,7 @@ import {
   LogOut,
   MonitorPlay,
   QrCode,
+  Shield,
   Sliders,
   Smartphone,
 } from 'lucide-react';
@@ -30,7 +31,11 @@ import {
   listOwnerBars,
   sanitizeBarSlug,
 } from '../services/mizikiEngine';
-import {fetchStaffAccount} from '../services/superAdminService';
+import {
+  checkIsSuperAdmin,
+  fetchStaffAccount,
+  isSuperAdminBootstrapped,
+} from '../services/superAdminService';
 import {AppMode, BarDocument, PlatformConfig, StaffAccountRecord} from '../types/miziki';
 
 interface WorkspaceViewProps {
@@ -52,6 +57,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
   } = useAuthSession(false);
 
   const [staffAccount, setStaffAccount] = useState<StaffAccountRecord | null>(null);
+  const [isSuperAdminUser, setIsSuperAdminUser] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
   const [primaryBar, setPrimaryBar] = useState<BarDocument | null>(null);
   const [loadingBar, setLoadingBar] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -65,6 +72,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
 
   const isManagerSignedIn = Boolean(user && !user.isAnonymous);
+  const hasOperatorRole = Boolean(
+    isManagerSignedIn &&
+      (isSuperAdminUser || Boolean(staffAccount?.active) || Boolean(user?.emailVerified))
+  );
 
   useEffect(() => {
     void fetchPlatformConfig()
@@ -72,11 +83,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
       .catch(() => {
         /* ignore optional config load error */
       });
+    void isSuperAdminBootstrapped().then(setBootstrapped);
   }, []);
 
   useEffect(() => {
     if (!user || user.isAnonymous) {
       setStaffAccount(null);
+      setIsSuperAdminUser(false);
       setPrimaryBar(null);
       setLoadError(null);
       return;
@@ -86,11 +99,20 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
     setLoadError(null);
 
     void (async () => {
-      const account = await fetchStaffAccount(user.uid);
+      const [account, superAdminOk] = await Promise.all([
+        fetchStaffAccount(user.uid),
+        checkIsSuperAdmin(user),
+      ]);
       if (!active) return;
       setStaffAccount(account);
+      setIsSuperAdminUser(superAdminOk);
 
       if (account && !account.active) {
+        setPrimaryBar(null);
+        return;
+      }
+
+      if (!superAdminOk && !account && !user.emailVerified) {
         setPrimaryBar(null);
         return;
       }
@@ -106,7 +128,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
 
       const bars = await listOwnerBars(user.uid);
       if (!active) return;
-      const chosen = bars.find((b) => b.slug === DEFAULT_VENUE_SLUG) || bars[0] || null;
+      let chosen: BarDocument | null =
+        bars.find((b) => b.slug === DEFAULT_VENUE_SLUG) || bars[0] || null;
+
+      if (!chosen && superAdminOk) {
+        chosen = await fetchBarBySlug(DEFAULT_VENUE_SLUG);
+        if (!active) return;
+      }
+
       setPrimaryBar(chosen);
     })()
       .catch((err) => {
@@ -226,6 +255,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Accueil</span>
             </button>
+            {isManagerSignedIn && isSuperAdminUser && (
+              <button
+                type="button"
+                onClick={() => onNavigate('superadmin', '')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-600/15 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-600/25 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Shield className="h-3.5 w-3.5 text-red-400" />
+                <span className="hidden sm:inline">SuperAdmin</span>
+              </button>
+            )}
             {isManagerSignedIn && isPasswordUser && (
               <button
                 type="button"
@@ -275,8 +314,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
               <span className="font-medium text-zinc-200">
                 {formatAccountLabel(user?.email, staffAccount?.displayName || staffAccount?.username)}
               </span>
-              {staffAccount && (
-                <span> · {staffAccount.role === 'dj' ? 'Rôle DJ' : 'Rôle Gérant'}</span>
+              {isSuperAdminUser ? (
+                <span className="text-red-400"> · SuperAdmin RL-Services Inc</span>
+              ) : staffAccount ? (
+                <span>
+                  {' '}
+                  · {staffAccount.role === 'dj' ? 'Rôle DJ' : 'Rôle Gérant'} (
+                  {staffAccount.assignedBarSlug})
+                </span>
+              ) : user?.emailVerified ? (
+                <span> · Gestionnaire Google</span>
+              ) : (
+                <span className="text-amber-300"> · Accès non attribué</span>
               )}
             </p>
           )}
@@ -369,6 +418,53 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
           </section>
         ) : loadingBar ? (
           <p className="mt-8 text-sm text-zinc-400">Chargement de votre salle...</p>
+        ) : !hasOperatorRole ? (
+          <div className="mt-8 max-w-xl rounded-2xl border border-amber-500/35 bg-[#0A0A0C] p-6 sm:p-8">
+            <h2 className="font-display text-xl font-bold text-white">
+              Compte non rattaché à une salle
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+              L’identifiant{' '}
+              <span className="font-mono text-white">
+                {formatAccountLabel(user?.email)}
+              </span>{' '}
+              n’est pas encore enregistré comme compte Gérant/DJ ni SuperAdmin.
+            </p>
+            <ul className="mt-3 space-y-1.5 text-xs text-zinc-400">
+              <li>
+                · Pour un <strong className="text-zinc-200">Gérant ou DJ</strong> : créez son identifiant depuis la Console SuperAdmin → onglet <strong className="text-zinc-200">Comptes Gérants & DJ</strong>.
+              </li>
+              <li>
+                · Ou connectez-vous directement avec votre compte <strong className="text-zinc-200">Google</strong> pour gérer un établissement.
+              </li>
+            </ul>
+
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void signInGoogle()}
+                className="min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
+              >
+                Continuer avec Google
+              </button>
+              {bootstrapped === false && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('superadmin', '')}
+                  className="min-h-[44px] rounded-xl border border-red-500/40 bg-red-600/15 px-4 py-2.5 text-xs font-semibold text-red-200 hover:bg-red-600/25 cursor-pointer"
+                >
+                  Activer la Console SuperAdmin
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="min-h-[44px] rounded-xl border border-white/15 px-4 py-2.5 text-xs font-medium text-zinc-300 hover:bg-white/5 cursor-pointer"
+              >
+                Changer d’identifiant
+              </button>
+            </div>
+          </div>
         ) : !primaryBar ? (
           <form
             onSubmit={(e) => void handleActivateSingleVenue(e)}

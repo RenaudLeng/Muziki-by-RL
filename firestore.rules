@@ -81,8 +81,19 @@ service cloud.firestore {
     function isBarOwner(barId) {
       return isAuthorizedOperator() && barExists(barId) && (
         barDoc(barId).data.ownerUid == request.auth.uid ||
-        isAssignedStaffForBar(barId)
+        isAssignedStaffForBar(barId) ||
+        isSuperAdmin()
       );
+    }
+
+    function barAfter(barId) {
+      return getAfter(/databases/$(database)/documents/bars/$(barId));
+    }
+
+    function isBarCreatorInBatch(barId) {
+      return isAuthorizedOperator()
+        && existsAfter(/databases/$(database)/documents/bars/$(barId))
+        && barAfter(barId).data.ownerUid == request.auth.uid;
     }
 
     function isValidOptionalString(data, key, maxLen) {
@@ -555,11 +566,14 @@ service cloud.firestore {
       match /private/{docId} {
         allow get: if isValidId(barId) && isValidId(docId) && (isBarOwner(barId) || isSuperAdmin());
         allow list: if false;
-        allow create: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
+        allow create: if isValidId(barId) && isValidId(docId)
           && isValidBarPrivate(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == barDoc(barId).data.ownerUid
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            (isBarOwner(barId) && incoming().ownerUid == barDoc(barId).data.ownerUid) ||
+            (isBarCreatorInBatch(barId) && incoming().ownerUid == request.auth.uid)
+          );
         allow update: if isValidId(barId) && isValidId(docId) && isBarOwner(barId)
           && isValidBarPrivate(incoming())
           && incoming().barId == existing().barId
@@ -803,11 +817,14 @@ service cloud.firestore {
       match /statistics/{statId} {
         allow get: if isSignedIn() && isValidId(barId) && isValidId(statId) && barExists(barId);
         allow list: if isSignedIn() && resource.data.barId == barId;
-        allow create: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
+        allow create: if isValidId(barId) && isValidId(statId)
           && isValidBarStatistics(incoming())
           && incoming().barId == barId
-          && incoming().ownerUid == barDoc(barId).data.ownerUid
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            (isBarOwner(barId) && incoming().ownerUid == barDoc(barId).data.ownerUid) ||
+            (isBarCreatorInBatch(barId) && incoming().ownerUid == request.auth.uid)
+          );
         allow update: if isValidId(barId) && isValidId(statId) && isBarOwner(barId)
           && isValidBarStatistics(incoming())
           && incoming().barId == existing().barId

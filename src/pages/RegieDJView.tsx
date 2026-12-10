@@ -64,7 +64,7 @@ import {
   rejectRequest,
   sortQueueByLikes,
 } from '../services/regieQueueService';
-import {fetchStaffAccount} from '../services/superAdminService';
+import {checkIsSuperAdmin, fetchStaffAccount} from '../services/superAdminService';
 import {
   buildEveningSummaryReport,
   EveningProfilePreset,
@@ -116,6 +116,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const [staffAccount, setStaffAccount] = useState<StaffAccountRecord | null>(null);
   const [staffLoaded, setStaffLoaded] = useState(false);
+  const [isSuperAdminUser, setIsSuperAdminUser] = useState(false);
 
   const {
     bar,
@@ -135,7 +136,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   } = useBarRegieSync(
     barId,
     user && !user.isAnonymous ? user.uid : null,
-    staffAccount?.active ? staffAccount.assignedBarSlug : null
+    staffAccount?.active ? staffAccount.assignedBarSlug : null,
+    isSuperAdminUser
   );
 
   const [section, setSection] = useState<RegieSection>('console');
@@ -207,6 +209,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   useEffect(() => {
     if (!user || user.isAnonymous) {
       setStaffAccount(null);
+      setIsSuperAdminUser(false);
       setStaffLoaded(true);
       setOwnerBars([]);
       setOwnerBarsLoaded(false);
@@ -215,9 +218,13 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     let active = true;
     setStaffLoaded(false);
     void (async () => {
-      const account = await fetchStaffAccount(user.uid);
+      const [account, superAdminOk] = await Promise.all([
+        fetchStaffAccount(user.uid),
+        checkIsSuperAdmin(user),
+      ]);
       if (!active) return;
       setStaffAccount(account);
+      setIsSuperAdminUser(superAdminOk);
       setStaffLoaded(true);
 
       const list: BarDocument[] = [];
@@ -231,6 +238,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           list.push(b);
         }
       });
+      if (superAdminOk && list.length === 0) {
+        const fallbackMain = await fetchBarBySlug(barId || DEFAULT_VENUE_SLUG);
+        if (fallbackMain) list.push(fallbackMain);
+      }
       if (active) {
         setOwnerBars(list);
         setOwnerBarsLoaded(true);
@@ -244,13 +255,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     return () => {
       active = false;
     };
-  }, [user, bar?.slug]);
+  }, [user, bar?.slug, barId]);
 
   const hasBarAccess = Boolean(
     bar &&
       user &&
       (bar.ownerUid === user.uid ||
-        (staffAccount?.active && staffAccount.assignedBarSlug === bar.slug))
+        (staffAccount?.active && staffAccount.assignedBarSlug === bar.slug) ||
+        isSuperAdminUser)
   );
   const hasTabConflict = Boolean(tabLockHolder && tabLockHolder !== tabIdRef.current);
 
@@ -664,7 +676,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           slug: targetSlug,
           name: cleanName,
           ownerUid: user.uid,
-          ownerEmail: user.email || staffAccount?.authEmail || '',
+          ownerEmail: user.email || staffAccount?.authEmail || 'gerant@rl-miziki.app',
         });
       } catch (firstErr) {
         if (firstErr instanceof Error && firstErr.message.includes('appartient déjà')) {

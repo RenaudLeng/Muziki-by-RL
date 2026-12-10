@@ -282,7 +282,8 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
 export function useBarRegieSync(
   barId: string,
   operatorUid: string | null,
-  assignedBarSlug?: string | null
+  assignedBarSlug?: string | null,
+  isSuperAdmin?: boolean
 ) {
   const [bar, setBar] = useState<BarDocument | null>(null);
   const [loading, setLoading] = useState(true);
@@ -333,7 +334,9 @@ export function useBarRegieSync(
   const isOwnedBar = Boolean(
     bar &&
       operatorUid &&
-      (bar.ownerUid === operatorUid || (assignedBarSlug && assignedBarSlug === bar.slug))
+      (bar.ownerUid === operatorUid ||
+        (assignedBarSlug && assignedBarSlug === bar.slug) ||
+        Boolean(isSuperAdmin))
   );
 
   useEffect(() => {

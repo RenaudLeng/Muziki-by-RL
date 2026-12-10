@@ -757,6 +757,13 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
             </button>
             <button
               type="button"
+              onClick={() => onNavigate('workspace', '')}
+              className="rounded-lg border border-white/15 bg-[#0A0A0C] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 whitespace-nowrap cursor-pointer"
+            >
+              Espace Gérant
+            </button>
+            <button
+              type="button"
               onClick={onExit}
               className="rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-white/5 whitespace-nowrap cursor-pointer"
             >
@@ -941,6 +948,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
         {tab === 'admins' && (
           <SuperAdminAdminsTab
             currentUserUid={user.uid}
+            currentUserEmail={formatAccountLabel(user.email) || user.uid}
             superAdmins={superAdmins}
             logs={logs}
             newAdminUid={newAdminUid}

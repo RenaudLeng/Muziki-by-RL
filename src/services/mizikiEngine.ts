@@ -251,7 +251,7 @@ export async function createOrOpenBar(params: {
     batch.set(privateRef, {
       barId,
       ownerUid: params.ownerUid,
-      ownerEmail: (params.ownerEmail || 'gérant@rl-miziki').slice(0, 160),
+      ownerEmail: (params.ownerEmail || 'gerant@rl-miziki.app').slice(0, 160),
       updatedAt: serverTimestamp(),
     });
     batch.set(statsRef, {
