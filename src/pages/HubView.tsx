@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Lock,
   Menu,
+  MonitorPlay,
   Music2,
   Radio,
   Share2,
@@ -47,7 +48,11 @@ import {AppMode, BarDocument, PlatformConfig} from '../types/miziki';
 
 interface HubViewProps {
   initialBarId: string;
-  onNavigate: (mode: AppMode, barId: string) => void;
+  onNavigate: (
+    mode: AppMode,
+    barId: string,
+    options?: {from?: 'regie' | 'workspace' | 'superadmin' | null; pair?: boolean}
+  ) => void;
 }
 
 export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
@@ -156,6 +161,16 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             <PWAInstallButton compact />
             <button
               type="button"
+              onClick={() => onNavigate('tv', '', {pair: true})}
+              title="Ouvrir l’Écran TV (code à 6 chiffres)"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-500/20 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
+            >
+              <MonitorPlay className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="hidden sm:inline">Écran TV</span>
+              <span className="sm:hidden">TV</span>
+            </button>
+            <button
+              type="button"
               onClick={handleOpenClientDirect}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
             >
@@ -223,6 +238,20 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                   <span>Notre histoire</span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('tv', '', {pair: true});
+                }}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-left text-sm font-semibold text-amber-200 transition-colors hover:border-amber-400/60 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <MonitorPlay className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span>Écran TV (Code à 6 chiffres)</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-amber-300/70" />
               </button>
             </div>
           </nav>
@@ -525,6 +554,14 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               >
                 <UserCog className="h-4 w-4 text-red-500" />
                 <span>Espace Gérant</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('tv', '', {pair: true})}
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-5 py-3 text-sm font-semibold text-amber-200 hover:border-amber-400/65 hover:bg-amber-500/20 whitespace-nowrap cursor-pointer"
+              >
+                <MonitorPlay className="h-4 w-4 text-amber-300" />
+                <span>Écran TV (Code)</span>
               </button>
               <button
                 type="button"

@@ -73,7 +73,7 @@ export function useBarPublicSync(
       setBarLoading(true);
       return;
     }
-    if (!barId || !uid) {
+    if (!barId || (!uid && mode !== 'tv')) {
       setBar(null);
       setBarNotFound(false);
       setSyncConnected(false);

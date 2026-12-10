@@ -31,6 +31,7 @@ import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
 import {
+  clearPairedTvBarSlug,
   computeElapsedSec,
   createTvPairingSession,
   deleteTvPairingSession,
@@ -75,7 +76,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   onExit,
 }) => {
   const isOnline = useOnlineStatus();
-  const {user, authReady, anonymousBlocked, authError, signInGoogle} = useAuthSession(true);
+  const {user, authReady, anonymousBlocked, signInGoogle} = useAuthSession(true);
   const [pairingMode, setPairingMode] = useState(Boolean(initialPairMode));
   const [pairingCode, setPairingCode] = useState<string>('');
   const [pairingBusy, setPairingBusy] = useState(false);
@@ -135,14 +136,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   useWakeLock(Boolean((bar && !bar.suspended) || pairingMode));
 
   useEffect(() => {
-    if (!pairingMode || !authReady || !user) return;
+    if (!pairingMode || !authReady) return;
     let active = true;
     let createdCode = '';
     let unsub: (() => void) | null = null;
     setPairingBusy(true);
     setPairingError(null);
 
-    void createTvPairingSession(user.uid)
+    void createTvPairingSession(user?.uid || null)
       .then((session) => {
         if (!active) {
           void deleteTvPairingSession(session.code);
@@ -326,32 +327,6 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     return <VenueLoadingScreen label="Chargement de l’écran TV..." />;
   }
 
-  if (authReady && !user) {
-    return (
-      <UnexpectedStateScreen
-        variant="auth_required"
-        eyebrow="Écran TV"
-        title="Connexion requise pour l’écran TV"
-        description={
-          anonymousBlocked
-            ? 'Activez l’authentification anonyme dans Firebase Console pour afficher la salle ou le code TV automatiquement, ou connectez un compte.'
-            : 'Actualisez l’écran TV ou connectez un compte pour lancer le jumelage ou la file d’attente.'
-        }
-        detailBox={authError}
-        primaryAction={{
-          label: 'Réessayer la connexion TV',
-          onClick: () => window.location.reload(),
-          icon: 'retry',
-        }}
-        secondaryAction={{
-          label: 'Connecter un compte',
-          onClick: () => void signInGoogle(),
-          icon: 'login',
-        }}
-      />
-    );
-  }
-
   if (pairingMode) {
     const formattedCode = pairingCode
       ? `${pairingCode.slice(0, 3)} ${pairingCode.slice(3)}`
@@ -448,24 +423,15 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         variant="session_closed"
         sceneVariant="tv"
         title="Écran TV en attente d’activation"
-        description={
-          isOperator
-            ? 'Reliez cette télé avec un code à 6 chiffres depuis votre Régie DJ, ou activez d’abord votre établissement.'
-            : 'Cet écran TV attend l’ouverture de la salle par le DJ ou le gérant.'
-        }
-        primaryAction={
-          isOperator
-            ? {
-                label: 'Associer cette TV (Code)',
-                onClick: () => setPairingMode(true),
-                icon: 'tv',
-              }
-            : {
-                label: 'Actualiser l’écran TV',
-                onClick: () => window.location.reload(),
-                icon: 'retry',
-              }
-        }
+        description="Reliez cette télé avec un code à 6 chiffres depuis votre Régie DJ (comme YouTube / Netflix), ou vérifiez que l’établissement est ouvert."
+        primaryAction={{
+          label: 'Afficher le code TV (6 chiffres)',
+          onClick: () => {
+            clearPairedTvBarSlug();
+            setPairingMode(true);
+          },
+          icon: 'tv',
+        }}
         secondaryAction={{
           label: unexpectedExitLabel,
           onClick: handleExit,
@@ -617,17 +583,15 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               )}
               <span>{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
             </button>
-            {isOperator && (
-              <button
-                type="button"
-                onClick={() => setPairingMode(true)}
-                title="Lier cette TV à une autre salle par code à 6 chiffres"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
-              >
-                <Link2 className="h-4 w-4 text-amber-300" />
-                <span>Changer de salle</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setPairingMode(true)}
+              title="Afficher le code à 6 chiffres pour lier cette TV à une salle"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
+            >
+              <Link2 className="h-4 w-4 text-amber-300" />
+              <span>Code TV / Changer de salle</span>
+            </button>
             <button
               type="button"
               onClick={handleExit}

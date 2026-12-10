@@ -1056,7 +1056,32 @@ function generateSixDigitTvCode(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
-export async function createTvPairingSession(tvUid: string): Promise<TvPairingDocument> {
+const tvPairingTransportByCode = new Map<string, 'firestore' | 'server'>();
+
+async function createServerTvPairingSession(): Promise<TvPairingDocument> {
+  const resp = await fetch('/api/tv-pairing/create', {method: 'POST'});
+  if (!resp.ok) {
+    throw new Error('Impossible de générer un code TV pour le moment.');
+  }
+  const data = (await resp.json()) as {
+    code: string;
+    status: 'waiting' | 'paired';
+    expiresAtMs: number;
+  };
+  tvPairingTransportByCode.set(data.code, 'server');
+  return {
+    code: data.code,
+    tvUid: 'tv-browser',
+    status: data.status,
+    expiresAtMs: data.expiresAtMs,
+  };
+}
+
+export async function createTvPairingSession(tvUid: string | null): Promise<TvPairingDocument> {
+  if (!tvUid) {
+    return createServerTvPairingSession();
+  }
+
   const expiresAtMs = Date.now() + 15 * 60_000;
   for (let attempt = 0; attempt < 6; attempt++) {
     const code = generateSixDigitTvCode();
@@ -1074,6 +1099,7 @@ export async function createTvPairingSession(tvUid: string): Promise<TvPairingDo
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      tvPairingTransportByCode.set(code, 'firestore');
       return {
         code,
         tvUid,
@@ -1082,20 +1108,24 @@ export async function createTvPairingSession(tvUid: string): Promise<TvPairingDo
       };
     } catch (error) {
       if (attempt === 5) {
-        console.error('createTvPairingSession failed:', error);
-        const msg = error instanceof Error ? error.message.toLowerCase() : '';
-        if (msg.includes('permission') || msg.includes('insufficient')) {
+        console.warn('Firestore createTvPairingSession failed, trying server fallback:', error);
+        try {
+          return await createServerTvPairingSession();
+        } catch {
+          const msg = error instanceof Error ? error.message.toLowerCase() : '';
+          if (msg.includes('permission') || msg.includes('insufficient')) {
+            throw new Error(
+              'Accès refusé pour créer un code TV temporaire. Vérifiez que l’authentification anonyme est activée et que les règles Firestore sont déployées.'
+            );
+          }
           throw new Error(
-            'Accès refusé pour créer un code TV temporaire. Vérifiez que l’authentification anonyme est activée et que les règles Firestore sont déployées.'
+            'Impossible de générer un code TV pour le moment. Vérifiez la connexion internet puis cliquez sur « Nouveau code ».'
           );
         }
-        throw new Error(
-          'Impossible de générer un code TV pour le moment. Vérifiez la connexion internet puis cliquez sur « Nouveau code ».'
-        );
       }
     }
   }
-  throw new Error('Impossible de générer un code TV temporaire.');
+  return createServerTvPairingSession();
 }
 
 export function subscribeTvPairing(
@@ -1105,6 +1135,39 @@ export function subscribeTvPairing(
 ): () => void {
   const cleanCode = code.replace(/\D/g, '').slice(0, 6);
   if (cleanCode.length !== 6) return () => {};
+
+  if (tvPairingTransportByCode.get(cleanCode) === 'server') {
+    let stopped = false;
+    let consecutiveFailures = 0;
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const resp = await fetch(`/api/tv-pairing/status?code=${encodeURIComponent(cleanCode)}`);
+        if (!resp.ok) {
+          if (resp.status === 404 && !stopped) {
+            onError?.(new Error('Code expiré'));
+          }
+          return;
+        }
+        consecutiveFailures = 0;
+        const data = (await resp.json()) as TvPairingDocument;
+        if (!stopped && data.status === 'paired' && data.barId) {
+          onPaired(data);
+        }
+      } catch (err) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 4 && !stopped) {
+          onError?.(err);
+        }
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 1500);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }
+
   const ref = doc(db, 'tvPairings', cleanCode);
   return onSnapshot(
     ref,
@@ -1124,6 +1187,18 @@ export function subscribeTvPairing(
 export async function deleteTvPairingSession(code: string): Promise<void> {
   const cleanCode = code.replace(/\D/g, '').slice(0, 6);
   if (cleanCode.length !== 6) return;
+  const transport = tvPairingTransportByCode.get(cleanCode);
+  tvPairingTransportByCode.delete(cleanCode);
+
+  if (transport === 'server') {
+    try {
+      await fetch(`/api/tv-pairing/${encodeURIComponent(cleanCode)}`, {method: 'DELETE'});
+    } catch {
+      // Best-effort cleanup
+    }
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'tvPairings', cleanCode));
   } catch {
@@ -1143,6 +1218,43 @@ function formatPairingErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+async function pairTvViaServerFallback(params: {
+  code: string;
+  barId: string;
+  barName: string;
+  operatorUid: string;
+}): Promise<{barId: string; barName: string} | null> {
+  try {
+    const resp = await fetch('/api/tv-pairing/pair', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(params),
+    });
+    const payload = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      barId?: string;
+      barName?: string;
+      message?: string;
+      error?: string;
+    };
+    if (resp.ok && payload.ok) {
+      return {
+        barId: payload.barId || params.barId,
+        barName: payload.barName || params.barName,
+      };
+    }
+    if (resp.status === 409 || resp.status === 410) {
+      throw new Error(payload.message || 'Code TV invalide ou expiré.');
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes('expiré') || err.message.includes('utilisé'))) {
+      throw err;
+    }
+    return null;
+  }
+}
+
 export async function pairTvWithCode(params: {
   code: string;
   barId: string;
@@ -1153,24 +1265,42 @@ export async function pairTvWithCode(params: {
   if (cleanCode.length !== 6) {
     throw new Error('Entrez les 6 chiffres affichés sur l’écran TV.');
   }
+  const trimmedName = (params.barName || '').trim().slice(0, 80);
+  const cleanBarName = trimmedName.length >= 2 ? trimmedName : params.barId;
+
   const ref = doc(db, 'tvPairings', cleanCode);
-  let snap;
+  let snap = null;
+  let firestoreReadError: unknown = null;
   try {
     snap = await getDoc(ref);
   } catch (error) {
-    console.error('pairTvWithCode getDoc failed:', error);
-    throw new Error(
-      formatPairingErrorMessage(
-        error,
-        'Impossible de vérifier le code TV. Réessayez dans un instant.'
-      )
-    );
+    firestoreReadError = error;
   }
-  if (!snap.exists()) {
+
+  if (!snap || !snap.exists()) {
+    const serverPaired = await pairTvViaServerFallback({
+      code: cleanCode,
+      barId: params.barId,
+      barName: cleanBarName,
+      operatorUid: params.operatorUid,
+    });
+    if (serverPaired) {
+      return serverPaired;
+    }
+    if (firestoreReadError) {
+      console.error('pairTvWithCode getDoc failed:', firestoreReadError);
+      throw new Error(
+        formatPairingErrorMessage(
+          firestoreReadError,
+          'Impossible de vérifier le code TV. Réessayez dans un instant.'
+        )
+      );
+    }
     throw new Error(
       'Code TV introuvable. Vérifiez les 6 chiffres affichés sur la télé (ou cliquez sur « Nouveau code » sur la TV).'
     );
   }
+
   const data = snap.data() as TvPairingDocument;
   if (data.status === 'paired') {
     throw new Error('Ce code a déjà été utilisé. Demandez un nouveau code sur la TV.');
@@ -1178,8 +1308,6 @@ export async function pairTvWithCode(params: {
   if (typeof data.expiresAtMs === 'number' && data.expiresAtMs < Date.now()) {
     throw new Error('Ce code a expiré. Cliquez sur « Nouveau code » sur la TV.');
   }
-  const trimmedName = (params.barName || '').trim().slice(0, 80);
-  const cleanBarName = trimmedName.length >= 2 ? trimmedName : params.barId;
   try {
     await updateDoc(ref, {
       status: 'paired',

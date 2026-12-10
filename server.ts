@@ -56,11 +56,128 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&gt;/g, '>');
 }
 
+interface TvPairingServerEntry {
+  code: string;
+  status: 'waiting' | 'paired';
+  barId?: string;
+  barName?: string;
+  pairedByUid?: string;
+  expiresAtMs: number;
+}
+
+const tvPairingStore = new Map<string, TvPairingServerEntry>();
+
+function pruneExpiredTvPairings() {
+  const now = Date.now();
+  for (const [code, entry] of tvPairingStore.entries()) {
+    if (entry.expiresAtMs <= now) {
+      tvPairingStore.delete(code);
+    }
+  }
+}
+
+function generateServerTvCode(): string {
+  for (let i = 0; i < 20; i++) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    if (!tvPairingStore.has(code)) return code;
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', true);
   app.use(express.json({limit: '1mb'}));
+
+  app.post('/api/tv-pairing/create', (_req, res) => {
+    pruneExpiredTvPairings();
+    if (tvPairingStore.size >= 5000) {
+      const oldest = tvPairingStore.keys().next().value;
+      if (oldest) tvPairingStore.delete(oldest);
+    }
+    const code = generateServerTvCode();
+    const expiresAtMs = Date.now() + 15 * 60_000;
+    const entry: TvPairingServerEntry = {
+      code,
+      status: 'waiting',
+      expiresAtMs,
+    };
+    tvPairingStore.set(code, entry);
+    res.json(entry);
+  });
+
+  app.get('/api/tv-pairing/status', (req, res) => {
+    pruneExpiredTvPairings();
+    const code = typeof req.query.code === 'string' ? req.query.code.replace(/\D/g, '') : '';
+    if (code.length !== 6) {
+      res.status(400).json({error: 'INVALID_CODE', message: 'Code à 6 chiffres requis.'});
+      return;
+    }
+    const entry = tvPairingStore.get(code);
+    if (!entry) {
+      res.status(404).json({error: 'PAIR_NOT_FOUND', message: 'Code TV introuvable ou expiré.'});
+      return;
+    }
+    res.json(entry);
+  });
+
+  app.post('/api/tv-pairing/pair', (req, res) => {
+    pruneExpiredTvPairings();
+    const body = (req.body || {}) as {
+      code?: string;
+      barId?: string;
+      barName?: string;
+      operatorUid?: string;
+    };
+    const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '') : '';
+    const barId = typeof body.barId === 'string' ? body.barId.trim().toLowerCase() : '';
+    const barName = typeof body.barName === 'string' ? body.barName.trim().slice(0, 80) : '';
+    const operatorUid = typeof body.operatorUid === 'string' ? body.operatorUid.trim() : '';
+
+    if (code.length !== 6) {
+      res.status(400).json({error: 'INVALID_CODE', message: 'Entrez les 6 chiffres affichés sur l’écran TV.'});
+      return;
+    }
+    if (!/^[a-z0-9-]{2,64}$/.test(barId) || !operatorUid) {
+      res.status(400).json({error: 'INVALID_BAR', message: 'Salle ou session opérateur invalide.'});
+      return;
+    }
+    const entry = tvPairingStore.get(code);
+    if (!entry) {
+      res.status(404).json({
+        error: 'PAIR_NOT_FOUND',
+        message: 'Code TV introuvable. Vérifiez les 6 chiffres affichés sur la télé (ou cliquez sur « Nouveau code » sur la TV).',
+      });
+      return;
+    }
+    if (entry.expiresAtMs <= Date.now()) {
+      tvPairingStore.delete(code);
+      res.status(410).json({error: 'PAIR_EXPIRED', message: 'Ce code a expiré. Cliquez sur « Nouveau code » sur la TV.'});
+      return;
+    }
+    if (entry.status === 'paired') {
+      res.status(409).json({error: 'PAIR_ALREADY_USED', message: 'Ce code a déjà été utilisé. Demandez un nouveau code sur la TV.'});
+      return;
+    }
+
+    const cleanBarName = barName.length >= 2 ? barName : barId;
+    entry.status = 'paired';
+    entry.barId = barId;
+    entry.barName = cleanBarName;
+    entry.pairedByUid = operatorUid;
+    tvPairingStore.set(code, entry);
+
+    res.json({ok: true, barId, barName: cleanBarName});
+  });
+
+  app.delete('/api/tv-pairing/:code', (req, res) => {
+    const code = (req.params.code || '').replace(/\D/g, '').slice(0, 6);
+    if (code.length === 6) {
+      tvPairingStore.delete(code);
+    }
+    res.json({ok: true});
+  });
 
   app.get('/api/health', (_req, res) => {
     refreshQuotaDay();
