@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Award,
   Bell,
   ChevronDown,
   ChevronUp,
@@ -27,6 +28,7 @@ import {
 } from '../components/client/ClientRequestConfirmModal';
 import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
+import {LoyaltyVipModal} from '../components/client/LoyaltyVipModal';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
@@ -36,6 +38,8 @@ import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   cancelClientRequest,
+  computeClientLoyalty,
+  recordClientVisitCheckIn,
   submitClientRequest,
   toggleQueueVote,
   updateClientNickname,
@@ -118,6 +122,9 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
   const [reactionCooldown, setReactionCooldown] = useState(false);
   const [duelVoting, setDuelVoting] = useState(false);
   const [promosExpanded, setPromosExpanded] = useState(false);
+  const [showLoyaltyModal, setShowLoyaltyModal] = useState(false);
+  const [useLoyaltyPriority, setUseLoyaltyPriority] = useState(true);
+  const hasCheckedInRef = useRef<string | null>(null);
   const [nickSavedToast, setNickSavedToast] = useState(false);
   const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const [userPickedTab, setUserPickedTab] = useState(false);
@@ -173,6 +180,24 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
       setNickname(barUser.nickname);
     }
   }, [barUser?.nickname, nickname]);
+
+  useEffect(() => {
+    if (!bar || !user || bar.suspended) return;
+    const key = `${barId}:${user.uid}`;
+    if (hasCheckedInRef.current === key) return;
+    hasCheckedInRef.current = key;
+    void recordClientVisitCheckIn({
+      barId,
+      ownerUid: bar.ownerUid,
+      uid: user.uid,
+      nickname: nickname || barUser?.nickname || 'Invité',
+    });
+  }, [bar, barId, user, nickname, barUser?.nickname]);
+
+  const loyalty = useMemo(() => {
+    if (!bar) return null;
+    return computeClientLoyalty({bar, barUser, myRequests});
+  }, [bar, barUser, myRequests]);
 
   useEffect(() => {
     if (localLibrary.length > 0) {
@@ -458,6 +483,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         dedication: dedication.trim(),
         durationSec: track.durationSec,
         priorityCode: priorityCode.trim(),
+        useLoyaltyPriority: Boolean(loyalty?.enabled && loyalty.unlocked && useLoyaltyPriority),
+        verifiedPlayedCount: loyalty?.playedTracks || 0,
       });
       setDedication('');
       setPriorityCode('');
@@ -529,6 +556,8 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
         dedication: dedication.trim(),
         durationSec: item.durationSec || bar.configuration.maxTrackDurationSec,
         priorityCode: priorityCode.trim(),
+        useLoyaltyPriority: Boolean(loyalty?.enabled && loyalty.unlocked && useLoyaltyPriority),
+        verifiedPlayedCount: loyalty?.playedTracks || 0,
       });
       setDedication('');
       setPriorityCode('');
@@ -818,10 +847,32 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
             </span>
           </button>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 sm:gap-3">
             <span className="hidden text-xs text-zinc-400 sm:inline">
               {firebaseOnline && syncConnected ? 'En direct' : 'Reconnexion...'}
             </span>
+            {loyalty?.enabled && (
+              <button
+                type="button"
+                onClick={() => setShowLoyaltyModal(true)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap tabular-nums ${
+                  loyalty.unlocked
+                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                }`}
+              >
+                <Award
+                  className={`h-3.5 w-3.5 ${
+                    loyalty.unlocked ? 'text-emerald-300' : 'text-amber-300'
+                  }`}
+                />
+                <span>
+                  {loyalty.unlocked
+                    ? 'Habitué VIP'
+                    : `Fidélité ${loyalty.score}/${loyalty.threshold}`}
+                </span>
+              </button>
+            )}
             <PWAInstallButton compact />
           </div>
         </div>
@@ -1177,10 +1228,14 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
               progressPct={progressPct}
               hideNowPlayingOnMobile={false}
               reactionCooldown={reactionCooldown}
+              loyalty={loyalty || undefined}
+              useLoyaltyPriority={useLoyaltyPriority}
               onNicknameChange={setNickname}
               onTableLabelChange={setTableLabel}
               onDedicationChange={setDedication}
               onPriorityCodeChange={setPriorityCode}
+              onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
+              onOpenLoyaltyModal={() => setShowLoyaltyModal(true)}
               onSendReaction={handleSendReaction}
               onSaveNickname={handleSaveNickname}
               onCancelPending={handleCancelPending}
@@ -1256,6 +1311,24 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
                   className="text-[11px] underline hover:text-white cursor-pointer"
                 >
                   Effacer
+                </button>
+              </div>
+            )}
+
+            {priorityCode.trim().length < 4 && useLoyaltyPriority && loyalty?.unlocked && (
+              <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-100">
+                <span className="flex items-center gap-2">
+                  <Award className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>
+                    <strong className="text-white">Priorité Habitué</strong> activée gratuitement pour votre prochain choix
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUseLoyaltyPriority(false)}
+                  className="shrink-0 text-[11px] underline hover:text-white cursor-pointer"
+                >
+                  Désactiver
                 </button>
               </div>
             )}
@@ -1421,12 +1494,26 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
           dedication={dedication}
           priorityCode={priorityCode}
           submitting={Boolean(submittingId)}
+          loyalty={loyalty || undefined}
+          useLoyaltyPriority={useLoyaltyPriority}
           onNicknameChange={setNickname}
           onTableLabelChange={setTableLabel}
           onDedicationChange={setDedication}
           onPriorityCodeChange={setPriorityCode}
+          onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
+          onOpenLoyaltyModal={() => setShowLoyaltyModal(true)}
           onConfirm={handleConfirmPendingSelection}
           onClose={() => setPendingSelection(null)}
+        />
+      )}
+
+      {showLoyaltyModal && loyalty && loyalty.enabled && (
+        <LoyaltyVipModal
+          barName={bar.name}
+          loyalty={loyalty}
+          useLoyaltyPriority={useLoyaltyPriority}
+          onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
+          onClose={() => setShowLoyaltyModal(false)}
         />
       )}
     </div>

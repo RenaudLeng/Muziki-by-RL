@@ -7,6 +7,7 @@ import {
   MessageSquareQuote,
   Minimize2,
   Music2,
+  Sparkles,
   Tag,
   Ticket,
   Users,
@@ -161,6 +162,38 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
     totalDuelVotes > 0 ? Math.round(((duel?.votesA || 0) / totalDuelVotes) * 100) : 50;
   const pctB = totalDuelVotes > 0 ? 100 - pctA : 50;
 
+  const announcement = bar?.configuration.tvAnnouncement?.trim() || '';
+  const hasYouTubeVideo = Boolean(currentTrack?.source === 'youtube' && currentTrack?.youtubeVideoId);
+  const isLocalAudioStage = Boolean(currentTrack && !hasYouTubeVideo);
+  const hasVisiblePromos = Boolean(promos?.enabled && promos.items.length > 0);
+  const hasActiveMessage = Boolean(
+    (showDedications && currentTrack?.dedication) || announcement
+  );
+
+  const localStageSlides = useMemo(() => {
+    if (!isLocalAudioStage) return [] as Array<'artwork' | 'promos' | 'message'>;
+    const slides: Array<'artwork' | 'promos' | 'message'> = ['artwork'];
+    if (hasVisiblePromos) slides.push('promos');
+    if (hasActiveMessage) slides.push('message');
+    return slides;
+  }, [isLocalAudioStage, hasVisiblePromos, hasActiveMessage]);
+
+  const [localSlideIdx, setLocalSlideIdx] = useState(0);
+
+  useEffect(() => {
+    setLocalSlideIdx(0);
+  }, [currentTrack?.id, localStageSlides.length]);
+
+  useEffect(() => {
+    if (!isLocalAudioStage || localStageSlides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setLocalSlideIdx((prev) => (prev + 1) % localStageSlides.length);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [isLocalAudioStage, localStageSlides.length]);
+
+  const activeLocalSlide = localStageSlides[localSlideIdx % Math.max(1, localStageSlides.length)] || 'artwork';
+
   if (!isOnline && !bar) {
     return (
       <UnexpectedStateScreen
@@ -248,8 +281,6 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
       />
     );
   }
-
-  const announcement = bar.configuration.tvAnnouncement?.trim() || '';
 
   return (
     <div
@@ -435,94 +466,292 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
                 </div>
               </div>
 
-              <div className="my-5 flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row">
-                {currentTrack.source === 'youtube' && currentTrack.youtubeVideoId ? (
-                  <YouTubePlayer
-                    videoId={currentTrack.youtubeVideoId}
-                    isPlaying={currentTrack.status === 'playing' && !bar.configuration.globalPaused}
-                    volume={bar.configuration.volume}
-                    muted={tvMuted}
-                    startAtSec={elapsedSec}
-                    className="aspect-video w-full max-w-xl shadow-2xl"
-                  />
-                ) : (
-                  <div className="relative shrink-0">
-                    <div
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute -inset-4 rounded-3xl bg-red-600/20 blur-2xl ${
-                        currentTrack.status === 'playing' && !prefersReducedMotion
-                          ? 'animate-pulse'
-                          : 'opacity-40'
-                      }`}
+              <div className="my-4 flex flex-1 flex-col justify-center">
+                {hasYouTubeVideo && currentTrack.youtubeVideoId ? (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row">
+                    <YouTubePlayer
+                      videoId={currentTrack.youtubeVideoId}
+                      isPlaying={currentTrack.status === 'playing' && !bar.configuration.globalPaused}
+                      volume={bar.configuration.volume}
+                      muted={tvMuted}
+                      startAtSec={elapsedSec}
+                      className="aspect-video w-full max-w-xl shadow-2xl"
                     />
-                    <TrackArtwork
-                      title={currentTrack.title}
-                      artist={currentTrack.artist}
-                      size="xl"
-                      isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
-                      className="relative shadow-2xl"
-                    />
-                    {currentTrack.status === 'playing' && !prefersReducedMotion && (
-                      <div
-                        aria-hidden="true"
-                        className="absolute bottom-3 right-3 flex h-7 items-end gap-1 rounded-xl border border-red-500/40 bg-black/80 px-2.5 py-1.5 backdrop-blur-sm"
-                      >
-                        {[0.55, 0.95, 0.7, 0.85].map((peak, barIdx) => (
-                          <motion.span
-                            key={barIdx}
-                            className="w-1 rounded-full bg-red-500"
-                            animate={{height: ['25%', `${Math.round(peak * 100)}%`, '35%']}}
-                            transition={{
-                              duration: 0.7 + barIdx * 0.14,
-                              repeat: Infinity,
-                              repeatType: 'reverse',
-                              ease: 'easeInOut',
-                            }}
+
+                    <div className="min-w-0 flex-1 text-center lg:text-left">
+                      <h1 className="font-display text-3xl font-bold leading-tight text-white lg:text-5xl">
+                        {currentTrack.title}
+                      </h1>
+                      <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">{currentTrack.artist}</p>
+
+                      {showDedications && currentTrack.dedication && (
+                        <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
+                          <MessageSquareQuote className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold uppercase tracking-wider text-red-300">
+                              Dédicace en salle · {currentTrack.clientName}
+                              {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
+                            </p>
+                            <p className="mt-1 text-lg font-semibold leading-snug text-white lg:text-xl">
+                              « {currentTrack.dedication} »
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="mt-7">
+                        <div className="flex items-baseline justify-between font-mono tabular-nums">
+                          <span className="text-4xl font-bold text-red-400 lg:text-5xl">
+                            {formatDuration(remainingSec)}
+                          </span>
+                          <span className="text-sm text-zinc-400">
+                            {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
+                          </span>
+                        </div>
+                        <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-red-600 transition-all duration-500"
+                            style={{width: `${progressPct}%`}}
                           />
-                        ))}
+                        </div>
                       </div>
-                    )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-1 flex-col justify-between gap-6">
+                    <AnimatePresence mode="wait">
+                      {activeLocalSlide === 'artwork' && (
+                        <motion.div
+                          key="stage-artwork"
+                          initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12}}
+                          animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
+                          exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
+                          transition={{duration: 0.4}}
+                          className="flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row"
+                        >
+                          <div className="relative shrink-0">
+                            <div
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute -inset-5 rounded-3xl bg-red-600/25 blur-2xl ${
+                                currentTrack.status === 'playing' && !prefersReducedMotion
+                                  ? 'animate-pulse'
+                                  : 'opacity-40'
+                              }`}
+                            />
+                            <TrackArtwork
+                              title={currentTrack.title}
+                              artist={currentTrack.artist}
+                              size="xl"
+                              isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
+                              className="relative shadow-2xl"
+                            />
+                            {currentTrack.status === 'playing' && !prefersReducedMotion && (
+                              <div
+                                aria-hidden="true"
+                                className="absolute bottom-3 right-3 flex h-8 items-end gap-1 rounded-xl border border-red-500/40 bg-black/85 px-2.5 py-1.5 backdrop-blur-sm"
+                              >
+                                {[0.55, 0.95, 0.7, 0.85, 0.6].map((peak, barIdx) => (
+                                  <motion.span
+                                    key={barIdx}
+                                    className="w-1 rounded-full bg-red-500"
+                                    animate={{height: ['25%', `${Math.round(peak * 100)}%`, '35%']}}
+                                    transition={{
+                                      duration: 0.65 + barIdx * 0.13,
+                                      repeat: Infinity,
+                                      repeatType: 'reverse',
+                                      ease: 'easeInOut',
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 text-center lg:text-left">
+                            <h1 className="font-display text-3xl font-bold leading-tight text-white lg:text-5xl">
+                              {currentTrack.title}
+                            </h1>
+                            <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">
+                              {currentTrack.artist}
+                            </p>
+
+                            {showDedications && currentTrack.dedication && (
+                              <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
+                                <MessageSquareQuote className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold uppercase tracking-wider text-red-300">
+                                    Dédicace en salle · {currentTrack.clientName}
+                                    {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
+                                  </p>
+                                  <p className="mt-1 text-lg font-semibold leading-snug text-white lg:text-xl">
+                                    « {currentTrack.dedication} »
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {activeLocalSlide === 'promos' && promos && (
+                        <motion.div
+                          key="stage-promos"
+                          initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12}}
+                          animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
+                          exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
+                          transition={{duration: 0.4}}
+                          className="flex flex-1 flex-col justify-center py-2"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-red-500/40 bg-red-600/20 text-red-400">
+                                <Tag className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-xs font-bold uppercase tracking-wider text-red-400">
+                                  À la carte ce soir · {bar.name}
+                                </p>
+                                <h2 className="font-display text-2xl font-bold text-white lg:text-4xl">
+                                  {promos.headline}
+                                </h2>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-6 grid gap-3.5 sm:grid-cols-2">
+                            {promos.items.slice(0, 6).map((promo) => (
+                              <div
+                                key={promo.id}
+                                className="flex items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/85 px-5 py-4 shadow-lg"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate font-display text-lg font-bold text-white lg:text-xl">
+                                    {promo.title}
+                                  </p>
+                                  {promo.note && (
+                                    <p className="mt-0.5 truncate text-xs text-zinc-400">
+                                      {promo.note}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="shrink-0 font-mono text-lg font-bold text-amber-300 tabular-nums lg:text-xl">
+                                  {promo.price}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {activeLocalSlide === 'message' && (
+                        <motion.div
+                          key="stage-message"
+                          initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12}}
+                          animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
+                          exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
+                          transition={{duration: 0.4}}
+                          className="flex flex-1 flex-col items-center justify-center gap-5 py-2 text-center"
+                        >
+                          {showDedications && currentTrack.dedication && (
+                            <div className="w-full rounded-3xl border border-red-500/45 bg-gradient-to-br from-red-950/65 via-black to-black px-7 py-7 shadow-2xl">
+                              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-red-300">
+                                <Sparkles className="h-4 w-4 text-amber-300" />
+                                <span>
+                                  Dédicace en direct · {currentTrack.clientName}
+                                  {currentTrack.tableLabel ? ` · ${currentTrack.tableLabel}` : ''}
+                                </span>
+                              </div>
+                              <p className="mt-4 font-display text-2xl font-extrabold leading-snug text-white lg:text-4xl">
+                                « {currentTrack.dedication} »
+                              </p>
+                            </div>
+                          )}
+
+                          {announcement && (
+                            <div className="w-full rounded-2xl border border-amber-500/40 bg-amber-950/25 px-6 py-5 shadow-xl">
+                              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-300">
+                                <Megaphone className="h-4 w-4" />
+                                <span>Message de la salle · {bar.name}</span>
+                              </div>
+                              <p className="mt-2 font-display text-xl font-bold text-white lg:text-3xl">
+                                {announcement}
+                              </p>
+                            </div>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Persistent Now-Playing & Countdown Strip + Stage Switcher */}
+                    <div className="rounded-2xl border border-white/10 bg-black/75 px-5 py-4">
+                      {activeLocalSlide !== 'artwork' && (
+                        <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <TrackArtwork
+                              title={currentTrack.title}
+                              artist={currentTrack.artist}
+                              size="sm"
+                              isPlaying={currentTrack.status === 'playing' && !prefersReducedMotion}
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-base font-bold text-white lg:text-lg">
+                                {currentTrack.title}
+                              </p>
+                              <p className="truncate text-xs text-zinc-400">
+                                {currentTrack.artist} · {currentTrack.clientName}
+                                {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-baseline justify-between font-mono tabular-nums">
+                        <span className="text-3xl font-bold text-red-400 lg:text-4xl">
+                          {formatDuration(remainingSec)}
+                        </span>
+                        <div className="flex items-center gap-4">
+                          {localStageSlides.length > 1 && (
+                            <div
+                              className="flex items-center gap-1.5"
+                              aria-label="Diapositives écran TV"
+                            >
+                              {localStageSlides.map((slideKey, idx) => {
+                                const slideLabel =
+                                  slideKey === 'artwork'
+                                    ? 'Titre'
+                                    : slideKey === 'promos'
+                                    ? 'Promos'
+                                    : 'Dédicace';
+                                const isActive = idx === localSlideIdx % localStageSlides.length;
+                                return (
+                                  <button
+                                    key={slideKey}
+                                    type="button"
+                                    onClick={() => setLocalSlideIdx(idx)}
+                                    title={slideLabel}
+                                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                      isActive ? 'w-7 bg-red-500' : 'w-2.5 bg-white/20 hover:bg-white/40'
+                                    }`}
+                                  />
+                                );
+                              })}
+                            </div>
+                          )}
+                          <span className="text-xs text-zinc-400 sm:text-sm">
+                            {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-red-600 transition-all duration-500"
+                          style={{width: `${progressPct}%`}}
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
-
-                <div className="min-w-0 flex-1 text-center lg:text-left">
-                  <h1 className="font-display text-3xl font-bold leading-tight text-white lg:text-5xl">
-                    {currentTrack.title}
-                  </h1>
-                  <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">{currentTrack.artist}</p>
-
-                  {showDedications && currentTrack.dedication && (
-                    <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
-                      <MessageSquareQuote className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold uppercase tracking-wider text-red-300">
-                          Dédicace en salle · {currentTrack.clientName}
-                          {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
-                        </p>
-                        <p className="mt-1 text-lg font-semibold leading-snug text-white lg:text-xl">
-                          « {currentTrack.dedication} »
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="mt-7">
-                    <div className="flex items-baseline justify-between font-mono tabular-nums">
-                      <span className="text-4xl font-bold text-red-400 lg:text-5xl">
-                        {formatDuration(remainingSec)}
-                      </span>
-                      <span className="text-sm text-zinc-400">
-                        {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
-                      </span>
-                    </div>
-                    <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-red-600 transition-all duration-500"
-                        style={{width: `${progressPct}%`}}
-                      />
-                    </div>
-                  </div>
-                </div>
               </div>
 
               {/* Active Musical Duel Live Scoreboard */}

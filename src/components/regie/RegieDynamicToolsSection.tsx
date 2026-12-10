@@ -587,6 +587,7 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
               ))
             )}
           </div>
+
         </section>
 
         {/* 3. Carte & Promos du bar */}

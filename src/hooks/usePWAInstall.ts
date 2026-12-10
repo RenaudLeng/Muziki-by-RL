@@ -9,6 +9,7 @@ export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isIOSSafari, setIsIOSSafari] = useState(false);
 
   useEffect(() => {
     const isStandalone =
@@ -17,7 +18,14 @@ export function usePWAInstall() {
     setIsInstalled(isStandalone);
 
     const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
+    const iosDetected =
+      /iphone|ipad|ipod/.test(ua) ||
+      (ua.includes('macintosh') && navigator.maxTouchPoints > 1);
+    const inAppOrAltBrowser =
+      /(crios|fxios|edgios|opios|fban|fbav|instagram|whatsapp|line|gsa)/.test(ua);
+
+    setIsIOS(iosDetected);
+    setIsIOSSafari(iosDetected && /safari/.test(ua) && !inAppOrAltBrowser);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -54,6 +62,7 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isIOSSafari,
     install,
   };
 }

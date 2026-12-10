@@ -5,10 +5,6 @@ export type RequestTrackSource = 'local' | 'youtube';
 export type RequestStatus = 'pending' | 'queued' | 'playing' | 'completed' | 'rejected' | 'cancelled';
 export type PlaybackStatus = 'playing' | 'paused' | 'stopped';
 
-export type MobileMoneyProvider = 'airtel' | 'moov' | 'both';
-export type MobileMoneyOperator = 'airtel' | 'moov';
-export type VipPassStatus = 'pending' | 'approved' | 'rejected';
-
 export interface BarConfiguration {
   maxTrackDurationSec: number;
   cooldownSec: number;
@@ -24,9 +20,8 @@ export interface BarConfiguration {
   tvAnnouncement?: string;
   tvShowDedications?: boolean;
   whatsappOrderPhone?: string;
-  mobileMoneyProvider?: MobileMoneyProvider;
-  mobileMoneyNumber?: string;
-  vipPassPriceLabel?: string;
+  loyaltyVipEnabled?: boolean;
+  loyaltyVipThreshold?: number;
 }
 
 export interface BarPublicState {
@@ -72,6 +67,9 @@ export interface BarUserDocument {
   nickname: string;
   activeRequestId?: string | null;
   cooldownUntilMs: number;
+  visitDaysCount?: number;
+  playedTracksCount?: number;
+  lastVisitAt?: unknown;
   updatedAt?: unknown;
 }
 
@@ -339,21 +337,6 @@ export interface PriorityPassDocument {
   used: boolean;
   usedByUid?: string | null;
   usedByName?: string;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
-export interface VipPassRequestDocument {
-  id: string;
-  barId: string;
-  ownerUid: string;
-  uid: string;
-  clientName: string;
-  tableLabel?: string;
-  operator: MobileMoneyOperator;
-  paymentRef: string;
-  status: VipPassStatus;
-  approvedCode?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

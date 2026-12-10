@@ -54,6 +54,7 @@ import {
   removeLocalTrackMeta,
   sanitizeBarSlug,
   syncLocalTrackMeta,
+  toggleTrackPlayPause,
   updateBarConfiguration,
   updateConnectedClientsCount,
 } from '../services/mizikiEngine';
@@ -66,8 +67,12 @@ import {
 import {fetchStaffAccount} from '../services/superAdminService';
 import {
   buildEveningSummaryReport,
+  EveningProfilePreset,
   getActiveScheduleSlot,
+  getDjBeepEnabled,
   getTvShowDedications,
+  playDjNewRequestBeep,
+  setDjBeepEnabled,
   setTvShowDedications,
 } from '../services/venueExtensionsService';
 import {
@@ -177,6 +182,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [configDraft, setConfigDraft] = useState<BarConfiguration | null>(null);
   const [barNameDraft, setBarNameDraft] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [djBeepEnabled, setDjBeepEnabledState] = useState(() => getDjBeepEnabled(barId));
+  const hasInitBeepSnapshotRef = useRef(false);
+  const seenPendingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (bar) {
@@ -184,6 +192,12 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       setBarNameDraft(bar.name);
     }
   }, [bar]);
+
+  useEffect(() => {
+    setDjBeepEnabledState(getDjBeepEnabled(barId));
+    hasInitBeepSnapshotRef.current = false;
+    seenPendingIdsRef.current = new Set();
+  }, [barId]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 250);
@@ -802,6 +816,89 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     [requests]
   );
 
+  // Discreet audio beep on DJ device when a new track request arrives
+  useEffect(() => {
+    if (!bar || !hasBarAccess || loading) return;
+    const currentPendingIds = new Set<string>(
+      pendingRequests.map((r) => `req:${r.id}`)
+    );
+
+    if (!hasInitBeepSnapshotRef.current) {
+      hasInitBeepSnapshotRef.current = true;
+      seenPendingIdsRef.current = currentPendingIds;
+      return;
+    }
+
+    let hasNewArrival = false;
+    currentPendingIds.forEach((id) => {
+      if (!seenPendingIdsRef.current.has(id)) {
+        hasNewArrival = true;
+      }
+    });
+    seenPendingIdsRef.current = currentPendingIds;
+
+    if (hasNewArrival && djBeepEnabled && !hasTabConflict) {
+      playDjNewRequestBeep();
+    }
+  }, [bar, hasBarAccess, loading, pendingRequests, djBeepEnabled, hasTabConflict]);
+
+  // Keyboard shortcuts for DJ comfort: Space (Play/Pause or Start), N (Next track)
+  useEffect(() => {
+    if (
+      !bar ||
+      !hasBarAccess ||
+      hasTabConflict ||
+      showQR ||
+      showChangePassword ||
+      eveningSummaryReport
+    ) {
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (currentTrack) {
+          void toggleTrackPlayPause({barId, currentTrack});
+        } else if (queue.length > 0 || ambientTracks.length > 0) {
+          void handleAdvance(false);
+        }
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        void handleAdvance(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    bar,
+    barId,
+    hasBarAccess,
+    hasTabConflict,
+    showQR,
+    showChangePassword,
+    eveningSummaryReport,
+    currentTrack,
+    queue.length,
+    ambientTracks.length,
+    handleAdvance,
+  ]);
+
   const handleAcceptRequest = useCallback(
     async (req: TrackRequestDocument, startImmediately = false) => {
       if (!bar || !user) return;
@@ -930,6 +1027,28 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const handleSortQueueByLikes = async () => {
     if (!bar || queue.length < 2) return;
     await sortQueueByLikes({barId, queue});
+  };
+
+  const handleToggleDjBeep = () => {
+    const next = !djBeepEnabled;
+    setDjBeepEnabledState(next);
+    setDjBeepEnabled(barId, next);
+    if (next) {
+      playDjNewRequestBeep();
+    }
+  };
+
+  const handleApplyEveningProfile = async (profile: EveningProfilePreset) => {
+    if (!bar) return;
+    const nextConfig: BarConfiguration = {
+      ...bar.configuration,
+      ...profile.patch,
+    };
+    setConfigDraft(nextConfig);
+    await updateBarConfiguration({
+      barId,
+      config: nextConfig,
+    });
   };
 
   const handleBatchUpdateTracks = async (
@@ -1334,6 +1453,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               storedAudioIds={storedAudioIds}
               closingEvening={closingEvening}
               showTvDedications={showTvDedications}
+              djBeepEnabled={djBeepEnabled}
+              onToggleDjBeep={handleToggleDjBeep}
+              onApplyEveningProfile={handleApplyEveningProfile}
               onToggleTvDedications={handleToggleTvDedications}
               onAcceptRequest={handleAcceptRequest}
               onAcceptAllPending={handleAcceptAllPending}

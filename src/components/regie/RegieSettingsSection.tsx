@@ -216,6 +216,65 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
               </p>
             </div>
 
+            <div className="rounded-xl border border-emerald-500/25 bg-black/70 p-3.5 space-y-3">
+              <SwitchRow
+                label="Pass Habitué gratuit par fidélité"
+                description="Débloque gratuitement la priorité en file dès qu’un client atteint le seuil de participations (soirées connectées + titres joués)."
+                checked={configDraft.loyaltyVipEnabled !== false}
+                onChange={(next) =>
+                  onConfigChange({...configDraft, loyaltyVipEnabled: next})
+                }
+              />
+
+              {configDraft.loyaltyVipEnabled !== false && (
+                <div className="px-1 pt-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="loyalty-threshold-input"
+                      className="font-medium text-zinc-300"
+                    >
+                      Seuil pour débloquer le Pass Habitué (2 à 30)
+                    </label>
+                    <span className="font-mono font-semibold text-emerald-400 tabular-nums">
+                      {configDraft.loyaltyVipThreshold ?? 5} participations
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      id="loyalty-threshold-input"
+                      type="number"
+                      min={2}
+                      max={30}
+                      value={configDraft.loyaltyVipThreshold ?? 5}
+                      onChange={(e) =>
+                        onConfigChange({
+                          ...configDraft,
+                          loyaltyVipThreshold: Number(e.target.value),
+                        })
+                      }
+                      className="min-h-[42px] w-24 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white tabular-nums focus:border-emerald-400 focus:outline-none"
+                    />
+                    {[3, 5, 8, 10].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() =>
+                          onConfigChange({...configDraft, loyaltyVipThreshold: val})
+                        }
+                        className={`min-h-[38px] rounded-lg px-2.5 text-xs font-medium cursor-pointer tabular-nums ${
+                          (configDraft.loyaltyVipThreshold ?? 5) === val
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-white/10 bg-black text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        {val} fois
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
               <button
                 type="button"

@@ -3,15 +3,18 @@ import {
   ArrowRight,
   BookOpen,
   Cable,
+  ChevronRight,
   FlaskConical,
   HelpCircle,
   Lock,
+  Menu,
   Music2,
   Radio,
   ShieldCheck,
   Sliders,
   Smartphone,
   UserCog,
+  X,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
@@ -44,6 +47,20 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
   const [loadingVenue, setLoadingVenue] = useState(true);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
   const [wiringExpanded, setWiringExpanded] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const scrollToSection = (sectionId: string, expandWiring = false) => {
+    setMobileMenuOpen(false);
+    if (expandWiring) {
+      setWiringExpanded(true);
+    }
+    window.setTimeout(
+      () => {
+        document.getElementById(sectionId)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      },
+      expandWiring ? 50 : 20,
+    );
+  };
 
   const isManagerSignedIn = Boolean(user && !user.isAnonymous);
 
@@ -119,12 +136,12 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 shrink-0 sm:gap-2.5">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={handleOpenClientDirect}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
             >
               <Smartphone className="h-3.5 w-3.5 shrink-0 text-red-400" />
               <span>Client</span>
@@ -132,14 +149,68 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
             <button
               type="button"
               onClick={handleOpenManagerWorkspace}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-red-950/50 transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-2.5 py-2 text-xs font-semibold text-white shadow-sm shadow-red-950/50 transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
             >
               <UserCog className="h-3.5 w-3.5 shrink-0" />
               <span>{isManagerSignedIn ? 'Mon espace' : 'Gérant'}</span>
-              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+              <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:border-red-500/50 hover:text-white md:hidden shrink-0 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Navigation rapide mobile"
+            className="border-t border-white/10 bg-[#0A0A0C] px-4 py-3 md:hidden"
+          >
+            <div className="mx-auto flex max-w-6xl flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => scrollToSection('comment-ca-marche')}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-left text-sm font-medium text-zinc-100 transition-colors hover:border-red-500/40 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <HelpCircle className="h-4 w-4 shrink-0 text-red-400" />
+                  <span>Comment ça marche</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => scrollToSection('manuel-branchements', true)}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-left text-sm font-medium text-zinc-100 transition-colors hover:border-red-500/40 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Cable className="h-4 w-4 shrink-0 text-red-400" />
+                  <span>Manuel de branchements</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => scrollToSection('apropos')}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-black/70 px-3.5 py-2.5 text-left text-sm font-medium text-zinc-100 transition-colors hover:border-red-500/40 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <BookOpen className="h-4 w-4 shrink-0 text-red-400" />
+                  <span>Notre histoire</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+              </button>
+            </div>
+          </nav>
+        )}
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">

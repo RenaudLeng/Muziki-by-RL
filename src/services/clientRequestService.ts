@@ -1,6 +1,119 @@
 import {doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch} from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
-import {RequestTrackSource} from '../types/miziki';
+import {
+  BarDocument,
+  BarUserDocument,
+  RequestTrackSource,
+  TrackRequestDocument,
+} from '../types/miziki';
+
+const CHECKIN_INTERVAL_MS = 12 * 3600 * 1000;
+
+function readTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
+    return (ts as {toMillis: () => number}).toMillis();
+  }
+  return 0;
+}
+
+export interface ClientLoyaltySummary {
+  enabled: boolean;
+  threshold: number;
+  visitDays: number;
+  playedTracks: number;
+  score: number;
+  remaining: number;
+  unlocked: boolean;
+  progressPct: number;
+}
+
+export function computeClientLoyalty(params: {
+  bar: BarDocument;
+  barUser: BarUserDocument | null;
+  myRequests: TrackRequestDocument[];
+}): ClientLoyaltySummary {
+  const enabled = params.bar.configuration.loyaltyVipEnabled !== false;
+  const rawThreshold = Number(params.bar.configuration.loyaltyVipThreshold ?? 5);
+  const threshold = Number.isFinite(rawThreshold)
+    ? Math.max(2, Math.min(30, Math.round(rawThreshold)))
+    : 5;
+
+  const visitDays = Math.max(1, Math.round(Number(params.barUser?.visitDaysCount) || 1));
+  const playedFromReqs = params.myRequests.filter(
+    (r) => r.status === 'completed' || r.status === 'playing'
+  ).length;
+  const playedTracks = Math.max(
+    Math.round(Number(params.barUser?.playedTracksCount) || 0),
+    playedFromReqs
+  );
+  const score = visitDays + playedTracks;
+  const remaining = Math.max(0, threshold - score);
+  const unlocked = enabled && score >= threshold;
+  const progressPct = Math.min(100, Math.round((score / threshold) * 100));
+
+  return {
+    enabled,
+    threshold,
+    visitDays,
+    playedTracks,
+    score,
+    remaining,
+    unlocked,
+    progressPct,
+  };
+}
+
+export async function recordClientVisitCheckIn(params: {
+  barId: string;
+  ownerUid: string;
+  uid: string;
+  nickname?: string;
+}): Promise<void> {
+  const userRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
+  const cleanName = (params.nickname || '').trim().slice(0, 40) || 'Invité';
+
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      await setDoc(userRef, {
+        barId: params.barId,
+        uid: params.uid,
+        ownerUid: params.ownerUid,
+        nickname: cleanName,
+        activeRequestId: null,
+        cooldownUntilMs: 0,
+        visitDaysCount: 1,
+        playedTracksCount: 0,
+        lastVisitAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const data = snap.data() as Partial<BarUserDocument>;
+    const lastVisitMs = readTimestampMs(data.lastVisitAt);
+    if (!lastVisitMs) {
+      await updateDoc(userRef, {
+        visitDaysCount: Math.max(1, Number(data.visitDaysCount) || 1),
+        lastVisitAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    if (Date.now() - lastVisitMs >= CHECKIN_INTERVAL_MS) {
+      await updateDoc(userRef, {
+        visitDaysCount: Math.max(1, Number(data.visitDaysCount) || 1) + 1,
+        lastVisitAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking loyalty check-in so client playback UX stays responsive
+  }
+}
 
 export async function submitClientRequest(params: {
   barId: string;
@@ -17,6 +130,8 @@ export async function submitClientRequest(params: {
   dedication?: string;
   durationSec: number;
   priorityCode?: string;
+  useLoyaltyPriority?: boolean;
+  verifiedPlayedCount?: number;
 }): Promise<string> {
   const cleanNickname = params.nickname.trim().slice(0, 40);
   if (!cleanNickname) {
@@ -28,6 +143,7 @@ export async function submitClientRequest(params: {
     ? params.priorityCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
     : '';
   const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const barRef = doc(db, 'bars', params.barId);
   const barUserRef = doc(db, 'bars', params.barId, 'barUsers', params.uid);
   const requestRef = doc(db, 'bars', params.barId, 'requests', requestId);
   const passRef = cleanPriorityCode
@@ -36,14 +152,18 @@ export async function submitClientRequest(params: {
 
   try {
     await runTransaction(db, async (tx) => {
-      const userSnap = await tx.get(barUserRef);
+      const [barSnap, userSnap] = await Promise.all([tx.get(barRef), tx.get(barUserRef)]);
       const nowMs = Date.now();
       let existingCooldown = 0;
+      let visitDaysCount = 1;
+      let playedTracksCount = 0;
 
       if (userSnap.exists()) {
         const userData = userSnap.data() as {
           activeRequestId?: string | null;
           cooldownUntilMs?: number;
+          visitDaysCount?: number;
+          playedTracksCount?: number;
         };
         if (userData.activeRequestId) {
           throw new Error('Vous avez déjà un passage actif dans la file.');
@@ -53,6 +173,8 @@ export async function submitClientRequest(params: {
           const remaining = Math.ceil((existingCooldown - nowMs) / 1000);
           throw new Error(`Délai de récupération en cours (${remaining}s restantes).`);
         }
+        visitDaysCount = Math.max(1, Number(userData.visitDaysCount) || 1);
+        playedTracksCount = Math.max(0, Number(userData.playedTracksCount) || 0);
       }
 
       let isPriority = false;
@@ -69,6 +191,18 @@ export async function submitClientRequest(params: {
           throw new Error('Ce code VIP a déjà été utilisé.');
         }
         isPriority = true;
+      } else if (params.useLoyaltyPriority && barSnap.exists()) {
+        const barCfg = (barSnap.data() as Partial<BarDocument>).configuration;
+        const loyaltyEnabled = barCfg?.loyaltyVipEnabled !== false;
+        const threshold = Math.max(
+          2,
+          Math.min(30, Math.round(Number(barCfg?.loyaltyVipThreshold ?? 5)))
+        );
+        const totalScore =
+          visitDaysCount + Math.max(playedTracksCount, params.verifiedPlayedCount || 0);
+        if (loyaltyEnabled && totalScore >= threshold) {
+          isPriority = true;
+        }
       }
 
       const requestPayload: Record<string, unknown> = {
@@ -112,15 +246,26 @@ export async function submitClientRequest(params: {
         });
       }
       tx.set(requestRef, requestPayload);
-      tx.set(barUserRef, {
-        barId: params.barId,
-        uid: params.uid,
-        ownerUid: params.ownerUid,
-        nickname: cleanNickname,
-        activeRequestId: requestId,
-        cooldownUntilMs: existingCooldown,
-        updatedAt: serverTimestamp(),
-      });
+      if (userSnap.exists()) {
+        tx.update(barUserRef, {
+          nickname: cleanNickname,
+          activeRequestId: requestId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(barUserRef, {
+          barId: params.barId,
+          uid: params.uid,
+          ownerUid: params.ownerUid,
+          nickname: cleanNickname,
+          activeRequestId: requestId,
+          cooldownUntilMs: 0,
+          visitDaysCount: 1,
+          playedTracksCount: 0,
+          lastVisitAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     });
     return requestId;
   } catch (error) {
@@ -179,6 +324,9 @@ export async function updateClientNickname(params: {
         nickname: clean,
         activeRequestId: null,
         cooldownUntilMs: 0,
+        visitDaysCount: 1,
+        playedTracksCount: 0,
+        lastVisitAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {

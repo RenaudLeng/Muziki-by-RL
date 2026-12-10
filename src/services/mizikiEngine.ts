@@ -49,9 +49,8 @@ export const DEFAULT_BAR_CONFIG: BarConfiguration = {
   tvAnnouncement: '',
   tvShowDedications: true,
   whatsappOrderPhone: '',
-  mobileMoneyProvider: 'both',
-  mobileMoneyNumber: '',
-  vipPassPriceLabel: '1 000 FCFA',
+  loyaltyVipEnabled: true,
+  loyaltyVipThreshold: 5,
 };
 
 export function findBlockedKeywordMatch(
@@ -376,9 +375,11 @@ export async function advancePlayback(params: {
         const userRef = doc(db, 'bars', params.barId, 'barUsers', prevTrack.clientUid);
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
+          const existingUser = userSnap.data() as {playedTracksCount?: number};
           batch.update(userRef, {
             activeRequestId: null,
             cooldownUntilMs: Date.now() + params.bar.configuration.cooldownSec * 1000,
+            playedTracksCount: Math.max(0, Number(existingUser.playedTracksCount) || 0) + 1,
             updatedAt: serverTimestamp(),
           });
         }
@@ -537,23 +538,8 @@ export function sanitizeBarConfiguration(config: BarConfiguration): BarConfigura
       .replace(/[^0-9+\s()-]/g, '')
       .trim()
       .slice(0, 24),
-    ...(() => {
-      const cleanNumber = (config.mobileMoneyNumber || '')
-        .replace(/[^0-9+\s()-]/g, '')
-        .trim()
-        .slice(0, 32);
-      if (!cleanNumber) return {};
-      return {
-        mobileMoneyProvider:
-          config.mobileMoneyProvider === 'airtel' ||
-          config.mobileMoneyProvider === 'moov' ||
-          config.mobileMoneyProvider === 'both'
-            ? config.mobileMoneyProvider
-            : 'both',
-        mobileMoneyNumber: cleanNumber,
-        vipPassPriceLabel: (config.vipPassPriceLabel || '').trim().slice(0, 32),
-      };
-    })(),
+    loyaltyVipEnabled: config.loyaltyVipEnabled !== false,
+    loyaltyVipThreshold: clampInt(config.loyaltyVipThreshold ?? 5, 2, 30, 5),
   };
 }
 

@@ -1,5 +1,6 @@
-import {MapPin, MessageSquareQuote, Send, Ticket, User, X} from 'lucide-react';
+import {Award, MapPin, MessageSquareQuote, Send, Ticket, User, X} from 'lucide-react';
 import React, {useState} from 'react';
+import {ClientLoyaltySummary} from '../../services/clientRequestService';
 import {formatDuration} from '../../services/mizikiEngine';
 import {TrackArtwork} from '../TrackArtwork';
 
@@ -20,10 +21,14 @@ interface ClientRequestConfirmModalProps {
   dedication: string;
   priorityCode: string;
   submitting: boolean;
+  loyalty?: ClientLoyaltySummary;
+  useLoyaltyPriority?: boolean;
   onNicknameChange: (val: string) => void;
   onTableLabelChange: (val: string) => void;
   onDedicationChange: (val: string) => void;
   onPriorityCodeChange: (val: string) => void;
+  onToggleUseLoyaltyPriority?: (next: boolean) => void;
+  onOpenLoyaltyModal?: () => void;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }
@@ -35,10 +40,14 @@ export const ClientRequestConfirmModal: React.FC<ClientRequestConfirmModalProps>
   dedication,
   priorityCode,
   submitting,
+  loyalty,
+  useLoyaltyPriority = true,
   onNicknameChange,
   onTableLabelChange,
   onDedicationChange,
   onPriorityCodeChange,
+  onToggleUseLoyaltyPriority,
+  onOpenLoyaltyModal,
   onConfirm,
   onClose,
 }) => {
@@ -154,14 +163,74 @@ export const ClientRequestConfirmModal: React.FC<ClientRequestConfirmModalProps>
             />
           </div>
 
+          {loyalty?.enabled && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                loyalty.unlocked
+                  ? 'border-emerald-500/40 bg-emerald-950/25'
+                  : 'border-white/10 bg-black'
+              }`}
+            >
+              {loyalty.unlocked ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white">
+                        Priorité Habitué débloquée ({loyalty.score}/{loyalty.threshold})
+                      </p>
+                      <p className="text-[11px] text-emerald-200/90">
+                        Passe en tête de file gratuitement
+                      </p>
+                    </div>
+                  </div>
+                  {onToggleUseLoyaltyPriority && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleUseLoyaltyPriority(!useLoyaltyPriority)}
+                      className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                        useLoyaltyPriority
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                          : 'border border-white/15 bg-white/5 text-zinc-300'
+                      }`}
+                    >
+                      {useLoyaltyPriority ? 'Activée' : 'Désactivée'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 text-zinc-300">
+                    <Award className="h-4 w-4 shrink-0 text-amber-300" />
+                    <span className="truncate">
+                      Fidélité <strong className="font-mono text-amber-300 tabular-nums">{loyalty.score}/{loyalty.threshold}</strong> · encore {loyalty.remaining} pour la priorité
+                    </span>
+                  </div>
+                  {onOpenLoyaltyModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenLoyaltyModal();
+                      }}
+                      className="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      Voir
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {showVipInput ? (
-            <div>
+            <div className="space-y-2">
               <label
                 htmlFor="quick-send-vip"
                 className="flex items-center gap-1.5 text-xs font-medium text-amber-300"
               >
                 <Ticket className="h-3.5 w-3.5" />
-                <span>Code VIP Comptoir (facultatif)</span>
+                <span>Code VIP Comptoir (cadeau DJ, facultatif)</span>
               </label>
               <input
                 id="quick-send-vip"
@@ -172,7 +241,7 @@ export const ClientRequestConfirmModal: React.FC<ClientRequestConfirmModalProps>
                   onPriorityCodeChange(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
                 }
                 placeholder="Ex : K7P2"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 font-mono text-sm uppercase tracking-widest text-amber-200 placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2 font-mono text-sm uppercase tracking-widest text-amber-200 placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
               />
             </div>
           ) : (
@@ -182,7 +251,7 @@ export const ClientRequestConfirmModal: React.FC<ClientRequestConfirmModalProps>
               className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-amber-300 cursor-pointer"
             >
               <Ticket className="h-3.5 w-3.5" />
-              <span>J’ai un code VIP Comptoir</span>
+              <span>J’ai un code cadeau du comptoir</span>
             </button>
           )}
 

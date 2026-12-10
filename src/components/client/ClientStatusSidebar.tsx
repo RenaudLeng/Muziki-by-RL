@@ -1,8 +1,13 @@
-import {Disc3, MapPin, MessageSquareQuote, Ticket, Timer, User, Users} from 'lucide-react';
+import {Award, CheckCircle2, Disc3, MapPin, MessageSquareQuote, Ticket, Timer, User, Users} from 'lucide-react';
 import React from 'react';
+import {ClientLoyaltySummary} from '../../services/clientRequestService';
 import {formatDuration} from '../../services/mizikiEngine';
 import {REACTION_META} from '../../services/venueExtensionsService';
-import {BarDocument, LiveReactionKind, TrackRequestDocument} from '../../types/miziki';
+import {
+  BarDocument,
+  LiveReactionKind,
+  TrackRequestDocument,
+} from '../../types/miziki';
 import {TrackArtwork} from '../TrackArtwork';
 
 interface ClientStatusSidebarProps {
@@ -22,10 +27,14 @@ interface ClientStatusSidebarProps {
   progressPct: number;
   hideNowPlayingOnMobile?: boolean;
   reactionCooldown?: boolean;
+  loyalty?: ClientLoyaltySummary;
+  useLoyaltyPriority?: boolean;
   onNicknameChange: (val: string) => void;
   onTableLabelChange?: (val: string) => void;
   onDedicationChange: (val: string) => void;
   onPriorityCodeChange?: (val: string) => void;
+  onToggleUseLoyaltyPriority?: (next: boolean) => void;
+  onOpenLoyaltyModal?: () => void;
   onSendReaction?: (kind: LiveReactionKind) => Promise<void>;
   onSaveNickname: (e: React.FormEvent) => Promise<void>;
   onCancelPending: () => Promise<void>;
@@ -48,10 +57,14 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   progressPct,
   hideNowPlayingOnMobile = false,
   reactionCooldown = false,
+  loyalty,
+  useLoyaltyPriority = true,
   onNicknameChange,
   onTableLabelChange,
   onDedicationChange,
   onPriorityCodeChange,
+  onToggleUseLoyaltyPriority,
+  onOpenLoyaltyModal,
   onSendReaction,
   onSaveNickname,
   onCancelPending,
@@ -220,6 +233,74 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
           />
         </div>
 
+        {loyalty?.enabled && (
+          <div className="mt-4 border-t border-white/10 pt-4">
+            <div className="rounded-xl border border-white/10 bg-black/80 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Award
+                    className={`h-4 w-4 shrink-0 ${
+                      loyalty.unlocked ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  />
+                  <span>
+                    {loyalty.unlocked ? 'Statut Habitué débloqué' : 'Fidélité · Pass Habitué'}
+                  </span>
+                </span>
+                <span className="font-mono text-xs font-bold text-amber-300 tabular-nums">
+                  {loyalty.score}/{loyalty.threshold}
+                </span>
+              </div>
+
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    loyalty.unlocked ? 'bg-emerald-500' : 'bg-amber-400'
+                  }`}
+                  style={{width: `${loyalty.progressPct}%`}}
+                />
+              </div>
+
+              {loyalty.unlocked ? (
+                <div className="mt-2.5 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Passage prioritaire gratuit activé</span>
+                  </span>
+                  {onToggleUseLoyaltyPriority && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleUseLoyaltyPriority(!useLoyaltyPriority)}
+                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                        useLoyaltyPriority
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                          : 'border border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {useLoyaltyPriority ? 'Priorité ON' : 'Priorité OFF'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-zinc-400">
+                    Encore {loyalty.remaining} participation{loyalty.remaining > 1 ? 's' : ''} pour débloquer la priorité.
+                  </p>
+                  {onOpenLoyaltyModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenLoyaltyModal}
+                      className="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      Détails
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {onPriorityCodeChange && (
           <div className="mt-4 border-t border-white/10 pt-4">
             <label
@@ -227,7 +308,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
               className="flex items-center gap-2 text-xs font-medium text-amber-300"
             >
               <Ticket className="h-3.5 w-3.5" />
-              <span>Code VIP Comptoir (coupe-file, facultatif)</span>
+              <span>Code VIP Comptoir (cadeau DJ, facultatif)</span>
             </label>
             <input
               id="client-priority-code"

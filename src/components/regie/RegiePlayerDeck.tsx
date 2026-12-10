@@ -214,15 +214,20 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
                   type="button"
                   onClick={() => void onAdvance(false)}
                   disabled={!canStartPlayback}
+                  title="Lancer la lecture (touche Espace)"
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <Play className="h-4 w-4" />
                   <span>Lancer</span>
+                  <kbd className="hidden rounded border border-white/25 bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/90 md:inline">
+                    Espace
+                  </kbd>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void toggleTrackPlayPause({barId, currentTrack})}
+                  title="Lecture / Pause (touche Espace)"
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer whitespace-nowrap"
                 >
                   {currentTrack.status === 'playing' ? (
@@ -236,16 +241,23 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
                       <span>Reprendre</span>
                     </>
                   )}
+                  <kbd className="hidden rounded border border-white/25 bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/90 md:inline">
+                    Espace
+                  </kbd>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => void onAdvance(false)}
+                title="Morceau suivant (touche N)"
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-white hover:bg-white/10 cursor-pointer whitespace-nowrap"
               >
                 <SkipForward className="h-4 w-4" />
                 <span>Suivant</span>
+                <kbd className="hidden rounded border border-white/15 bg-black/50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400 md:inline">
+                  N
+                </kbd>
               </button>
 
               <button

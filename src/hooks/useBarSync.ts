@@ -24,7 +24,6 @@ import {
   QueueItemDocument,
   QueueVoteDocument,
   TrackRequestDocument,
-  VipPassRequestDocument,
 } from '../types/miziki';
 
 function timestampToMs(ts: unknown): number {
@@ -53,7 +52,6 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
   const [duel, setDuel] = useState<BarDuelExtension | null>(null);
   const [myDuelVote, setMyDuelVote] = useState<'A' | 'B' | null>(null);
   const [reactions, setReactions] = useState<LiveReactionDocument[]>([]);
-  const [myVipRequests, setMyVipRequests] = useState<VipPassRequestDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
@@ -103,7 +101,6 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       setPromos(null);
       setDuel(null);
       setReactions([]);
-      setMyVipRequests([]);
       return;
     }
 
@@ -228,22 +225,6 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       }
     );
 
-    const unsubMyVip = onSnapshot(
-      query(
-        collection(db, 'bars', barId, 'vipRequests'),
-        where('barId', '==', barId),
-        where('uid', '==', uid)
-      ),
-      (snap) => {
-        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as VipPassRequestDocument));
-        list.sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
-        setMyVipRequests(list);
-      },
-      () => {
-        // Non-blocking until vipRequests rules are deployed
-      }
-    );
-
     return () => {
       unsubQueue();
       unsubLib();
@@ -254,7 +235,6 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
       unsubPromos();
       unsubDuel();
       unsubReactions();
-      unsubMyVip();
     };
   }, [barId, uid, barLoading, barNotFound, bar?.slug]);
 
@@ -295,7 +275,6 @@ export function useBarPublicSync(barId: string, uid: string | null, authReady = 
     duel,
     myDuelVote,
     reactions,
-    myVipRequests,
     syncConnected,
   };
 }
@@ -320,7 +299,6 @@ export function useBarRegieSync(
     barId ? loadLocalAmbientSchedule(barId) : null
   );
   const [priorityPasses, setPriorityPasses] = useState<PriorityPassDocument[]>([]);
-  const [vipRequests, setVipRequests] = useState<VipPassRequestDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
 
   useEffect(() => {
@@ -370,7 +348,6 @@ export function useBarRegieSync(
       setPromos(null);
       setDuel(null);
       setPriorityPasses([]);
-      setVipRequests([]);
       return;
     }
 
@@ -508,22 +485,6 @@ export function useBarRegieSync(
       }
     );
 
-    const unsubVipRequests = onSnapshot(
-      query(
-        collection(db, 'bars', barId, 'vipRequests'),
-        where('barId', '==', barId),
-        where('ownerUid', '==', barOwnerUid)
-      ),
-      (snap) => {
-        const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as VipPassRequestDocument));
-        list.sort((a, b) => timestampToMs(b.createdAt) - timestampToMs(a.createdAt));
-        setVipRequests(list);
-      },
-      () => {
-        // Non-blocking fallback
-      }
-    );
-
     return () => {
       unsubReqs();
       unsubQueue();
@@ -536,7 +497,6 @@ export function useBarRegieSync(
       unsubDuel();
       unsubSchedule();
       unsubPasses();
-      unsubVipRequests();
     };
   }, [barId, operatorUid, barOwnerUid, isOwnedBar]);
 
@@ -554,7 +514,6 @@ export function useBarRegieSync(
     duel,
     schedule,
     priorityPasses,
-    vipRequests,
     syncConnected,
   };
 }

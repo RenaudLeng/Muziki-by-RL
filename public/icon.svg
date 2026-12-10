@@ -1,6 +1,97 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#000000" stroke="#DC2626" stroke-opacity="0.5" stroke-width="2" />
-  <path d="M16 44V20h12c5.5 0 9 3 9 7.8 0 3.7-2.2 6.3-5.8 7.3L38 44h-7l-6-8h-3v8h-6Zm6-13h5.4c2.2 0 3.6-1.1 3.6-3s-1.4-3-3.6-3H22v6Z" fill="#FFFFFF" />
-  <path d="M40 20h6v18h9v6H40V20Z" fill="#EF0000" />
-  <path d="M27 25.5l5 2.9-5 2.9v-5.8Z" fill="#EF0000" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="76 80 360 360" width="512" height="512">
+  <defs>
+    <style>
+      @font-face {
+        font-family: 'Yellowtail';
+        font-style: normal;
+        font-weight: 400;
+        src: url(data:font/woff2;base64,d09GMgABAAAAAATIAAwAAAAAB7wAAAR5AAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhYGVgBUEQgKhWCEbQsOAAE2AiQDGAQgBYUAByAbZgbIxAdwW/9GtHphxawCowPFirMSvUi43+xHI5eR0110738up11i4XweaEjhGr9rrU+tMQAXYCI3MBoLOMB8W+CSZXgV1uYyhf5dDgKADJqPA0I28mNKzgziT/ABfiDfwDkJe7WIy6CRM2KSk8+dHtAA7oIrA95OeY3JoxAHEuMFjd8asUV4iNMiWv6By3klE5qCu2jKFDzELf4LETjggUQ2WtCG8SwL1FjYm+xGdhprYCmWAQ8JlkXKeRDEyoMQ/MxjgEinWHhUE3HAW+aIyWTFBDuND31DN0RoVZeb6FFvlAt0QwQx+7GKVt4pGdCFDBHa+49V96XUQspCTw1Co3ygZO43GoKPSv9bqjG9I12p0ustltsZDIYJGlqnZaTU0rEaU5rWDWkZRruLvzeGOqsp+XfFgOUKaCgmlpFSRSmL5P//r9VPt2A+r56+WL948XI9tRQY+ODD3GZOUztpWkkrB6WHVcvP66XUXI3pGlqiG9q2b9W+aevMV9D0mhWm/465kSTRaRkmlVFRx6mdmh1Bd5SbVbdjIaUa+kjNDd3/Hm+Z1oL5G9Rre/otNfFFTtd02XlBMdrz+yLkC2LjRzrWTWlUGsWnBjnyw8fdnHJxx+k9bOfdpUXPfaapLKJcXLd9Jzv9yj63wGiiwOl0dprdSFn9upz83qsd3w9svnHJxSbcwvNs+KtR5sVJq3f+E6huNjt9hxrjzP013MUNPv9mhLf0qseOao+2+Spx/t6+wq9+cPysnpbOjrMda00os4KS0cWxFvKnBtclj/4OtXGqqIsJrhxlZI1si6/7HNOcBRG9nqYpnknL7tzw/m7J0RebRhLGwgSH17+3ZtsrXnNyA6OXEBUNv6dEDWgbPPMutfxUoHw267hs5LiY8sP755TEpitmb9qf++nJCFPvIuf0K+7ogmRy0sgyrmlQdGm5Tfdt7mwLTqKHd1Lgk41FLZvEP1pWx3EMVueyzT3iUgU+lVGRL9fOz+93VCpDFeX/r+pvWE09QUqX9TtBYtx/1SZRb0VSUVfwWPqVmyntoPeJm99kX/XiTuEhnhQ9mxziy8JDX/XYIpr1TfZFLe58jo0ChJVYym8VyNk8YjYknJfsEOc6+4XUKsD3EIICD8UlVG8OcHK/EGVvVAdPDBBVOGKLCZhig5gDYywScxGDZjEPLkjy8UGqat4gUHYBStGAdrSjC2PQh1q08JK+KEADmtCfqEUvitVDeqFGC7rQCRJ+8IM/5On6AJDs0sgh9EePRBEyoUIOIhcfUhtJNiTy/G6MQ2+iCc3oE1s9UA9PkAhYls0fJOowDiQSCFB7DMyAvKU8FLZADU+NgRptJEOSWhgPEvFQi0oodqA2h3o0WzxykQwl0uGJgPgtzZMbAHUNG6C+vsxoNGAUiRy96W21qEM7GkCiH50YZaVI9KG5LeeJbrK+BgGXhyTaF8cGdMYoh2QZtj50IwIKKDDGX5SjllG2HF3oRRMUyg2dooYCWUhHIpKRg0Ikw3cJkAMjHWjHv2ATy4MnPAAA) format('woff2');
+      }
+    </style>
+    <radialGradient id="rlm-discShade" cx="44%" cy="38%" r="58%">
+      <stop offset="0%" stop-color="#2b2b30" />
+      <stop offset="60%" stop-color="#111114" />
+      <stop offset="100%" stop-color="#040405" />
+    </radialGradient>
+    <linearGradient id="rlm-discSheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.04" />
+      <stop offset="52%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="rlm-metalR" x1="0.1" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="46%" stop-color="#e4e4e7" />
+      <stop offset="72%" stop-color="#a1a1aa" />
+      <stop offset="100%" stop-color="#f4f4f5" />
+    </linearGradient>
+    <linearGradient id="rlm-redL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff5a67" />
+      <stop offset="42%" stop-color="#ef1e32" />
+      <stop offset="100%" stop-color="#8f0d1b" />
+    </linearGradient>
+    <linearGradient id="rlm-swooshRed" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff4d5a" />
+      <stop offset="55%" stop-color="#dc1428" />
+      <stop offset="100%" stop-color="#7f0b17" />
+    </linearGradient>
+    <linearGradient id="rlm-goldMiziki" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#fff3b0" />
+      <stop offset="38%" stop-color="#f4c95d" />
+      <stop offset="72%" stop-color="#c9932b" />
+      <stop offset="100%" stop-color="#f7dc88" />
+    </linearGradient>
+    <filter id="rlm-neonRed" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="4.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="rlm-softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#000000" flood-opacity="0.7" />
+    </filter>
+    <clipPath id="rlm-discClip">
+      <circle cx="256" cy="236" r="126" />
+    </clipPath>
+  </defs>
+
+  <rect x="76" y="80" width="360" height="360" rx="56" fill="#000000" />
+
+  <g clip-path="url(#rlm-discClip)">
+    <circle cx="256" cy="236" r="126" fill="url(#rlm-discShade)" />
+    <polygon points="120,100 282,100 246,372 120,372" fill="url(#rlm-discSheen)" />
+    <g fill="none" stroke="#52525b" stroke-width="1.6" opacity="0.55">
+      <circle cx="256" cy="236" r="112" stroke-dasharray="145 40 90 35" />
+      <circle cx="256" cy="236" r="97" stroke-dasharray="120 45 75 40" />
+      <circle cx="256" cy="236" r="82" stroke-dasharray="95 35 65 45" />
+      <circle cx="256" cy="236" r="67" stroke-dasharray="70 30" />
+    </g>
+  </g>
+
+  <g filter="url(#rlm-neonRed)">
+    <path d="M 124 274 A 136 136 0 1 1 386 278" fill="none" stroke="#ff2238" stroke-width="5.5" stroke-linecap="round" />
+    <path d="M 134 268 A 126 126 0 0 1 378 268" fill="none" stroke="#ff7582" stroke-width="1.6" opacity="0.7" />
+  </g>
+
+  <path d="M 184 202 C 118 228 96 286 134 322 C 154 340 190 340 226 324 C 186 330 156 322 146 302 C 134 276 150 232 184 202 Z" fill="url(#rlm-swooshRed)" filter="url(#rlm-neonRed)" />
+  <path d="M 294 186 C 362 178 408 214 398 266 C 392 296 374 316 352 328 C 372 308 382 284 384 258 C 386 218 354 192 294 186 Z" fill="url(#rlm-swooshRed)" filter="url(#rlm-neonRed)" />
+
+  <g fill="url(#rlm-redL)" filter="url(#rlm-softShadow)">
+    <circle cx="315" cy="252" r="3.4" />
+    <rect x="325" y="232" width="6.5" height="42" rx="3.25" />
+    <rect x="338" y="220" width="6.5" height="62" rx="3.25" />
+    <rect x="351" y="210" width="6.5" height="78" rx="3.25" />
+    <rect x="364" y="226" width="6.5" height="50" rx="3.25" />
+    <rect x="376" y="242" width="5.5" height="24" rx="2.75" />
+  </g>
+
+  <g filter="url(#rlm-softShadow)">
+    <path d="M 152 260 C 152 248 162 240 176 240 L 172 324 L 142 324 Z" fill="url(#rlm-metalR)" />
+    <path d="M 134 192 L 222 192 C 258 192 274 211 269 239 C 265 262 248 275 224 279 L 258 324 L 218 324 L 182 276 L 185 256 L 208 256 C 225 256 235 248 237 236 C 239 224 230 217 212 217 L 160 217 Z" fill="url(#rlm-metalR)" />
+  </g>
+
+  <polygon points="192,223 224,238 192,253" fill="#ff1f36" filter="url(#rlm-neonRed)" />
+  <path d="M 278 192 L 315 192 L 298 292 L 378 292 L 366 324 L 256 324 Z" fill="url(#rlm-redL)" filter="url(#rlm-softShadow)" />
+
+  <text x="256" y="416" text-anchor="middle" fill="url(#rlm-goldMiziki)" font-family="'Yellowtail', cursive" font-size="78" letter-spacing="1">Miziki</text>
 </svg>

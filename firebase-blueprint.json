@@ -27,7 +27,7 @@
         },
         "configuration": {
           "type": "object",
-          "description": "Queue, playback fairness, TV dedication visibility (tvShowDedications), optional waiter/table WhatsApp phone (whatsappOrderPhone), and optional Mobile Money VIP pass settings (mobileMoneyProvider, mobileMoneyNumber, vipPassPriceLabel)."
+          "description": "Queue, playback fairness, TV dedication visibility (tvShowDedications), optional waiter/table WhatsApp phone (whatsappOrderPhone), and loyalty Habitué priority settings (loyaltyVipEnabled, loyaltyVipThreshold)."
         },
         "publicState": {
           "type": "object",
@@ -110,6 +110,16 @@
         },
         "cooldownUntilMs": {
           "type": "number"
+        },
+        "visitDaysCount": {
+          "type": "number"
+        },
+        "playedTracksCount": {
+          "type": "number"
+        },
+        "lastVisitAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
@@ -862,65 +872,6 @@
         }
       },
       "required": ["barId", "ownerUid", "code", "label", "used", "createdAt", "updatedAt"]
-    },
-    "VipPassRequest": {
-      "title": "VipPassRequest",
-      "description": "Mobile Money (Airtel Money or Moov Money) priority pass payment verification request submitted by a client.",
-      "type": "object",
-      "properties": {
-        "barId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "uid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "clientName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "tableLabel": {
-          "type": "string",
-          "maxLength": 24
-        },
-        "operator": {
-          "type": "string",
-          "enum": ["airtel", "moov"]
-        },
-        "paymentRef": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 40
-        },
-        "status": {
-          "type": "string",
-          "enum": ["pending", "approved", "rejected"]
-        },
-        "approvedCode": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 12,
-          "pattern": "^[A-Z0-9]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["barId", "ownerUid", "uid", "clientName", "operator", "paymentRef", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -983,10 +934,6 @@
     "/bars/{barId}/priorityPasses/{passId}": {
       "schema": { "$ref": "#/entities/PriorityPass" },
       "description": "Counter VIP priority pass codes."
-    },
-    "/bars/{barId}/vipRequests/{vipRequestId}": {
-      "schema": { "$ref": "#/entities/VipPassRequest" },
-      "description": "Client Mobile Money VIP pass requests awaiting DJ/manager approval."
     },
     "/superadmins/{uid}": {
       "schema": { "$ref": "#/entities/SuperAdmin" },

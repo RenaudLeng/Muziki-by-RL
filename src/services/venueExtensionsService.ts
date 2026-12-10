@@ -19,9 +19,7 @@ import {
   EveningSummaryReport,
   HistoryEntryDocument,
   LiveReactionKind,
-  MobileMoneyOperator,
   PriorityPassDocument,
-  VipPassRequestDocument,
 } from '../types/miziki';
 
 export const REACTION_META: Record<
@@ -536,109 +534,6 @@ export async function deletePriorityPass(params: {
       error,
       OperationType.DELETE,
       `bars/${params.barId}/priorityPasses/${params.code}`
-    );
-  }
-}
-
-export async function submitVipPassRequest(params: {
-  barId: string;
-  ownerUid: string;
-  uid: string;
-  clientName: string;
-  tableLabel?: string;
-  operator: MobileMoneyOperator;
-  paymentRef: string;
-}): Promise<string> {
-  const cleanName = params.clientName.trim().slice(0, 40) || 'Invité';
-  const cleanTable = (params.tableLabel || '').trim().slice(0, 24);
-  const cleanRef = params.paymentRef.trim().toUpperCase().slice(0, 40);
-  if (cleanRef.length < 3) {
-    throw new Error('Indiquez la référence de transaction (minimum 3 caractères).');
-  }
-
-  const vipReqId = `vip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const ref = doc(db, 'bars', params.barId, 'vipRequests', vipReqId);
-  const payload: Record<string, unknown> = {
-    barId: params.barId,
-    ownerUid: params.ownerUid,
-    uid: params.uid,
-    clientName: cleanName,
-    operator: params.operator,
-    paymentRef: cleanRef,
-    status: 'pending',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  if (cleanTable) {
-    payload.tableLabel = cleanTable;
-  }
-
-  try {
-    await setDoc(ref, payload);
-    return vipReqId;
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      `bars/${params.barId}/vipRequests/${vipReqId}`
-    );
-  }
-}
-
-export async function approveVipPassRequest(params: {
-  barId: string;
-  ownerUid: string;
-  vipRequest: VipPassRequestDocument;
-}): Promise<string> {
-  const code = generatePriorityCode();
-  const operatorLabel = params.vipRequest.operator === 'airtel' ? 'Airtel' : 'Moov';
-  const passLabel = `${operatorLabel} · ${params.vipRequest.clientName}`.slice(0, 40);
-
-  const passRef = doc(db, 'bars', params.barId, 'priorityPasses', code);
-  const vipReqRef = doc(db, 'bars', params.barId, 'vipRequests', params.vipRequest.id);
-
-  try {
-    const batch = writeBatch(db);
-    batch.set(passRef, {
-      barId: params.barId,
-      ownerUid: params.ownerUid,
-      code,
-      label: passLabel,
-      used: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    batch.update(vipReqRef, {
-      status: 'approved',
-      approvedCode: code,
-      updatedAt: serverTimestamp(),
-    });
-    await batch.commit();
-    return code;
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      `bars/${params.barId}/vipRequests/${params.vipRequest.id}`
-    );
-  }
-}
-
-export async function rejectVipPassRequest(params: {
-  barId: string;
-  vipRequestId: string;
-}): Promise<void> {
-  const vipReqRef = doc(db, 'bars', params.barId, 'vipRequests', params.vipRequestId);
-  try {
-    await updateDoc(vipReqRef, {
-      status: 'rejected',
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.UPDATE,
-      `bars/${params.barId}/vipRequests/${params.vipRequestId}`
     );
   }
 }

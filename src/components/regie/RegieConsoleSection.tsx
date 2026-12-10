@@ -2,6 +2,8 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BellOff,
+  BellRing,
   Check,
   CheckCheck,
   HardDrive,
@@ -11,6 +13,7 @@ import {
   MessageSquareQuote,
   Moon,
   Play,
+  SlidersHorizontal,
   Ticket,
   Trash2,
   Users,
@@ -24,7 +27,12 @@ import {
   removeQueueItem,
   swapQueueOrder,
 } from '../../services/regieQueueService';
-import {BarDocument, QueueItemDocument, TrackRequestDocument} from '../../types/miziki';
+import {EVENING_PROFILES, EveningProfilePreset} from '../../services/venueExtensionsService';
+import {
+  BarDocument,
+  QueueItemDocument,
+  TrackRequestDocument,
+} from '../../types/miziki';
 
 interface RegieConsoleSectionProps {
   barId: string;
@@ -35,6 +43,9 @@ interface RegieConsoleSectionProps {
   storedAudioIds?: Set<string>;
   closingEvening?: boolean;
   showTvDedications?: boolean;
+  djBeepEnabled?: boolean;
+  onToggleDjBeep?: () => void;
+  onApplyEveningProfile?: (profile: EveningProfilePreset) => Promise<void>;
   onToggleTvDedications?: () => void;
   onAcceptRequest: (req: TrackRequestDocument, startImmediately?: boolean) => Promise<void>;
   onAcceptAllPending: () => Promise<void>;
@@ -52,6 +63,9 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
   storedAudioIds,
   closingEvening = false,
   showTvDedications = true,
+  djBeepEnabled = false,
+  onToggleDjBeep,
+  onApplyEveningProfile,
   onToggleTvDedications,
   onAcceptRequest,
   onAcceptAllPending,
@@ -64,10 +78,24 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
   const [tvDraft, setTvDraft] = useState(bar.configuration.tvAnnouncement || '');
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
   const [sortingByLikes, setSortingByLikes] = useState(false);
+  const [busyProfileId, setBusyProfileId] = useState<string | null>(null);
+  const [appliedProfileNotice, setAppliedProfileNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setTvDraft(bar.configuration.tvAnnouncement || '');
   }, [bar.configuration.tvAnnouncement]);
+
+  const handleProfileClick = async (profile: EveningProfilePreset) => {
+    if (!onApplyEveningProfile || busyProfileId) return;
+    setBusyProfileId(profile.id);
+    try {
+      await onApplyEveningProfile(profile);
+      setAppliedProfileNotice(profile.label);
+      window.setTimeout(() => setAppliedProfileNotice(null), 2200);
+    } finally {
+      setBusyProfileId(null);
+    }
+  };
 
   const handleSaveQuickAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,6 +180,26 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
           )}
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onToggleDjBeep && (
+              <button
+                type="button"
+                onClick={onToggleDjBeep}
+                title="Bip discret sur cet appareil lorsqu’une nouvelle demande arrive"
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  djBeepEnabled
+                    ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                    : 'border-white/15 bg-black text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                {djBeepEnabled ? (
+                  <BellRing className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <BellOff className="h-3.5 w-3.5 text-zinc-400" />
+                )}
+                <span>{djBeepEnabled ? 'Bip demande : ON' : 'Bip demande : OFF'}</span>
+              </button>
+            )}
+
             {onToggleTvDedications && (
               <button
                 type="button"
@@ -203,6 +251,50 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                 )}
               </>
             )}
+          </div>
+        </section>
+      )}
+
+      {/* 1-Click Evening Profiles */}
+      {onApplyEveningProfile && (
+        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <SlidersHorizontal className="h-4 w-4 text-red-400" />
+              <span>Profils de soirée en 1 clic</span>
+            </div>
+            {appliedProfileNotice && (
+              <span className="text-xs font-medium text-emerald-400">
+                Profil « {appliedProfileNotice} » activé
+              </span>
+            )}
+          </div>
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+            {EVENING_PROFILES.map((profile) => {
+              const isMatch =
+                bar.configuration.maxTrackDurationSec === profile.patch.maxTrackDurationSec &&
+                bar.configuration.cooldownSec === profile.patch.cooldownSec &&
+                bar.configuration.volume === profile.patch.volume &&
+                bar.configuration.queueOpen === profile.patch.queueOpen;
+              return (
+                <button
+                  key={profile.id}
+                  type="button"
+                  disabled={Boolean(busyProfileId)}
+                  onClick={() => void handleProfileClick(profile)}
+                  className={`flex min-h-[54px] flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                    isMatch
+                      ? 'border-red-500/70 bg-red-950/30 text-white'
+                      : 'border-white/10 bg-black text-zinc-200 hover:border-white/25'
+                  }`}
+                >
+                  <span className="text-xs font-bold text-white">{profile.label}</span>
+                  <span className="mt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+                    {profile.subtitle}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}
