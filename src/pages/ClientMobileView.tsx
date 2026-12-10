@@ -28,11 +28,12 @@ import {
 import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {PWAInstallButton} from '../components/PWAInstallButton';
-import {SessionClosedScene} from '../components/SessionClosedScene';
 import {TrackArtwork} from '../components/TrackArtwork';
+import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   cancelClientRequest,
   submitClientRequest,
@@ -69,6 +70,7 @@ interface ClientMobileViewProps {
 type ClientTab = 'local' | 'youtube' | 'queue' | 'status';
 
 export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit}) => {
+  const isOnline = useOnlineStatus();
   const {user, authReady, anonymousBlocked, authError, firebaseOnline, signInGoogle} =
     useAuthSession(true);
   const {
@@ -709,97 +711,91 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({barId, onExit
     }
   };
 
+  if (!isOnline && !bar) {
+    return (
+      <UnexpectedStateScreen
+        variant="offline"
+        eyebrow="Réseau indisponible"
+        title="Connexion internet coupée"
+        description="Impossible de joindre la file d’attente pour le moment. Vérifiez le Wi-Fi du lieu ou vos données mobiles."
+        primaryAction={{
+          label: 'Réessayer',
+          onClick: () => window.location.reload(),
+          icon: 'retry',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
+    );
+  }
+
   if (barLoading) {
     return <VenueLoadingScreen label="Connexion à la salle..." />;
   }
 
   if (authReady && !user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
-        <BrandMark size="lg" />
-        <div className="mt-6 w-full max-w-md rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-6 text-left">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
-            <div>
-              <h1 className="font-display text-lg font-bold text-white text-balance">
-                Connexion requise pour accéder à la salle
-              </h1>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">
-                {anonymousBlocked
-                  ? 'L’accès invité anonyme n’est pas encore activé dans Firebase Console. Connectez-vous avec Google pour rejoindre la file d’attente.'
-                  : 'Connectez-vous pour rejoindre la file d’attente musicale de cet établissement.'}
-              </p>
-            </div>
-          </div>
-          {authError && (
-            <p className="mt-3 rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-              {authError}
-            </p>
-          )}
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => void signInGoogle()}
-              className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-            >
-              Continuer avec Google
-            </button>
-            <button
-              type="button"
-              onClick={onExit}
-              className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
-            >
-              Retour à l’accueil
-            </button>
-          </div>
-        </div>
-      </div>
+      <UnexpectedStateScreen
+        variant="auth_required"
+        eyebrow="Accès salle"
+        title="Connexion requise pour accéder à la salle"
+        description={
+          anonymousBlocked
+            ? 'L’accès invité anonyme n’est pas encore activé dans Firebase Console. Connectez-vous avec Google pour rejoindre la file d’attente.'
+            : 'Connectez-vous pour rejoindre la file d’attente musicale de cet établissement.'
+        }
+        detailBox={authError}
+        primaryAction={{
+          label: 'Continuer avec Google',
+          onClick: () => void signInGoogle(),
+          icon: 'login',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 
   if (barNotFound || !bar) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
-        <BrandMark size="lg" />
-        <SessionClosedScene variant="client" />
-        <h1 className="mt-5 font-display text-2xl font-bold text-white text-balance">
-          Session musicale non ouverte
-        </h1>
-        <p className="mt-2 max-w-sm text-sm text-zinc-400">
-          L’établissement n’a pas encore activé sa file d’attente. Demandez au gérant d’ouvrir la Régie DJ.
-        </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="mt-6 min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-        >
-          Retour à l’accueil
-        </button>
-      </div>
+      <UnexpectedStateScreen
+        variant="session_closed"
+        sceneVariant="client"
+        title="Session musicale non ouverte"
+        description="L’établissement n’a pas encore activé sa file d’attente. Demandez au gérant d’ouvrir la Régie DJ."
+        primaryAction={{
+          label: 'Actualiser la salle',
+          onClick: () => window.location.reload(),
+          icon: 'retry',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 
   if (bar.suspended) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-6 text-center">
-        <BrandMark size="lg" />
-        <div className="mt-6 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-red-500/30 bg-red-950/30 text-red-400">
-          <AlertTriangle className="h-6 w-6" />
-        </div>
-        <h1 className="mt-4 font-display text-2xl font-bold text-white">
-          Salle temporairement suspendue
-        </h1>
-        <p className="mt-2 max-w-sm text-sm text-zinc-400">
-          L’espace musical de <span className="font-semibold text-white">{bar.name}</span> est suspendu par RL-Services Inc.
-        </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="mt-6 min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-        >
-          Retour à l’accueil
-        </button>
-      </div>
+      <UnexpectedStateScreen
+        variant="suspended"
+        eyebrow="Diffusion interrompue"
+        title="Salle temporairement suspendue"
+        description={`L’espace musical de ${bar.name} est temporairement suspendu par RL-Services Inc.`}
+        primaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 

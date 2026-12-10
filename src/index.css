@@ -46,9 +46,63 @@
   background: rgba(239, 68, 68, 0.6);
 }
 
+.rlm-arch-glow {
+  animation: rlmArchPulse 2.8s ease-in-out infinite;
+}
+
+.rlm-grooves {
+  transform-origin: 256px 236px;
+  animation: rlmVinylTurn 18s linear infinite;
+}
+
+.rlm-play-btn {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rlmPlayBeat 1.8s ease-in-out infinite;
+}
+
+.rlm-eq-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: rlmEqDance 1.05s ease-in-out infinite;
+}
+
+.rlm-eq-1 { animation-delay: 0.05s; }
+.rlm-eq-2 { animation-delay: 0.25s; }
+.rlm-eq-3 { animation-delay: 0.1s; }
+.rlm-eq-4 { animation-delay: 0.35s; }
+.rlm-eq-5 { animation-delay: 0.18s; }
+
+@keyframes rlmArchPulse {
+  0%, 100% { opacity: 0.84; }
+  50% { opacity: 1; }
+}
+
+@keyframes rlmVinylTurn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rlmPlayBeat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes rlmEqDance {
+  0%, 100% { transform: scaleY(0.55); }
+  50% { transform: scaleY(1.12); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .rlm-arch-glow,
+  .rlm-grooves,
+  .rlm-play-btn,
+  .rlm-eq-bar {
+    animation: none !important;
   }
 
   *, *::before, *::after {

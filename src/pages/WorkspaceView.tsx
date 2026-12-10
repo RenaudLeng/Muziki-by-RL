@@ -8,7 +8,6 @@ import {
   LogOut,
   MonitorPlay,
   QrCode,
-  ShieldAlert,
   Sliders,
   Smartphone,
 } from 'lucide-react';
@@ -19,6 +18,7 @@ import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
+import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {formatAccountLabel} from '../lib/firebase';
 import {
@@ -182,6 +182,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
     }
   };
 
+  if (isManagerSignedIn && staffAccount && !staffAccount.active) {
+    return (
+      <UnexpectedStateScreen
+        variant="account_disabled"
+        eyebrow="Accès suspendu"
+        title="Compte gérant désactivé"
+        description={`L’accès pour ${staffAccount.username} a été suspendu par le SuperAdmin. Contactez l’administrateur pour le réactiver.`}
+        primaryAction={{
+          label: 'Se déconnecter',
+          onClick: () => void signOutUser(),
+          icon: 'logout',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-black text-zinc-100">
       <header className="sticky top-0 z-40 border-b border-white/10 bg-black/95 backdrop-blur-md">
@@ -333,24 +354,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
                 </button>
               </div>
             </div>
-          </section>
-        ) : staffAccount && !staffAccount.active ? (
-          <section className="mt-8 max-w-lg rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-6 sm:p-8">
-            <div className="flex items-center gap-3 text-red-400">
-              <ShieldAlert className="h-6 w-6 shrink-0" />
-              <h2 className="font-display text-lg font-bold text-white">Compte désactivé</h2>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-300">
-              L’accès pour <strong className="text-white">{staffAccount.username}</strong> a été suspendu par le SuperAdmin. Contactez l’administrateur pour le réactiver.
-            </p>
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/5 cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>Se déconnecter</span>
-            </button>
           </section>
         ) : loadingBar ? (
           <p className="mt-8 text-sm text-zinc-400">Chargement de votre salle...</p>

@@ -6,14 +6,16 @@ import {
   FlaskConical,
   HelpCircle,
   Lock,
+  Music2,
   Radio,
   ShieldCheck,
   Sliders,
   Smartphone,
+  UserCog,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
-import {HeroMusicCartoonScene} from '../components/HeroMusicCartoonScene';
+import {HeroGabonShowcase} from '../components/HeroGabonShowcase';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {WiringManualSection} from '../components/WiringManualSection';
 import {
@@ -132,7 +134,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               onClick={handleOpenManagerWorkspace}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-red-950/50 transition-colors hover:bg-red-500 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
             >
-              <Sliders className="h-3.5 w-3.5 shrink-0" />
+              <UserCog className="h-3.5 w-3.5 shrink-0" />
               <span>{isManagerSignedIn ? 'Mon espace' : 'Gérant'}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             </button>
@@ -214,7 +216,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 onClick={handleOpenClientDirect}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-red-500 sm:w-auto whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Smartphone className="h-4 w-4" />
+                <Music2 className="h-4 w-4" />
                 <span>Choisir un morceau</span>
               </button>
 
@@ -223,7 +225,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 onClick={handleOpenManagerWorkspace}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-5 py-3 text-sm font-semibold text-zinc-100 transition-colors hover:border-red-500/50 hover:text-white sm:w-auto whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Sliders className="h-4 w-4 text-red-500" />
+                <UserCog className="h-4 w-4 text-red-500" />
                 <span>{isManagerSignedIn ? 'Ouvrir la Régie' : 'Espace Gérant'}</span>
               </button>
 
@@ -239,7 +241,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
           </div>
 
           <div className="lg:col-span-5">
-            <HeroMusicCartoonScene />
+            <HeroGabonShowcase />
           </div>
         </section>
 
@@ -425,7 +427,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                 onClick={handleOpenManagerWorkspace}
                 className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-black px-5 py-3 text-sm font-semibold text-white hover:border-red-500/50 whitespace-nowrap cursor-pointer"
               >
-                <Sliders className="h-4 w-4 text-red-500" />
+                <UserCog className="h-4 w-4 text-red-500" />
                 <span>Espace Gérant</span>
               </button>
             </div>

@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   Disc3,
   Flame,
   Heart,
@@ -18,12 +17,13 @@ import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {QRCodeSVG} from 'qrcode.react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
-import {SessionClosedScene} from '../components/SessionClosedScene';
 import {TrackArtwork} from '../components/TrackArtwork';
+import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {YouTubePlayer} from '../components/YouTubePlayer';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
 import {computeElapsedSec, DEFAULT_VENUE_SLUG, formatDuration} from '../services/mizikiEngine';
 import {
@@ -50,6 +50,7 @@ function getCreatedAtMs(ts: unknown): number {
 }
 
 export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
+  const isOnline = useOnlineStatus();
   const {user, authReady, anonymousBlocked, authError, signInGoogle} = useAuthSession(true);
   const {
     bar,
@@ -160,95 +161,91 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({barId, onExit}) => {
     totalDuelVotes > 0 ? Math.round(((duel?.votesA || 0) / totalDuelVotes) * 100) : 50;
   const pctB = totalDuelVotes > 0 ? 100 - pctA : 50;
 
+  if (!isOnline && !bar) {
+    return (
+      <UnexpectedStateScreen
+        variant="offline"
+        eyebrow="Écran TV · Hors ligne"
+        title="Connexion internet coupée"
+        description="L’écran TV ne parvient pas à joindre la salle. Vérifiez le Wi-Fi du téléviseur ou relancez l’affichage."
+        primaryAction={{
+          label: 'Réessayer',
+          onClick: () => window.location.reload(),
+          icon: 'retry',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
+    );
+  }
+
   if (barLoading) {
     return <VenueLoadingScreen label="Chargement de l’écran TV..." />;
   }
 
   if (authReady && !user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-8 text-center">
-        <BrandMark size="lg" />
-        <div className="mt-6 w-full max-w-md rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-6 text-left">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
-            <div>
-              <h1 className="font-display text-lg font-bold text-white text-balance">
-                Connexion requise pour l’écran TV
-              </h1>
-              <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">
-                {anonymousBlocked
-                  ? 'Activez l’authentification anonyme dans Firebase Console pour afficher la salle automatiquement, ou connectez un compte.'
-                  : 'Connectez un compte pour afficher la file d’attente de la salle en direct.'}
-              </p>
-            </div>
-          </div>
-          {authError && (
-            <p className="mt-3 rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-              {authError}
-            </p>
-          )}
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => void signInGoogle()}
-              className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-            >
-              Connecter un compte
-            </button>
-            <button
-              type="button"
-              onClick={onExit}
-              className="min-h-[44px] rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
-            >
-              Retour à l’accueil
-            </button>
-          </div>
-        </div>
-      </div>
+      <UnexpectedStateScreen
+        variant="auth_required"
+        eyebrow="Écran TV"
+        title="Connexion requise pour l’écran TV"
+        description={
+          anonymousBlocked
+            ? 'Activez l’authentification anonyme dans Firebase Console pour afficher la salle automatiquement, ou connectez un compte.'
+            : 'Connectez un compte pour afficher la file d’attente de la salle en direct.'
+        }
+        detailBox={authError}
+        primaryAction={{
+          label: 'Connecter un compte',
+          onClick: () => void signInGoogle(),
+          icon: 'login',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 
   if (barNotFound || !bar) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-8 text-center">
-        <BrandMark size="lg" />
-        <SessionClosedScene variant="tv" />
-        <h1 className="mt-5 font-display text-2xl font-bold text-white text-balance">
-          Écran TV en attente d’activation
-        </h1>
-        <p className="mt-2 max-w-md text-sm text-zinc-400">
-          Ouvrez d’abord votre établissement depuis l’Espace Gérant ou la Régie DJ pour afficher la salle en direct.
-        </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="mt-6 min-h-[44px] rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-        >
-          Retour à l’accueil
-        </button>
-      </div>
+      <UnexpectedStateScreen
+        variant="session_closed"
+        sceneVariant="tv"
+        title="Écran TV en attente d’activation"
+        description="Ouvrez d’abord votre établissement depuis l’Espace Gérant ou la Régie DJ pour afficher la salle en direct."
+        primaryAction={{
+          label: 'Actualiser l’écran TV',
+          onClick: () => window.location.reload(),
+          icon: 'retry',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 
   if (bar.suspended) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#000000] p-8 text-center">
-        <BrandMark size="lg" />
-        <AlertTriangle className="mt-6 h-12 w-12 text-red-400" />
-        <h1 className="mt-4 font-display text-3xl font-bold text-white">
-          Diffusion suspendue · {bar.name}
-        </h1>
-        <p className="mt-2 max-w-md text-sm text-zinc-400">
-          Cet établissement a été temporairement suspendu par RL-Services Inc.
-        </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="mt-6 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
-        >
-          Retour à l’accueil
-        </button>
-      </div>
+      <UnexpectedStateScreen
+        variant="suspended"
+        eyebrow="Diffusion suspendue"
+        title={`Diffusion suspendue · ${bar.name}`}
+        description="Cet établissement a été temporairement suspendu par RL-Services Inc."
+        primaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 

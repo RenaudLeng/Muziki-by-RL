@@ -9,7 +9,6 @@ import {
   QrCode,
   Radio,
   Settings,
-  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -25,6 +24,7 @@ import {RegieDynamicToolsSection} from '../components/regie/RegieDynamicToolsSec
 import {RegieLibrarySection} from '../components/regie/RegieLibrarySection';
 import {RegiePlayerDeck} from '../components/regie/RegiePlayerDeck';
 import {RegieSettingsSection} from '../components/regie/RegieSettingsSection';
+import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarRegieSync} from '../hooks/useBarSync';
@@ -991,33 +991,22 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   // Disabled staff account notice
   if (staffLoaded && staffAccount && !staffAccount.active) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#000000] p-6 text-zinc-100">
-        <div className="w-full max-w-md rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-6 sm:p-8">
-          <div className="flex items-center gap-3 text-red-400">
-            <ShieldAlert className="h-6 w-6 shrink-0" />
-            <h1 className="font-display text-lg font-bold text-white">Compte désactivé</h1>
-          </div>
-          <p className="mt-3 text-sm leading-relaxed text-zinc-300">
-            L’accès Régie pour <strong className="text-white">{staffAccount.username}</strong> a été suspendu par le SuperAdmin.
-          </p>
-          <div className="mt-6 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              className="min-h-[44px] w-full rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer"
-            >
-              Se déconnecter
-            </button>
-            <button
-              type="button"
-              onClick={onExit}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 px-4 py-2.5 text-xs text-zinc-300 hover:bg-white/5 cursor-pointer"
-            >
-              Retour à l’accueil
-            </button>
-          </div>
-        </div>
-      </div>
+      <UnexpectedStateScreen
+        variant="account_disabled"
+        eyebrow="Accès suspendu"
+        title="Compte Régie désactivé"
+        description={`L’accès Régie pour ${staffAccount.username} a été suspendu par le SuperAdmin. Contactez l’administrateur pour le réactiver.`}
+        primaryAction={{
+          label: 'Se déconnecter',
+          onClick: () => void signOutUser(),
+          icon: 'logout',
+        }}
+        secondaryAction={{
+          label: 'Retour à l’accueil',
+          onClick: onExit,
+          icon: 'home',
+        }}
+      />
     );
   }
 

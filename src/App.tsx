@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {OfflineIndicator} from './components/OfflineIndicator';
+import {UnexpectedStateScreen} from './components/UnexpectedStateScreen';
 import {ClientMobileView} from './pages/ClientMobileView';
 import {HubView} from './pages/HubView';
 import {RegieDJView} from './pages/RegieDJView';
@@ -16,14 +17,28 @@ function parseSandboxPanel(raw: string | null): SandboxPanelMode {
   return 'regie';
 }
 
+const VALID_MODES = new Set([
+  'hub',
+  'sandbox',
+  'test',
+  'preprod',
+  'superadmin',
+  'workspace',
+  'espace',
+  'client',
+  'regie',
+  'tv',
+]);
+
 function parseLocationState(): {
   mode: AppMode;
   barId: string;
   sandboxPanel: SandboxPanelMode;
+  notFound: boolean;
 } {
   const params = new URLSearchParams(window.location.search);
   const path = window.location.pathname.toLowerCase();
-  const rawMode = params.get('mode') || '';
+  const rawMode = (params.get('mode') || '').trim().toLowerCase();
   const rawBar = params.get('bar') || '';
   const cleanBar = sanitizeBarSlug(rawBar);
   const barId = cleanBar || DEFAULT_VENUE_SLUG;
@@ -36,24 +51,36 @@ function parseLocationState(): {
     path.startsWith('/test') ||
     path.startsWith('/preprod')
   ) {
-    return {mode: 'sandbox', barId, sandboxPanel};
+    return {mode: 'sandbox', barId, sandboxPanel, notFound: false};
   }
   if (rawMode === 'superadmin' || path.startsWith('/superadmin')) {
-    return {mode: 'superadmin', barId, sandboxPanel};
+    return {mode: 'superadmin', barId, sandboxPanel, notFound: false};
   }
-  if (rawMode === 'workspace' || path.startsWith('/workspace') || path.startsWith('/espace')) {
-    return {mode: 'workspace', barId, sandboxPanel};
+  if (
+    rawMode === 'workspace' ||
+    rawMode === 'espace' ||
+    path.startsWith('/workspace') ||
+    path.startsWith('/espace')
+  ) {
+    return {mode: 'workspace', barId, sandboxPanel, notFound: false};
   }
   if (rawMode === 'client' || path.startsWith('/client')) {
-    return {mode: 'client', barId, sandboxPanel};
+    return {mode: 'client', barId, sandboxPanel, notFound: false};
   }
   if (rawMode === 'regie' || path.startsWith('/regie')) {
-    return {mode: 'regie', barId, sandboxPanel};
+    return {mode: 'regie', barId, sandboxPanel, notFound: false};
   }
   if (rawMode === 'tv' || path.startsWith('/tv')) {
-    return {mode: 'tv', barId, sandboxPanel};
+    return {mode: 'tv', barId, sandboxPanel, notFound: false};
   }
-  return {mode: 'hub', barId: cleanBar, sandboxPanel};
+
+  const isRootPath = path === '/' || path === '' || path === '/index.html';
+  const hasUnknownMode = Boolean(rawMode && !VALID_MODES.has(rawMode));
+  if (!isRootPath || hasUnknownMode) {
+    return {mode: 'hub', barId, sandboxPanel, notFound: true};
+  }
+
+  return {mode: 'hub', barId: cleanBar, sandboxPanel, notFound: false};
 }
 
 export default function App() {
@@ -84,53 +111,75 @@ export default function App() {
       mode,
       barId: mode === 'hub' ? sanitizeBarSlug(barId) : cleanBar,
       sandboxPanel: 'regie',
+      notFound: false,
     });
   };
 
   return (
     <ErrorBoundary>
-      {route.mode === 'hub' && (
-        <HubView initialBarId={route.barId} onNavigate={navigateTo} />
-      )}
-      {route.mode === 'sandbox' && (
-        <SandboxView
-          initialPanel={route.sandboxPanel}
-          onNavigate={navigateTo}
-          onExit={() => navigateTo('hub', '')}
+      {route.notFound ? (
+        <UnexpectedStateScreen
+          variant="not_found"
+          eyebrow="Page introuvable · 404"
+          title="Cette adresse n’existe pas dans RL-Miziki"
+          description="Le lien est peut-être incomplet ou obsolète. Vous pouvez revenir à l’accueil ou ouvrir directement la salle musicale."
+          primaryAction={{
+            label: 'Ouvrir la salle',
+            onClick: () => navigateTo('client', route.barId),
+            icon: 'client',
+          }}
+          secondaryAction={{
+            label: 'Retour à l’accueil',
+            onClick: () => navigateTo('hub', ''),
+            icon: 'home',
+          }}
         />
-      )}
-      {route.mode === 'workspace' && (
-        <WorkspaceView
-          onNavigate={navigateTo}
-          onExit={() => navigateTo('hub', '')}
-        />
-      )}
-      {route.mode === 'superadmin' && (
-        <SuperAdminView
-          onNavigate={navigateTo}
-          onExit={() => navigateTo('hub', '')}
-        />
-      )}
-      {route.mode === 'client' && (
-        <ClientMobileView
-          barId={route.barId}
-          onExit={() => navigateTo('hub', route.barId)}
-        />
-      )}
-      {route.mode === 'regie' && (
-        <RegieDJView
-          barId={route.barId}
-          onSelectBar={(nextBar) => navigateTo('regie', nextBar)}
-          onOpenTV={(b) => navigateTo('tv', b)}
-          onOpenClient={(b) => navigateTo('client', b)}
-          onExit={() => navigateTo('workspace', route.barId)}
-        />
-      )}
-      {route.mode === 'tv' && (
-        <TvScreenView
-          barId={route.barId}
-          onExit={() => navigateTo('hub', route.barId)}
-        />
+      ) : (
+        <>
+          {route.mode === 'hub' && (
+            <HubView initialBarId={route.barId} onNavigate={navigateTo} />
+          )}
+          {route.mode === 'sandbox' && (
+            <SandboxView
+              initialPanel={route.sandboxPanel}
+              onNavigate={navigateTo}
+              onExit={() => navigateTo('hub', '')}
+            />
+          )}
+          {route.mode === 'workspace' && (
+            <WorkspaceView
+              onNavigate={navigateTo}
+              onExit={() => navigateTo('hub', '')}
+            />
+          )}
+          {route.mode === 'superadmin' && (
+            <SuperAdminView
+              onNavigate={navigateTo}
+              onExit={() => navigateTo('hub', '')}
+            />
+          )}
+          {route.mode === 'client' && (
+            <ClientMobileView
+              barId={route.barId}
+              onExit={() => navigateTo('hub', route.barId)}
+            />
+          )}
+          {route.mode === 'regie' && (
+            <RegieDJView
+              barId={route.barId}
+              onSelectBar={(nextBar) => navigateTo('regie', nextBar)}
+              onOpenTV={(b) => navigateTo('tv', b)}
+              onOpenClient={(b) => navigateTo('client', b)}
+              onExit={() => navigateTo('workspace', route.barId)}
+            />
+          )}
+          {route.mode === 'tv' && (
+            <TvScreenView
+              barId={route.barId}
+              onExit={() => navigateTo('hub', route.barId)}
+            />
+          )}
+        </>
       )}
       <OfflineIndicator />
     </ErrorBoundary>
