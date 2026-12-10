@@ -93,12 +93,13 @@ function parseLocationState(): {
   }
   if (rawMode === 'tv' || path.startsWith('/tv')) {
     const rememberedBar = !cleanBar ? getPairedTvBarSlug() : '';
+    const autoPair = !cleanBar && !rememberedBar;
     return {
       mode: 'tv',
       barId: cleanBar || rememberedBar || DEFAULT_VENUE_SLUG,
       sandboxPanel,
       from,
-      pairMode,
+      pairMode: pairMode || autoPair,
       notFound: false,
     };
   }
@@ -149,7 +150,7 @@ export default function App() {
     } else if (mode !== 'hub') {
       const sp = new URLSearchParams();
       sp.set('mode', mode);
-      if (!isPair && cleanBar !== DEFAULT_VENUE_SLUG) {
+      if (!isPair && (mode === 'tv' || cleanBar !== DEFAULT_VENUE_SLUG)) {
         sp.set('bar', cleanBar);
       }
       if (isPair) {

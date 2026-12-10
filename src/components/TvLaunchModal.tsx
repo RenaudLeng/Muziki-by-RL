@@ -176,7 +176,7 @@ export const TvLaunchModal: React.FC<TvLaunchModalProps> = ({
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-            Sur la télé du bar, ouvrez la page de jumelage ci-dessous, puis saisissez ici le <strong className="text-white">code à 6 chiffres</strong> affiché à l’écran :
+            Sur la télé du bar, ouvrez simplement l’adresse courte ci-dessous (ou <span className="font-mono text-amber-200">/tv/pair</span> pour changer une télé déjà liée), puis saisissez ici le <strong className="text-white">code à 6 chiffres</strong> affiché à l’écran :
           </p>
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-black/80 px-3 py-2 text-[11px]">

@@ -118,7 +118,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     duel,
     reactions,
     syncConnected,
-  } = useBarPublicSync(barId, user?.uid || null, authReady, {mode: 'tv'});
+  } = useBarPublicSync(pairingMode ? '' : barId, user?.uid || null, authReady, {mode: 'tv'});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tvMuted, setTvMuted] = useState(true);
   const [showDedications, setShowDedications] = useState(() => getTvShowDedications(barId));
@@ -126,6 +126,11 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const [showControls, setShowControls] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
+
+  const onSwitchBarRef = useRef(onSwitchBar);
+  useEffect(() => {
+    onSwitchBarRef.current = onSwitchBar;
+  }, [onSwitchBar]);
 
   useWakeLock(Boolean((bar && !bar.suspended) || pairingMode));
 
@@ -151,9 +156,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           (paired) => {
             if (!active || !paired.barId) return;
             setPairedTvBarSlug(paired.barId);
-            void deleteTvPairingSession(session.code);
             setPairingMode(false);
-            onSwitchBar?.(paired.barId);
+            onSwitchBarRef.current?.(paired.barId);
           },
           () => {
             if (active) {
@@ -177,7 +181,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         void deleteTvPairingSession(createdCode);
       }
     };
-  }, [pairingMode, authReady, user?.uid, pairingNonce, onSwitchBar]);
+  }, [pairingMode, authReady, user?.uid, pairingNonce]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 500);

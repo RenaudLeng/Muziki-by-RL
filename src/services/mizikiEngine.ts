@@ -160,13 +160,12 @@ export function getPublicClientUrl(barId: string, tableLabel?: string): string {
 
 export function getPublicTvUrl(barId: string): string {
   const origin = getPublicAppOrigin();
-  return barId === DEFAULT_VENUE_SLUG
-    ? `${origin}/tv`
-    : `${origin}/tv/${encodeURIComponent(barId)}`;
+  const slug = barId || DEFAULT_VENUE_SLUG;
+  return `${origin}/tv/${encodeURIComponent(slug)}`;
 }
 
 export function getPublicTvPairingUrl(): string {
-  return `${getPublicAppOrigin()}/tv?pair=1`;
+  return `${getPublicAppOrigin()}/tv`;
 }
 
 export function getLocalWindowTvUrl(
@@ -177,9 +176,7 @@ export function getLocalWindowTvUrl(
     typeof window !== 'undefined' ? window.location.origin : getPublicAppOrigin();
   const sp = new URLSearchParams();
   sp.set('mode', 'tv');
-  if (barId && barId !== DEFAULT_VENUE_SLUG) {
-    sp.set('bar', barId);
-  }
+  sp.set('bar', barId || DEFAULT_VENUE_SLUG);
   if (from) {
     sp.set('from', from);
   }
