@@ -893,26 +893,26 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   const desktopRightTab = activeTab === 'status' ? 'local' : activeTab;
 
   return (
-    <div className="min-h-screen bg-[#000000] pb-20 text-zinc-100 lg:pb-10">
-      {/* Compact Header (non-sticky on mobile) */}
+    <div className="min-h-screen overflow-x-clip bg-[#000000] pb-[calc(5.25rem+env(safe-area-inset-bottom))] text-zinc-100 lg:pb-10">
+      {/* Compact Mobile-First Header (non-sticky on mobile) */}
       <header className="border-b border-white/10 bg-black">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex min-h-[56px] max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 sm:py-2.5">
           <button
             type="button"
             onClick={handleExit}
             title={exitLabel}
             aria-label={exitLabel}
-            className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer"
+            className="-ml-1 flex min-h-[44px] min-w-0 items-center gap-2 rounded-xl px-1 text-left transition-transform active:scale-[0.98] sm:gap-2.5 cursor-pointer"
           >
             {compactReturnBadge ? (
-              <span className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white hover:border-red-500/50">
+              <span className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white hover:border-red-500/50">
                 <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
                 <span>{compactReturnBadge}</span>
               </span>
             ) : (
-              <BrandMark size="sm" />
+              <BrandMark size="sm" className="!h-9 !w-9 sm:!h-11 sm:!w-11" />
             )}
-            <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
+            <span className="h-5 w-px shrink-0 bg-white/15" aria-hidden="true" />
             <LiveBarBadge
               barName={bar.name}
               isLive={firebaseOnline && syncConnected}
@@ -921,38 +921,48 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
             />
           </button>
 
-          <div className="flex items-center gap-2 shrink-0 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {loyalty?.enabled && (
               <button
                 type="button"
                 onClick={() => setShowLoyaltyModal(true)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap tabular-nums ${
+                aria-label={
+                  loyalty.unlocked
+                    ? 'Statut Habitué VIP débloqué'
+                    : `Fidélité ${loyalty.score} sur ${loyalty.threshold}`
+                }
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap tabular-nums sm:px-3 ${
                   loyalty.unlocked
                     ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                     : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                 }`}
               >
                 <Award
-                  className={`h-3.5 w-3.5 ${
+                  className={`h-4 w-4 shrink-0 ${
                     loyalty.unlocked ? 'text-emerald-300' : 'text-amber-300'
                   }`}
                 />
-                <span>
+                <span className="sm:hidden">
+                  {loyalty.unlocked ? 'VIP' : `${loyalty.score}/${loyalty.threshold}`}
+                </span>
+                <span className="hidden sm:inline">
                   {loyalty.unlocked
                     ? 'Habitué VIP'
                     : `Fidélité ${loyalty.score}/${loyalty.threshold}`}
                 </span>
               </button>
             )}
-            <PWAInstallButton compact />
+            <span className="hidden sm:inline-flex">
+              <PWAInstallButton compact />
+            </span>
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
               aria-label="Inviter un voisin (QR Code)"
               title="Inviter un voisin (QR Code)"
-              className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white transition-colors hover:border-red-500/50 hover:bg-white/10 cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-semibold text-white transition-all hover:border-red-500/50 hover:bg-white/10 active:scale-[0.97] cursor-pointer sm:px-3.5"
             >
-              <QrCode className="h-4 w-4 text-red-400" />
+              <QrCode className="h-4 w-4 shrink-0 text-red-400" />
               <span className="sm:hidden">QR</span>
               <span className="hidden sm:inline">Inviter · QR</span>
             </button>
@@ -960,7 +970,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-6xl px-3.5 py-3.5 sm:px-6 sm:py-6">
         {platformConfig?.maintenanceMode && (
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-950/25 p-4 text-xs text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
@@ -1032,7 +1042,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               type="button"
               disabled={reactionCooldown}
               onClick={() => void handleSendReaction('clap')}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[46px] w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-bold text-black transition-all hover:bg-amber-400 active:scale-[0.98] disabled:opacity-60 whitespace-nowrap cursor-pointer sm:w-auto"
             >
               <span>👏</span>
               <span>Applaudir sur TV</span>
@@ -1118,9 +1128,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           </div>
 
           {currentTrack && (
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-              <span className="text-[11px] text-zinc-400">Réagir sur TV :</span>
-              <div className="flex items-center gap-1.5">
+            <div className="mt-3 border-t border-white/10 pt-2.5">
+              <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
+                <span>Réagir en direct sur l’écran TV</span>
+                {reactionCooldown && <span className="font-medium text-emerald-300">Envoyé</span>}
+              </div>
+              <div className="grid grid-cols-4 gap-2">
                 {(Object.keys(REACTION_META) as LiveReactionKind[]).map((kind) => (
                   <button
                     key={kind}
@@ -1128,9 +1141,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
                     disabled={reactionCooldown}
                     onClick={() => void handleSendReaction(kind)}
                     aria-label={REACTION_META[kind].label}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-black text-sm hover:border-red-500/40 disabled:opacity-50 cursor-pointer"
+                    title={REACTION_META[kind].label}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-white/10 bg-black text-base transition-all hover:border-red-500/40 active:scale-[0.95] disabled:opacity-50 cursor-pointer"
                   >
-                    {REACTION_META[kind].emoji}
+                    <span>{REACTION_META[kind].emoji}</span>
                   </button>
                 ))}
               </div>
@@ -1143,14 +1157,14 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           <section className="mb-4 rounded-2xl border border-red-500/35 bg-[#0A0A0C] p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-white">
-                <Flame className="h-4 w-4 text-red-400" />
+                <Flame className="h-4 w-4 shrink-0 text-red-400" />
                 <span>Duel en direct : {duel.question}</span>
               </div>
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              <span className="shrink-0 font-mono text-[11px] text-zinc-400 tabular-nums">
                 {duel.votesA + duel.votesB} vote{duel.votesA + duel.votesB > 1 ? 's' : ''}
               </span>
             </div>
-            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {(['A', 'B'] as const).map((side) => {
                 const opt = side === 'A' ? duel.optionA : duel.optionB;
                 const votes = side === 'A' ? duel.votesA : duel.votesB;
@@ -1163,11 +1177,11 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
                     type="button"
                     disabled={Boolean(myDuelVote) || duelVoting}
                     onClick={() => void handleVoteDuel(side)}
-                    className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                    className={`min-h-[56px] w-full rounded-xl border p-3 text-left transition-all active:scale-[0.98] cursor-pointer ${
                       chosen
                         ? 'border-red-500 bg-red-950/35'
                         : 'border-white/10 bg-black hover:border-red-500/40'
-                    } disabled:cursor-default`}
+                    } disabled:cursor-default disabled:active:scale-100`}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="truncate font-semibold text-white">
@@ -1299,7 +1313,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
             />
             <button
               type="submit"
-              className="min-h-[44px] shrink-0 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white cursor-pointer"
+              className="min-h-[44px] min-w-[72px] shrink-0 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white transition-transform active:scale-[0.97] cursor-pointer"
             >
               OK
             </button>
@@ -1314,7 +1328,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               setUserPickedTab(true);
               setActiveTab('status');
             }}
-            className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-950/25 px-4 py-3 text-left text-xs lg:hidden cursor-pointer"
+            className="mb-4 flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-950/25 px-4 py-3 text-left text-xs transition-transform active:scale-[0.99] lg:hidden cursor-pointer"
           >
             <span className="truncate text-zinc-100">
               <strong className="text-red-400">
@@ -1348,7 +1362,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               elapsedSec={elapsedSec}
               maxDur={maxDur}
               progressPct={progressPct}
-              hideNowPlayingOnMobile={false}
+              hideNowPlayingOnMobile={true}
               reactionCooldown={reactionCooldown}
               loyalty={loyalty || undefined}
               useLoyaltyPriority={useLoyaltyPriority}
@@ -1551,63 +1565,114 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
         </p>
       </main>
 
-      {/* Mobile Bottom Thumb-Zone Navigation (56px height) */}
+      {/* Mobile Bottom Thumb-Zone Navigation */}
       <nav
         aria-label="Navigation client"
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-md lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/15 bg-[#0A0A0C]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
       >
-        <button
-          type="button"
-          onClick={() => {
-            setUserPickedTab(true);
-            setActiveTab('local');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            activeTab === 'local' ? 'text-red-400' : 'text-zinc-400'
-          }`}
-        >
-          <Music2 className="h-5 w-5" />
-          <span>Musiques</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setUserPickedTab(true);
-            setActiveTab('youtube');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            activeTab === 'youtube' ? 'text-red-400' : 'text-zinc-400'
-          }`}
-        >
-          <Youtube className="h-5 w-5" />
-          <span>YouTube</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setUserPickedTab(true);
-            setActiveTab('queue');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            activeTab === 'queue' ? 'text-red-400' : 'text-zinc-400'
-          }`}
-        >
-          <ListMusic className="h-5 w-5" />
-          <span>File ({queue.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setUserPickedTab(true);
-            setActiveTab('status');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            activeTab === 'status' ? 'text-red-400' : 'text-zinc-400'
-          }`}
-        >
-          <UserCheck className="h-5 w-5" />
-          <span>{activeRequest ? 'Mon tour •' : 'Mon tour'}</span>
-        </button>
+        <div className="mx-auto grid h-[60px] max-w-lg grid-cols-4 gap-1 px-2 py-1">
+          <button
+            type="button"
+            aria-current={activeTab === 'local' ? 'page' : undefined}
+            onClick={() => {
+              setUserPickedTab(true);
+              setActiveTab('local');
+            }}
+            className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold tracking-tight transition-all active:scale-[0.96] cursor-pointer ${
+              activeTab === 'local'
+                ? 'bg-red-600/12 text-red-400'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {activeTab === 'local' && (
+              <span
+                className="absolute top-0 h-0.5 w-8 rounded-full bg-red-500"
+                aria-hidden="true"
+              />
+            )}
+            <Music2 className="h-5 w-5" />
+            <span>Musiques</span>
+          </button>
+
+          <button
+            type="button"
+            aria-current={activeTab === 'youtube' ? 'page' : undefined}
+            onClick={() => {
+              setUserPickedTab(true);
+              setActiveTab('youtube');
+            }}
+            className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold tracking-tight transition-all active:scale-[0.96] cursor-pointer ${
+              activeTab === 'youtube'
+                ? 'bg-red-600/12 text-red-400'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {activeTab === 'youtube' && (
+              <span
+                className="absolute top-0 h-0.5 w-8 rounded-full bg-red-500"
+                aria-hidden="true"
+              />
+            )}
+            <Youtube className="h-5 w-5" />
+            <span>YouTube</span>
+          </button>
+
+          <button
+            type="button"
+            aria-current={activeTab === 'queue' ? 'page' : undefined}
+            onClick={() => {
+              setUserPickedTab(true);
+              setActiveTab('queue');
+            }}
+            className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold tracking-tight transition-all active:scale-[0.96] cursor-pointer ${
+              activeTab === 'queue'
+                ? 'bg-red-600/12 text-red-400'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {activeTab === 'queue' && (
+              <span
+                className="absolute top-0 h-0.5 w-8 rounded-full bg-red-500"
+                aria-hidden="true"
+              />
+            )}
+            <ListMusic className="h-5 w-5" />
+            <span>
+              File <span className="font-mono tabular-nums">({queue.length})</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-current={activeTab === 'status' ? 'page' : undefined}
+            onClick={() => {
+              setUserPickedTab(true);
+              setActiveTab('status');
+            }}
+            className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold tracking-tight transition-all active:scale-[0.96] cursor-pointer ${
+              activeTab === 'status'
+                ? 'bg-red-600/12 text-red-400'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {activeTab === 'status' && (
+              <span
+                className="absolute top-0 h-0.5 w-8 rounded-full bg-red-500"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative inline-flex">
+              <UserCheck className="h-5 w-5" />
+              {activeRequest && (
+                <span
+                  className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-emerald-400"
+                  aria-hidden="true"
+                />
+              )}
+            </span>
+            <span>Mon tour</span>
+          </button>
+        </div>
       </nav>
 
       {pendingSelection && (

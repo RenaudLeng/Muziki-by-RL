@@ -8,6 +8,7 @@ import {
   LiveReactionKind,
   TrackRequestDocument,
 } from '../../types/miziki';
+import {PWAInstallButton} from '../PWAInstallButton';
 import {TrackArtwork} from '../TrackArtwork';
 
 interface ClientStatusSidebarProps {
@@ -74,10 +75,10 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   const currentTrack = bar.currentTrack || null;
 
   return (
-    <div className="space-y-4 lg:col-span-5">
-      {/* Now Playing */}
+    <div className="flex flex-col gap-4 lg:col-span-5">
+      {/* Now Playing (desktop sidebar; mobile already shows compact strip at top) */}
       <section
-        className={`rounded-2xl border border-white/10 bg-[#0A0A0C] p-5 ${
+        className={`order-2 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5 lg:order-1 ${
           hideNowPlayingOnMobile ? 'hidden lg:block' : ''
         }`}
       >
@@ -166,7 +167,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
       </section>
 
       {/* Nickname, Dedication & VIP Code Form */}
-      <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+      <section className="order-2 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5 lg:order-2">
         <form onSubmit={(e) => void onSaveNickname(e)}>
           <label
             htmlFor="client-nickname"
@@ -187,7 +188,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
             />
             <button
               type="submit"
-              className="min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+              className="min-h-[44px] min-w-[92px] shrink-0 whitespace-nowrap rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-white transition-all hover:bg-white/10 active:scale-[0.98] cursor-pointer"
             >
               {nickSavedToast ? 'Enregistré' : 'Valider'}
             </button>
@@ -264,7 +265,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
               </div>
 
               {loyalty.unlocked ? (
-                <div className="mt-2.5 flex items-center justify-between gap-2">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-[11px] text-emerald-300">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                     <span>Passage prioritaire gratuit activé</span>
@@ -273,7 +274,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleUseLoyaltyPriority(!useLoyaltyPriority)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                      className={`inline-flex min-h-[44px] min-w-[104px] shrink-0 items-center justify-center rounded-xl px-3 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer ${
                         useLoyaltyPriority
                           ? 'bg-emerald-600 text-white hover:bg-emerald-500'
                           : 'border border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10'
@@ -292,7 +293,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                     <button
                       type="button"
                       onClick={onOpenLoyaltyModal}
-                      className="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer"
                     >
                       Détails
                     </button>
@@ -327,8 +328,8 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
         )}
       </section>
 
-      {/* Client Request Tracking & Fairness Rules */}
-      <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+      {/* Client Request Tracking & Fairness Rules (shown first on mobile "Mon tour" tab) */}
+      <section className="order-1 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5 lg:order-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-semibold text-white">Mon tour</h2>
           <span className="font-mono text-xs text-zinc-400 tabular-nums">
@@ -338,14 +339,14 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
 
         {activeRequest ? (
           <div className="mt-4 rounded-xl border border-red-500/30 bg-[#000000] p-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-red-400">
                   {activeRequest.status === 'pending' && 'En attente de validation du DJ'}
                   {activeRequest.status === 'queued' && 'Validé · Dans la file'}
                   {activeRequest.status === 'playing' && 'Votre morceau passe en ce moment'}
                 </p>
-                <p className="mt-1 truncate font-display text-base font-bold text-white">
+                <p className="mt-1 line-clamp-2 font-display text-base font-bold text-white sm:truncate">
                   {activeRequest.title}
                 </p>
                 <p className="truncate text-xs text-zinc-400">
@@ -362,9 +363,9 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => void onCancelPending()}
-                  className="min-h-[44px] rounded-lg border border-white/15 px-3 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center rounded-xl border border-white/15 px-3.5 text-xs font-semibold text-zinc-200 transition-all hover:bg-white/10 active:scale-[0.98] sm:w-auto cursor-pointer"
                 >
-                  Annuler
+                  Annuler la demande
                 </button>
               )}
             </div>
@@ -429,7 +430,7 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
       </section>
 
       {onOpenInviteQr && (
-        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+        <section className="order-3 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5 lg:order-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
@@ -444,11 +445,14 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
           <button
             type="button"
             onClick={onOpenInviteQr}
-            className="mt-3.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-600/15 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-red-500 hover:bg-red-600 cursor-pointer"
+            className="mt-3.5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-600/15 px-4 py-2.5 text-xs font-semibold text-white transition-all hover:border-red-500 hover:bg-red-600 active:scale-[0.98] cursor-pointer"
           >
             <QrCode className="h-4 w-4" />
             <span>Afficher le QR Code à scanner</span>
           </button>
+          <div className="mt-2.5 sm:hidden empty:hidden">
+            <PWAInstallButton fullWidth />
+          </div>
         </section>
       )}
     </div>

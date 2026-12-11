@@ -34,9 +34,13 @@ export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl border border-white/15 bg-[#0A0A0C] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-white/15 bg-[#0A0A0C] px-5 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        <div
+          className="mx-auto mb-3 mt-1 h-1.5 w-10 rounded-full bg-zinc-700 sm:hidden"
+          aria-hidden="true"
+        />
         <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
             <div
@@ -185,7 +189,7 @@ export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 min-h-[46px] w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-500 cursor-pointer"
+          className="mt-4 min-h-[48px] w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white transition-all hover:bg-red-500 active:scale-[0.98] cursor-pointer"
         >
           {loyalty.unlocked ? 'Continuer vers les musiques' : 'Compris'}
         </button>
