@@ -1,4 +1,17 @@
-import {CheckSquare, Disc3, Eye, EyeOff, FolderUp, Radio, Search, Square, Trash2, X} from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckSquare,
+  Disc3,
+  Eye,
+  EyeOff,
+  FolderUp,
+  Link2,
+  Radio,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
 import React, {useMemo, useState} from 'react';
 import {formatDuration} from '../../services/mizikiEngine';
 import {LocalTrackMetaDocument} from '../../types/miziki';
@@ -29,6 +42,7 @@ interface RegieLibrarySectionProps {
   onLibrarySearchChange: (val: string) => void;
   onLibraryGenreChange: (val: string) => void;
   onImportAudioFiles: (files: FileList | null) => Promise<void>;
+  onReattachTrackFile?: (track: LocalTrackMetaDocument, file: File | null) => Promise<void>;
   onSelectEditTrack: (track: LocalTrackMetaDocument | null) => void;
   onSaveEditedTrack: (e: React.FormEvent) => Promise<void>;
   onDeleteLocalTrack: (track: LocalTrackMetaDocument) => Promise<void>;
@@ -51,12 +65,23 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
   onLibrarySearchChange,
   onLibraryGenreChange,
   onImportAudioFiles,
+  onReattachTrackFile,
   onSelectEditTrack,
   onSaveEditedTrack,
   onDeleteLocalTrack,
   onBatchUpdateTracks,
 }) => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const missingTracks = useMemo(
+    () => localLibrary.filter((t) => !storedAudioIds.has(t.id)),
+    [localLibrary, storedAudioIds]
+  );
+
+  const visibleMissingTracks = useMemo(
+    () => missingTracks.filter((t) => t.available),
+    [missingTracks]
+  );
 
   const filteredTracks = useMemo(
     () =>
@@ -156,6 +181,50 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+          </div>
+        )}
+
+        {missingTracks.length > 0 && (
+          <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-500/35 bg-amber-950/25 p-4 text-xs text-amber-100 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div>
+                <p className="font-semibold text-white">
+                  {missingTracks.length} fichier{missingTracks.length > 1 ? 's' : ''} audio absent
+                  {missingTracks.length > 1 ? 's' : ''} sur ce navigateur
+                </p>
+                <p className="mt-0.5 text-amber-200/90">
+                  La liste est synchronisée via le cloud, mais les fichiers MP3 restent enregistrés localement sur le navigateur ou l’adresse d’origine (ex. changement de PC ou passage sur Vercel).
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-black hover:bg-amber-400 whitespace-nowrap">
+                <Link2 className="h-3.5 w-3.5" />
+                <span>Relier mes MP3</span>
+                <input
+                  type="file"
+                  multiple
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                  onChange={(e) => {
+                    void onImportAudioFiles(e.target.files);
+                    e.currentTarget.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+              {visibleMissingTracks.length > 0 && onBatchUpdateTracks && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => void onBatchUpdateTracks(visibleMissingTracks, {available: false})}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-black/50 px-3 py-1.5 font-medium text-amber-100 hover:bg-black/80 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  <span>Masquer aux clients ({visibleMissingTracks.length})</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -305,6 +374,22 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {!hasLocalBlob && onReattachTrackFile && (
+                          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 whitespace-nowrap">
+                            <Link2 className="h-3.5 w-3.5" />
+                            <span>Lier MP3</span>
+                            <input
+                              type="file"
+                              accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0] || null;
+                                void onReattachTrackFile(track, file);
+                                e.currentTarget.value = '';
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
                         <button
                           type="button"
                           onClick={() => onSelectEditTrack(track)}
@@ -398,6 +483,22 @@ export const RegieLibrarySection: React.FC<RegieLibrarySectionProps> = ({
                         <td className="py-3 px-3 text-xs">{track.inAmbient ? 'Oui' : 'Non'}</td>
                         <td className="py-3 pl-3 text-right">
                           <div className="inline-flex items-center gap-2">
+                            {!hasLocalBlob && onReattachTrackFile && (
+                              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 whitespace-nowrap">
+                                <Link2 className="h-3.5 w-3.5" />
+                                <span>Lier MP3</span>
+                                <input
+                                  type="file"
+                                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0] || null;
+                                    void onReattachTrackFile(track, file);
+                                    e.currentTarget.value = '';
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
                             <button
                               type="button"
                               onClick={() => onSelectEditTrack(track)}

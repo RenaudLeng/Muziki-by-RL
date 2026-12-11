@@ -948,19 +948,36 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     setAudioError(null);
     setImportNotice(null);
 
-    const normalizeKey = (title: string, artist: string) =>
-      `${title}::${artist}`
+    const normalizeSingle = (text: string) =>
+      text
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9:]+/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
         .trim();
 
-    const existingKeys = new Set(
-      localLibrary.map((track) => normalizeKey(track.title, track.artist))
-    );
+    const normalizeKey = (title: string, artist: string) =>
+      `${normalizeSingle(title)}::${normalizeSingle(artist)}`;
+
+    const presentKeys = new Set<string>();
+    const absentByKey = new Map<string, LocalTrackMetaDocument>();
+    const absentByTitle = new Map<string, LocalTrackMetaDocument>();
+
+    localLibrary.forEach((track) => {
+      const key = normalizeKey(track.title, track.artist);
+      if (storedAudioIds.has(track.id)) {
+        presentKeys.add(key);
+      } else {
+        absentByKey.set(key, track);
+        const titleOnly = normalizeSingle(track.title);
+        if (titleOnly && !absentByTitle.has(titleOnly)) {
+          absentByTitle.set(titleOnly, track);
+        }
+      }
+    });
 
     let importedCount = 0;
+    let reattachedCount = 0;
     let skippedDuplicates = 0;
 
     try {
@@ -971,11 +988,52 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         }
         const parsed = parseTrackFilename(file.name);
         const key = normalizeKey(parsed.title, parsed.artist);
-        if (existingKeys.has(key)) {
+        const rawFilenameTitle = normalizeSingle(file.name.replace(/\.[^/.]+$/, ''));
+        const matchedAbsent =
+          absentByKey.get(key) ||
+          absentByTitle.get(normalizeSingle(parsed.title)) ||
+          absentByTitle.get(rawFilenameTitle);
+
+        if (matchedAbsent) {
+          absentByKey.delete(normalizeKey(matchedAbsent.title, matchedAbsent.artist));
+          absentByTitle.delete(normalizeSingle(matchedAbsent.title));
+          presentKeys.add(normalizeKey(matchedAbsent.title, matchedAbsent.artist));
+
+          const durationSec = await extractAudioDuration(file);
+          await saveLocalAudioRecord({
+            id: matchedAbsent.id,
+            barId,
+            blob: file,
+            mimeType: file.type || 'audio/mpeg',
+            fileName: file.name,
+            createdAtMs: Date.now(),
+          });
+          if (Math.abs((matchedAbsent.durationSec || 0) - durationSec) > 2) {
+            await syncLocalTrackMeta({
+              barId,
+              ownerUid: bar.ownerUid,
+              track: {
+                id: matchedAbsent.id,
+                title: matchedAbsent.title,
+                artist: matchedAbsent.artist,
+                genre: matchedAbsent.genre,
+                durationSec,
+                available: matchedAbsent.available,
+                inAmbient: matchedAbsent.inAmbient,
+              },
+              ambientOrder: ambientTracks.length,
+              isNew: false,
+            });
+          }
+          reattachedCount += 1;
+          continue;
+        }
+
+        if (presentKeys.has(key)) {
           skippedDuplicates += 1;
           continue;
         }
-        existingKeys.add(key);
+        presentKeys.add(key);
 
         const id = `loc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const durationSec = await extractAudioDuration(file);
@@ -1008,19 +1066,69 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       }
       await refreshIndexedDbKeys();
 
-      if (importedCount > 0 && skippedDuplicates > 0) {
-        setImportNotice(
-          `${importedCount} musique(s) ajoutée(s), ${skippedDuplicates} doublon(s) ignoré(s).`
-        );
-      } else if (importedCount > 0) {
-        setImportNotice(`${importedCount} musique(s) ajoutée(s) à votre catalogue.`);
-      } else if (skippedDuplicates > 0) {
-        setImportNotice(
-          `${skippedDuplicates} doublon(s) détecté(s) : ces morceaux figurent déjà dans la bibliothèque.`
-        );
+      const parts: string[] = [];
+      if (reattachedCount > 0) {
+        parts.push(`${reattachedCount} fichier(s) audio relié(s)`);
+      }
+      if (importedCount > 0) {
+        parts.push(`${importedCount} nouvelle(s) musique(s) ajoutée(s)`);
+      }
+      if (skippedDuplicates > 0) {
+        parts.push(`${skippedDuplicates} doublon(s) déjà présent(s) ignoré(s)`);
+      }
+      if (parts.length > 0) {
+        setImportNotice(`${parts.join(' · ')}.`);
       }
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : 'Erreur lors de l’importation.');
+    } finally {
+      setImportingFiles(false);
+    }
+  };
+
+  const handleReattachTrackFile = async (
+    track: LocalTrackMetaDocument,
+    file: File | null
+  ) => {
+    if (!file || !user || !bar) return;
+    if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
+      setAudioError('Veuillez sélectionner un fichier audio valide (MP3, WAV, M4A, OGG, FLAC).');
+      return;
+    }
+    setImportingFiles(true);
+    setAudioError(null);
+    setImportNotice(null);
+    try {
+      const durationSec = await extractAudioDuration(file);
+      await saveLocalAudioRecord({
+        id: track.id,
+        barId,
+        blob: file,
+        mimeType: file.type || 'audio/mpeg',
+        fileName: file.name,
+        createdAtMs: Date.now(),
+      });
+      if (Math.abs((track.durationSec || 0) - durationSec) > 2) {
+        await syncLocalTrackMeta({
+          barId,
+          ownerUid: bar.ownerUid,
+          track: {
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            genre: track.genre,
+            durationSec,
+            available: track.available,
+            inAmbient: track.inAmbient,
+          },
+          ambientOrder: ambientTracks.length,
+          isNew: false,
+        });
+      }
+      await refreshIndexedDbKeys();
+      setImportNotice(`Fichier audio relié pour « ${track.title} ».`);
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Impossible de lier ce fichier audio.');
     } finally {
       setImportingFiles(false);
     }
@@ -1925,6 +2033,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               onLibrarySearchChange={setLibrarySearch}
               onLibraryGenreChange={setLibraryGenre}
               onImportAudioFiles={handleImportAudioFiles}
+              onReattachTrackFile={handleReattachTrackFile}
               onSelectEditTrack={setEditingTrack}
               onSaveEditedTrack={handleSaveEditedTrack}
               onDeleteLocalTrack={handleDeleteLocalTrack}
