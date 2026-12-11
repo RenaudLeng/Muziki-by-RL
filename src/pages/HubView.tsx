@@ -20,6 +20,7 @@ import {
 import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {HeroGabonShowcase} from '../components/HeroGabonShowcase';
+import {NeonBarGlassIcon} from '../components/NeonBarGlassIcon';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {
   FacebookRoundLogo,
@@ -249,23 +250,42 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
 
         {/* Section 1: Hero + Direct Access */}
         <section className="grid items-stretch gap-6 lg:grid-cols-12 lg:gap-8">
-          <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8 lg:col-span-7">
+          <div className="rlm-neon-fiber-card relative flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-400/25 bg-[#0A0A0C] p-6 sm:p-8 lg:col-span-7">
+            <div
+              aria-hidden="true"
+              className="rlm-neon-fiber-line pointer-events-none absolute inset-x-0 top-0"
+            />
             <div>
-              <p className="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold text-red-500">
-                {loadingVenue ? (
-                  'Jukebox connecté'
-                ) : primaryBar ? (
-                  <>
-                    <span className="font-script text-2xl font-normal tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl">
-                      {primaryBar.name}
-                    </span>
-                    <span className="text-xs font-semibold text-red-500">· En direct</span>
-                  </>
-                ) : (
-                  'Jukebox partagé · Sans application'
-                )}
-              </p>
-              <h1 className="mt-2.5 max-w-xl font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl lg:text-[1.75rem] text-balance">
+              <div className="flex items-center gap-3.5">
+                <NeonBarGlassIcon size="md" />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-baseline gap-x-2.5 text-xs font-semibold">
+                    {loadingVenue ? (
+                      <span className="text-emerald-400">Jukebox connecté</span>
+                    ) : primaryBar ? (
+                      <>
+                        <span className="font-script text-2xl font-normal tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl">
+                          {primaryBar.name}
+                        </span>
+                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                          <span className="relative inline-flex h-2.5 w-2.5 items-center justify-center" aria-hidden="true">
+                            <span className="rlm-live-wave-1 absolute inset-0 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+                            <span className="rlm-live-wave-2 absolute inset-0 rounded-full border border-emerald-300/70" />
+                            <span className="rlm-live-dot relative h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                          </span>
+                          <span className="rlm-live-text tracking-wide drop-shadow-[0_0_8px_rgba(52,211,153,0.45)]">
+                            En direct
+                          </span>
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-red-500">Jukebox partagé · Sans application</span>
+                    )}
+                  </p>
+                  <div className="rlm-neon-fiber-line mt-1.5 max-w-[260px]" aria-hidden="true" />
+                </div>
+              </div>
+              <h1 className="mt-3.5 max-w-xl font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl lg:text-[1.75rem] text-balance">
                 Chacun choisit sa musique, à tour de rôle.
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-300 sm:text-base">
@@ -289,12 +309,13 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               </div>
               {primaryBar?.currentTrack && (
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/75 px-3.5 py-2.5 text-xs">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full bg-red-500"
-                      aria-hidden="true"
-                    />
-                    <span className="shrink-0 font-semibold text-red-400">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="relative inline-flex h-2.5 w-2.5 shrink-0 items-center justify-center" aria-hidden="true">
+                      <span className="rlm-live-wave-1 absolute inset-0 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+                      <span className="rlm-live-wave-2 absolute inset-0 rounded-full border border-emerald-300/65" />
+                      <span className="rlm-live-dot relative h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
+                    </span>
+                    <span className="rlm-live-text shrink-0 font-semibold text-emerald-400">
                       En direct maintenant :
                     </span>
                     <span className="truncate font-medium text-white">
@@ -505,16 +526,24 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
         >
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-xl">
-              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs font-semibold text-red-500">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold">
                 {primaryBar ? (
                   <>
-                    <span>En direct ·</span>
+                    <span className="inline-flex items-center gap-2 text-emerald-400">
+                      <span className="relative inline-flex h-2.5 w-2.5 items-center justify-center" aria-hidden="true">
+                        <span className="rlm-live-wave-1 absolute inset-0 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+                        <span className="rlm-live-wave-2 absolute inset-0 rounded-full border border-emerald-300/65" />
+                        <span className="rlm-live-dot relative h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                      </span>
+                      <span className="rlm-live-text">En direct</span>
+                    </span>
+                    <span className="text-zinc-500">·</span>
                     <span className="font-script text-lg font-normal tracking-wide text-sky-400">
                       {primaryBar.name}
                     </span>
                   </>
                 ) : (
-                  'Prêt à démarrer'
+                  <span className="text-red-500">Prêt à démarrer</span>
                 )}
               </p>
               <h2 className="mt-1 font-display text-2xl font-bold text-white">
