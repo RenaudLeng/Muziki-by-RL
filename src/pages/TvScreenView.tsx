@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Tag,
   Ticket,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -25,6 +26,7 @@ import {BrandMark} from '../components/BrandMark';
 import {LiveVisualizer} from '../components/LiveVisualizer';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {TvDedicationTranscript} from '../components/tv/TvDedicationTranscript';
+import {TvSpotlightOverlay} from '../components/tv/TvSpotlightOverlay';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {YouTubePlayer} from '../components/YouTubePlayer';
@@ -32,6 +34,12 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
+import {
+  ensureAudioNormalizerActive,
+  getAudioBassEnergy,
+  playSpotlightChime,
+  tryAttachAudioNormalizer,
+} from '../services/audioNormalizer';
 import {getDemoAudioObjectUrl} from '../services/demoAudioSynth';
 import {getLocalAudioRecord} from '../services/localAudioStore';
 import {
@@ -44,7 +52,9 @@ import {
   setPairedTvBarSlug,
   subscribeTvPairing,
 } from '../services/mizikiEngine';
+import {getTvTheme} from '../services/tvThemes';
 import {
+  computeEveningLeaderboard,
   getTvShowDedications,
   REACTION_META,
   setTvShowDedications,
@@ -119,17 +129,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     barLoading,
     barNotFound,
     queue,
+    recentHistory,
     promos,
     duel,
     reactions,
+    tvTheme,
+    spotlight,
     syncConnected,
-  } = useBarPublicSync(pairingMode ? '' : barId, user?.uid || null, authReady, {mode: 'tv'});
+  } = useBarPublicSync(pairingMode ? '' : barId, user?.uid || null, authReady, {
+    mode: 'tv',
+    loadHistory: true,
+  });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [tvMuted, setTvMuted] = useState(false);
+  const [duckVolumeFactor, setDuckVolumeFactor] = useState(1);
   const [sameBrowserRegieActive, setSameBrowserRegieActive] = useState(false);
   const userTouchedMuteRef = useRef(false);
   const tvAudioRef = useRef<HTMLAudioElement | null>(null);
+  const haloPulseRef = useRef<HTMLDivElement | null>(null);
+  const lastSpotlightIdRef = useRef<string | null>(null);
   const tvLoadedTrackKeyRef = useRef<string | null>(null);
   const tvObjectUrlRef = useRef<string | null>(null);
   const tvRetryTimerRef = useRef<number | null>(null);
@@ -399,6 +418,44 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     totalDuelVotes > 0 ? Math.round(((duel?.votesA || 0) / totalDuelVotes) * 100) : 50;
   const pctB = totalDuelVotes > 0 ? 100 - pctA : 50;
 
+  const theme = useMemo(() => getTvTheme(tvTheme), [tvTheme]);
+  const leaderboard = useMemo(
+    () =>
+      computeEveningLeaderboard({
+        queue,
+        history: recentHistory,
+        currentTrack,
+      }),
+    [queue, recentHistory, currentTrack]
+  );
+
+  const activeSpotlight = useMemo(() => {
+    if (!spotlight || !spotlight.active || spotlight.endsAtMs <= nowMs) return null;
+    return spotlight;
+  }, [spotlight, nowMs]);
+
+  const spotlightRemainingSec = activeSpotlight
+    ? Math.max(0, Math.ceil((activeSpotlight.endsAtMs - nowMs) / 1000))
+    : 0;
+
+  useEffect(() => {
+    if (!activeSpotlight) {
+      setDuckVolumeFactor(1);
+      return;
+    }
+    if (lastSpotlightIdRef.current === activeSpotlight.spotlightId) return;
+    lastSpotlightIdRef.current = activeSpotlight.spotlightId;
+
+    if (!tvMuted) {
+      playSpotlightChime(activeSpotlight.kind);
+    }
+    setDuckVolumeFactor(0.32);
+    const restoreTimer = window.setTimeout(() => {
+      setDuckVolumeFactor(1);
+    }, 3800);
+    return () => window.clearTimeout(restoreTimer);
+  }, [activeSpotlight, tvMuted]);
+
   const announcement = bar?.configuration.tvAnnouncement?.trim() || '';
   const hasYouTubeVideo = Boolean(currentTrack?.source === 'youtube' && currentTrack?.youtubeVideoId);
   const isLocalAudioStage = Boolean(currentTrack && !hasYouTubeVideo);
@@ -407,14 +464,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   );
   const hasVisiblePromos = Boolean(promos?.enabled && promos.items.length > 0);
   const hasActiveDedication = Boolean(showDedications && currentTrack?.dedication);
+  const hasLeaderboardSlide = leaderboard.length >= 2;
 
   const localStageSlides = useMemo(() => {
-    if (!isLocalAudioStage) return [] as Array<'artwork' | 'promos' | 'message'>;
-    const slides: Array<'artwork' | 'promos' | 'message'> = ['artwork'];
+    if (!isLocalAudioStage) return [] as Array<'artwork' | 'promos' | 'message' | 'leaderboard'>;
+    const slides: Array<'artwork' | 'promos' | 'message' | 'leaderboard'> = ['artwork'];
     if (hasVisiblePromos) slides.push('promos');
     if (announcement) slides.push('message');
+    if (hasLeaderboardSlide) slides.push('leaderboard');
     return slides;
-  }, [isLocalAudioStage, hasVisiblePromos, announcement]);
+  }, [isLocalAudioStage, hasVisiblePromos, announcement, hasLeaderboardSlide]);
 
   const [localSlideIdx, setLocalSlideIdx] = useState(0);
 
@@ -422,7 +481,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     setLocalSlideIdx(0);
   }, [currentTrack?.id, localStageSlides.length]);
 
-  const activeLocalSlide = localStageSlides[localSlideIdx % Math.max(1, localStageSlides.length)] || 'artwork';
+  const activeLocalSlide =
+    localStageSlides[localSlideIdx % Math.max(1, localStageSlides.length)] || 'artwork';
 
   useEffect(() => {
     if (!isLocalAudioStage || localStageSlides.length <= 1) return;
@@ -432,6 +492,30 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     }, dwellMs);
     return () => window.clearTimeout(timer);
   }, [isLocalAudioStage, localStageSlides.length, activeLocalSlide]);
+
+  // Real-time bass pulse on the TV halo when local audio analyzer is active
+  useEffect(() => {
+    if (!isTvPlaying || !isLocalAudioStage || tvMuted || prefersReducedMotion) {
+      if (haloPulseRef.current) {
+        haloPulseRef.current.style.transform = 'scale(1)';
+      }
+      return;
+    }
+    let rafId = 0;
+    const tick = () => {
+      const el = haloPulseRef.current;
+      if (el) {
+        const bass = getAudioBassEnergy();
+        const scale = bass > 0.02 ? 1 + bass * 0.16 : 1;
+        el.style.transform = `scale(${scale.toFixed(3)})`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isTvPlaying, isLocalAudioStage, tvMuted, prefersReducedMotion]);
 
   // Reset retry state when active track changes
   useEffect(() => {
@@ -552,7 +636,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     const audio = tvAudioRef.current;
     if (!audio || !isLocalAudioStage || localAudioSourceStatus !== 'ready') return;
 
-    audio.volume = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    const baseVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    audio.volume = Math.max(0, Math.min(1, baseVol * duckVolumeFactor));
     audio.muted = tvMuted;
 
     if (isTvPlaying && !tvMuted) {
@@ -565,16 +650,27 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         audio.currentTime = safeStartAtSecRef.current;
       }
       if (audio.paused) {
-        void audio.play().then(
-          () => setNeedsLocalAudioUnlock(false),
-          () => setNeedsLocalAudioUnlock(true)
-        );
+        void (async () => {
+          await tryAttachAudioNormalizer([audio]);
+          await ensureAudioNormalizerActive();
+          audio.play().then(
+            () => setNeedsLocalAudioUnlock(false),
+            () => setNeedsLocalAudioUnlock(true)
+          );
+        })();
       }
     } else if (!audio.paused) {
       audio.pause();
       if (tvMuted) setNeedsLocalAudioUnlock(false);
     }
-  }, [isLocalAudioStage, localAudioSourceStatus, isTvPlaying, tvMuted, bar?.configuration.volume]);
+  }, [
+    isLocalAudioStage,
+    localAudioSourceStatus,
+    isTvPlaying,
+    tvMuted,
+    bar?.configuration.volume,
+    duckVolumeFactor,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -1036,19 +1132,29 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       <main className="relative z-10 my-3 grid flex-1 min-h-0 items-stretch gap-4 md:grid-cols-12 xl:my-4 xl:gap-6">
         {/* Now Playing Stage */}
         <section
-          className={`relative flex min-h-0 flex-col justify-between overflow-hidden rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-5 shadow-2xl xl:p-7 ${
+          className={`relative flex min-h-0 flex-col justify-between overflow-hidden rounded-3xl border bg-[#0A0A0C]/90 p-5 shadow-2xl xl:p-7 ${theme.cardAccentBorder} ${
             cinemaMode ? 'md:col-span-12' : 'md:col-span-8'
           }`}
         >
+          <AnimatePresence>
+            {activeSpotlight && (
+              <TvSpotlightOverlay
+                spotlight={activeSpotlight}
+                remainingSec={spotlightRemainingSec}
+                venueName={bar.name}
+              />
+            )}
+          </AnimatePresence>
+
           {isLocalAudioStage && currentTrack && (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               <div
-                className={`absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.28),transparent_68%)] blur-3xl transition-opacity duration-700 ${
+                className={`absolute -left-24 -top-24 h-80 w-80 rounded-full blur-3xl transition-opacity duration-700 ${theme.auroraPrimary} ${
                   isTvPlaying ? 'rlm-stage-aurora opacity-80' : 'opacity-25'
                 }`}
               />
               <div
-                className={`absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.18),transparent_70%)] blur-3xl transition-opacity duration-700 ${
+                className={`absolute -bottom-24 right-0 h-80 w-80 rounded-full blur-3xl transition-opacity duration-700 ${theme.auroraSecondary} ${
                   isTvPlaying ? 'rlm-stage-aurora opacity-75' : 'opacity-20'
                 }`}
               />
@@ -1058,8 +1164,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <>
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-300 md:text-sm">
                 <div className="flex items-center gap-3">
-                  <LiveVisualizer isPlaying={isTvPlaying} barCount={5} variant="badge" />
-                  <span className="font-semibold text-red-400">
+                  <LiveVisualizer
+                    isPlaying={isTvPlaying}
+                    barCount={5}
+                    variant="badge"
+                    themeId={tvTheme}
+                  />
+                  <span className={`font-semibold ${theme.accentText}`}>
                     {!isTvPlaying ? 'EN PAUSE' : 'DIFFUSION EN COURS'}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -1166,8 +1277,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           <div className="relative shrink-0">
                             {/* Beat-synced radial glow + concentric soundwave halo rings */}
                             <div
+                              ref={haloPulseRef}
                               aria-hidden="true"
-                              className={`pointer-events-none absolute -inset-8 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.42),rgba(245,158,11,0.16),transparent_70%)] blur-2xl transition-opacity duration-500 ${
+                              className={`pointer-events-none absolute -inset-8 rounded-full blur-2xl transition-opacity duration-500 ${theme.haloGlow} ${
                                 isTvPlaying ? 'opacity-95' : 'opacity-30'
                               }`}
                             />
@@ -1175,11 +1287,11 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               <>
                                 <div
                                   aria-hidden="true"
-                                  className="rlm-beat-halo pointer-events-none absolute -inset-4 rounded-[2rem] border border-red-500/40"
+                                  className={`rlm-beat-halo pointer-events-none absolute -inset-4 rounded-[2rem] border ${theme.haloRingPrimary}`}
                                 />
                                 <div
                                   aria-hidden="true"
-                                  className="rlm-beat-halo-delayed pointer-events-none absolute -inset-8 rounded-[2.5rem] border border-amber-400/20"
+                                  className={`rlm-beat-halo-delayed pointer-events-none absolute -inset-8 rounded-[2.5rem] border ${theme.haloRingSecondary}`}
                                 />
                               </>
                             )}
@@ -1191,7 +1303,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               }`}
                             >
                               <div className="absolute inset-3 rounded-full border border-white/10" />
-                              <div className="absolute inset-6 rounded-full border border-red-500/25" />
+                              <div className={`absolute inset-6 rounded-full border ${theme.vinylAccentBorder}`} />
                             </div>
                             <TrackArtwork
                               title={currentTrack.title}
@@ -1202,9 +1314,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                             />
                             <div
                               aria-hidden="true"
-                              className="absolute bottom-3 right-3 z-20 flex items-end rounded-xl border border-red-500/45 bg-black/85 px-2.5 py-2 backdrop-blur-sm"
+                              className={`absolute bottom-3 right-3 z-20 flex items-end rounded-xl border bg-black/85 px-2.5 py-2 backdrop-blur-sm ${theme.cardAccentBorder}`}
                             >
-                              <LiveVisualizer isPlaying={isTvPlaying} barCount={6} variant="badge" />
+                              <LiveVisualizer
+                                isPlaying={isTvPlaying}
+                                barCount={6}
+                                variant="badge"
+                                themeId={tvTheme}
+                              />
                             </div>
                           </div>
 
@@ -1217,7 +1334,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                             </p>
 
                             <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
-                              <LiveVisualizer isPlaying={isTvPlaying} barCount={20} variant="tv" />
+                              <LiveVisualizer
+                                isPlaying={isTvPlaying}
+                                barCount={20}
+                                variant="tv"
+                                themeId={tvTheme}
+                              />
                             </div>
 
                             {hasActiveDedication && currentTrack.dedication && (
@@ -1317,6 +1439,73 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           )}
                         </motion.div>
                       )}
+
+                      {activeLocalSlide === 'leaderboard' && hasLeaderboardSlide && (
+                        <motion.div
+                          key="stage-leaderboard"
+                          initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12}}
+                          animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
+                          exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
+                          transition={{duration: 0.4}}
+                          className="flex flex-1 flex-col justify-center py-2"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={`flex h-11 w-11 items-center justify-center rounded-2xl border ${theme.badgeSurface}`}
+                            >
+                              <Trophy className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <p className={`text-xs font-bold uppercase tracking-wider ${theme.accentText}`}>
+                                Ambianceurs de la soirée · {bar.name}
+                              </p>
+                              <h2 className="font-display text-[clamp(1.5rem,2.6vw,2.75rem)] font-bold text-white">
+                                Top Tables & Contributeurs
+                              </h2>
+                            </div>
+                          </div>
+
+                          <div className="mt-5 grid gap-3.5 sm:grid-cols-3">
+                            {leaderboard.slice(0, 3).map((entry, rankIdx) => (
+                              <div
+                                key={`${entry.name}-${rankIdx}`}
+                                className={`flex flex-col justify-between rounded-2xl border px-5 py-4 shadow-lg ${
+                                  rankIdx === 0
+                                    ? 'border-amber-400/55 bg-amber-950/25'
+                                    : 'border-white/15 bg-black/85'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`font-mono text-2xl font-black tabular-nums ${
+                                      rankIdx === 0
+                                        ? 'text-amber-300'
+                                        : rankIdx === 1
+                                        ? 'text-zinc-200'
+                                        : 'text-orange-300'
+                                    }`}
+                                  >
+                                    #0{rankIdx + 1}
+                                  </span>
+                                  <span className="font-mono text-sm font-bold text-white tabular-nums">
+                                    {entry.points} pts
+                                  </span>
+                                </div>
+                                <div className="mt-3 min-w-0">
+                                  <p className="truncate font-display text-xl font-bold text-white xl:text-2xl">
+                                    {entry.name}
+                                  </p>
+                                  <p className="mt-1 truncate text-xs text-zinc-400">
+                                    {entry.tableLabel ? `${entry.tableLabel} · ` : ''}
+                                    {entry.tracksCount} son{entry.tracksCount > 1 ? 's' : ''}
+                                    {entry.likes > 0 ? ` · ${entry.likes} ♥` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
                     </AnimatePresence>
 
                     {/* Persistent Now-Playing & Countdown Strip + Stage Switcher */}
@@ -1340,17 +1529,27 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               </p>
                             </div>
                           </div>
-                          <LiveVisualizer isPlaying={isTvPlaying} barCount={8} variant="badge" />
+                          <LiveVisualizer
+                            isPlaying={isTvPlaying}
+                            barCount={8}
+                            variant="badge"
+                            themeId={tvTheme}
+                          />
                         </div>
                       )}
 
                       <div className="flex items-baseline justify-between font-mono tabular-nums">
                         <div className="flex items-center gap-3">
-                          <span className="text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold text-red-400">
+                          <span className={`text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold ${theme.accentText}`}>
                             {formatDuration(remainingSec)}
                           </span>
                           {activeLocalSlide === 'artwork' && (
-                            <LiveVisualizer isPlaying={isTvPlaying} barCount={6} variant="badge" />
+                            <LiveVisualizer
+                              isPlaying={isTvPlaying}
+                              barCount={6}
+                              variant="badge"
+                              themeId={tvTheme}
+                            />
                           )}
                         </div>
                         <div className="flex items-center gap-4">
@@ -1365,6 +1564,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                     ? 'Titre'
                                     : slideKey === 'promos'
                                     ? 'Promos'
+                                    : slideKey === 'leaderboard'
+                                    ? 'Top Tables'
                                     : 'Dédicace';
                                 const isActive = idx === localSlideIdx % localStageSlides.length;
                                 return (
@@ -1374,7 +1575,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                     onClick={() => setLocalSlideIdx(idx)}
                                     title={slideLabel}
                                     className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                                      isActive ? 'w-7 bg-red-500' : 'w-2.5 bg-white/20 hover:bg-white/40'
+                                      isActive
+                                        ? `w-7 ${theme.progressBar}`
+                                        : 'w-2.5 bg-white/20 hover:bg-white/40'
                                     }`}
                                   />
                                 );
@@ -1388,7 +1591,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       </div>
                       <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
                         <div
-                          className="h-full rounded-full bg-red-600 transition-all duration-500"
+                          className={`h-full rounded-full transition-all duration-500 ${theme.progressBar}`}
                           style={{width: `${progressPct}%`}}
                         />
                       </div>

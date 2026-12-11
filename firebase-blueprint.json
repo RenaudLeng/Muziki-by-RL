@@ -27,7 +27,7 @@
         },
         "configuration": {
           "type": "object",
-          "description": "Queue, playback fairness, TV dedication visibility (tvShowDedications), optional waiter/table WhatsApp phone (whatsappOrderPhone), and loyalty Habitué priority settings (loyaltyVipEnabled, loyaltyVipThreshold)."
+          "description": "Queue, playback fairness, TV theme (tvTheme), TV dedication visibility (tvShowDedications), optional waiter/table WhatsApp phone (whatsappOrderPhone), and loyalty Habitué priority settings (loyaltyVipEnabled, loyaltyVipThreshold)."
         },
         "publicState": {
           "type": "object",
@@ -757,7 +757,7 @@
         },
         "extType": {
           "type": "string",
-          "enum": ["promos", "duel", "schedule"]
+          "enum": ["promos", "duel", "schedule", "spotlight"]
         },
         "enabled": {
           "type": "boolean"
@@ -772,6 +772,22 @@
         "roundId": {
           "type": "string",
           "maxLength": 64
+        },
+        "spotlightId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["birthday", "vip", "happy_hour", "shoutout"]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "tableLabel": {
+          "type": "string",
+          "maxLength": 24
         },
         "active": {
           "type": "boolean"

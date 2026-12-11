@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Music2,
   QrCode,
+  Sparkles,
   Tag,
   Ticket,
   UserCheck,
@@ -57,6 +58,7 @@ import {
   getPublicClientUrl,
 } from '../services/mizikiEngine';
 import {
+  computeEveningLeaderboard,
   REACTION_META,
   sendLiveReaction,
   voteInBarDuel,
@@ -120,6 +122,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
     recentHistory,
     promos,
     duel,
+    spotlight,
     myDuelVote,
     syncConnected,
   } = useBarPublicSync(barId, user?.uid || null, authReady, {
@@ -315,6 +318,16 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   const elapsedSec = computeElapsedSec(currentTrack, nowMs);
   const maxDur = currentTrack?.maxDurationSec || bar?.configuration.maxTrackDurationSec || 180;
   const progressPct = maxDur > 0 ? Math.min(100, (elapsedSec / maxDur) * 100) : 0;
+
+  const activeSpotlight = useMemo(() => {
+    if (!spotlight || !spotlight.active || spotlight.endsAtMs <= nowMs) return null;
+    return spotlight;
+  }, [spotlight, nowMs]);
+
+  const eveningLeaderboard = useMemo(
+    () => computeEveningLeaderboard({queue, history: recentHistory, currentTrack}),
+    [queue, recentHistory, currentTrack]
+  );
 
   useEffect(() => {
     if (barLoading) return;
@@ -986,6 +999,46 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           </div>
         )}
 
+        {activeSpotlight && (
+          <section
+            aria-live="polite"
+            className="mb-4 flex flex-col gap-3 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-amber-950/60 via-red-950/50 to-amber-950/40 p-4 shadow-lg sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Coup de projecteur en direct
+                  </span>
+                  {activeSpotlight.tableLabel && (
+                    <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      {activeSpotlight.tableLabel}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 font-display text-base font-bold text-white">
+                  {activeSpotlight.headline}
+                </p>
+                {activeSpotlight.message && (
+                  <p className="mt-0.5 text-xs text-zinc-200">{activeSpotlight.message}</p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={reactionCooldown}
+              onClick={() => void handleSendReaction('clap')}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            >
+              <span>👏</span>
+              <span>Applaudir sur TV</span>
+            </button>
+          </section>
+        )}
+
         {turnAlert && (
           <div
             role="status"
@@ -1485,6 +1538,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
                 queue={queue}
                 myVotedQueueIds={myVotedQueueIds}
                 recentHistory={recentHistory}
+                leaderboard={eveningLeaderboard}
                 votingId={votingId}
                 onToggleVote={handleToggleVote}
               />

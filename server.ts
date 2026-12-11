@@ -121,6 +121,34 @@ function isSafeRelayId(value: string): boolean {
   return /^[a-zA-Z0-9_-]{2,128}$/.test(value);
 }
 
+type ServerTvThemeId = 'crimson' | 'gold' | 'afro' | 'emerald';
+type ServerSpotlightKind = 'birthday' | 'vip' | 'happy_hour' | 'shoutout';
+
+interface VenueSpotlightPayload {
+  spotlightId: string;
+  active: boolean;
+  kind: ServerSpotlightKind;
+  headline: string;
+  message: string;
+  tableLabel?: string;
+  endsAtMs: number;
+}
+
+interface VenueLiveStateEntry {
+  tvTheme?: ServerTvThemeId;
+  spotlight?: VenueSpotlightPayload | null;
+  updatedAtMs: number;
+}
+
+const venueLiveStateStore = new Map<string, VenueLiveStateEntry>();
+const VALID_TV_THEMES = new Set<ServerTvThemeId>(['crimson', 'gold', 'afro', 'emerald']);
+const VALID_SPOTLIGHT_KINDS = new Set<ServerSpotlightKind>([
+  'birthday',
+  'vip',
+  'happy_hour',
+  'shoutout',
+]);
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -318,6 +346,94 @@ async function startServer() {
       tvPairingStore.delete(code);
     }
     res.json({ok: true});
+  });
+
+  app.get('/api/venue-live/:barId', (req, res) => {
+    const barId = (req.params.barId || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,64}$/.test(barId)) {
+      res.status(400).json({error: 'INVALID_BAR_ID'});
+      return;
+    }
+    const existing = venueLiveStateStore.get(barId);
+    if (!existing) {
+      res.json({tvTheme: 'crimson', spotlight: null, updatedAtMs: Date.now()});
+      return;
+    }
+    const now = Date.now();
+    if (existing.spotlight && (!existing.spotlight.active || existing.spotlight.endsAtMs <= now)) {
+      existing.spotlight = null;
+      existing.updatedAtMs = now;
+    }
+    res.json({
+      tvTheme: existing.tvTheme || 'crimson',
+      spotlight: existing.spotlight || null,
+      updatedAtMs: existing.updatedAtMs,
+    });
+  });
+
+  app.put('/api/venue-live/:barId', (req, res) => {
+    const barId = (req.params.barId || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,64}$/.test(barId)) {
+      res.status(400).json({error: 'INVALID_BAR_ID'});
+      return;
+    }
+    const body = (req.body || {}) as {
+      tvTheme?: unknown;
+      spotlight?: unknown;
+    };
+    const prev = venueLiveStateStore.get(barId) || {updatedAtMs: Date.now()};
+    const next: VenueLiveStateEntry = {
+      ...prev,
+      updatedAtMs: Date.now(),
+    };
+
+    if (typeof body.tvTheme === 'string' && VALID_TV_THEMES.has(body.tvTheme as ServerTvThemeId)) {
+      next.tvTheme = body.tvTheme as ServerTvThemeId;
+    }
+
+    if (body.spotlight === null) {
+      next.spotlight = null;
+    } else if (body.spotlight && typeof body.spotlight === 'object') {
+      const sp = body.spotlight as Record<string, unknown>;
+      const rawKind = typeof sp.kind === 'string' ? sp.kind : 'shoutout';
+      const kind: ServerSpotlightKind = VALID_SPOTLIGHT_KINDS.has(rawKind as ServerSpotlightKind)
+        ? (rawKind as ServerSpotlightKind)
+        : 'shoutout';
+      const headline = typeof sp.headline === 'string' ? sp.headline.trim().slice(0, 80) : '';
+      const message = typeof sp.message === 'string' ? sp.message.trim().slice(0, 160) : '';
+      const tableLabel =
+        typeof sp.tableLabel === 'string' ? sp.tableLabel.trim().slice(0, 24) : '';
+      const endsAtMs =
+        typeof sp.endsAtMs === 'number' && Number.isFinite(sp.endsAtMs)
+          ? sp.endsAtMs
+          : Date.now() + 14_000;
+      const spotlightId =
+        typeof sp.spotlightId === 'string' && isSafeRelayId(sp.spotlightId)
+          ? sp.spotlightId
+          : `sp_${Date.now()}`;
+      if (headline) {
+        next.spotlight = {
+          spotlightId,
+          active: sp.active !== false,
+          kind,
+          headline,
+          message,
+          ...(tableLabel ? {tableLabel} : {}),
+          endsAtMs,
+        };
+      }
+    }
+
+    if (venueLiveStateStore.size >= 2000 && !venueLiveStateStore.has(barId)) {
+      const oldest = venueLiveStateStore.keys().next().value;
+      if (oldest) venueLiveStateStore.delete(oldest);
+    }
+    venueLiveStateStore.set(barId, next);
+    res.json({
+      tvTheme: next.tvTheme || 'crimson',
+      spotlight: next.spotlight || null,
+      updatedAtMs: next.updatedAtMs,
+    });
   });
 
   app.get('/api/health', (_req, res) => {

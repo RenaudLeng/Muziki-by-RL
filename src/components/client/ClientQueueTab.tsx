@@ -1,11 +1,13 @@
-import {Clock, Heart, History} from 'lucide-react';
+import {Clock, Crown, Heart, History} from 'lucide-react';
 import React from 'react';
+import {EveningLeaderboardEntry} from '../../services/venueExtensionsService';
 import {HistoryEntryDocument, QueueItemDocument} from '../../types/miziki';
 
 interface ClientQueueTabProps {
   queue: QueueItemDocument[];
   myVotedQueueIds?: Set<string>;
   recentHistory?: HistoryEntryDocument[];
+  leaderboard?: EveningLeaderboardEntry[];
   votingId?: string | null;
   onToggleVote?: (item: QueueItemDocument) => Promise<void>;
 }
@@ -14,6 +16,7 @@ export const ClientQueueTab: React.FC<ClientQueueTabProps> = ({
   queue,
   myVotedQueueIds,
   recentHistory = [],
+  leaderboard = [],
   votingId = null,
   onToggleVote,
 }) => {
@@ -79,6 +82,54 @@ export const ClientQueueTab: React.FC<ClientQueueTabProps> = ({
         )}
       </section>
 
+      {leaderboard.length > 0 && (
+        <section className="rounded-2xl border border-amber-500/25 bg-[#0A0A0C] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Crown className="h-4 w-4 text-amber-400" />
+              <h2 className="font-display text-base font-semibold text-white">
+                Top Ambianceurs de la soirée
+              </h2>
+            </div>
+            <span className="text-[11px] text-zinc-400">Classement en direct</span>
+          </div>
+          <div className="mt-3 divide-y divide-white/10">
+            {leaderboard.map((entry, idx) => (
+              <div key={`${entry.name}-${idx}`} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold tabular-nums ${
+                      idx === 0
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                        : 'bg-white/5 text-zinc-300 border border-white/10'
+                    }`}
+                  >
+                    #{idx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {entry.name}
+                      {entry.tableLabel ? (
+                        <span className="ml-1.5 text-xs font-normal text-zinc-400">
+                          · {entry.tableLabel}
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 tabular-nums">
+                      {entry.tracksCount} son{entry.tracksCount > 1 ? 's' : ''}
+                      {entry.likes > 0 ? ` · ${entry.likes} ♥` : ''}
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-xs font-bold text-amber-300 tabular-nums">
+                  {entry.points} pts
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {recentHistory.length > 0 && (
         <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
           <div className="flex items-center gap-2">
@@ -111,4 +162,5 @@ export const ClientQueueTab: React.FC<ClientQueueTabProps> = ({
     </div>
   );
 };
+
 

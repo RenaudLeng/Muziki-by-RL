@@ -110,7 +110,7 @@ service cloud.firestore {
         && (!('suspended' in data) || data.suspended is bool)
         && data.configuration is map
         && data.configuration.keys().hasAll(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume'])
-        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement', 'tvShowDedications', 'whatsappOrderPhone', 'loyaltyVipEnabled', 'loyaltyVipThreshold', 'mobileMoneyProvider', 'mobileMoneyNumber', 'vipPassPriceLabel'])
+        && data.configuration.keys().hasOnly(['maxTrackDurationSec', 'cooldownSec', 'maxQueueLength', 'youtubeEnabled', 'queueOpen', 'globalPaused', 'ambientEnabled', 'volume', 'autoAcceptRequests', 'crossfadeEnabled', 'blockedKeywordsText', 'tvAnnouncement', 'tvShowDedications', 'tvTheme', 'whatsappOrderPhone', 'loyaltyVipEnabled', 'loyaltyVipThreshold', 'mobileMoneyProvider', 'mobileMoneyNumber', 'vipPassPriceLabel'])
         && data.configuration.maxTrackDurationSec is int && data.configuration.maxTrackDurationSec >= 30 && data.configuration.maxTrackDurationSec <= 600
         && data.configuration.cooldownSec is int && data.configuration.cooldownSec >= 0 && data.configuration.cooldownSec <= 3600
         && data.configuration.maxQueueLength is int && data.configuration.maxQueueLength >= 1 && data.configuration.maxQueueLength <= 50
@@ -124,6 +124,7 @@ service cloud.firestore {
         && isValidOptionalString(data.configuration, 'blockedKeywordsText', 500)
         && isValidOptionalString(data.configuration, 'tvAnnouncement', 140)
         && (!('tvShowDedications' in data.configuration) || data.configuration.tvShowDedications is bool)
+        && (!('tvTheme' in data.configuration) || data.configuration.tvTheme in ['crimson', 'gold', 'afro', 'emerald'])
         && isValidOptionalString(data.configuration, 'whatsappOrderPhone', 24)
         && (!('loyaltyVipEnabled' in data.configuration) || data.configuration.loyaltyVipEnabled is bool)
         && (!('loyaltyVipThreshold' in data.configuration) || (data.configuration.loyaltyVipThreshold is int && data.configuration.loyaltyVipThreshold >= 2 && data.configuration.loyaltyVipThreshold <= 30))
@@ -416,6 +417,17 @@ service cloud.firestore {
             && data.enabled is bool
             && data.slots is list && data.slots.size() <= 6
             && (data.slots.size() == 0 || (data.slots[0] is map && data.slots[0].keys().hasOnly(['id', 'label', 'startHour', 'endHour', 'genres'])))
+          ) || (
+            data.extType == 'spotlight'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'spotlightId', 'active', 'kind', 'headline', 'message', 'endsAtMs', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'spotlightId', 'active', 'kind', 'headline', 'message', 'tableLabel', 'endsAtMs', 'updatedAt'])
+            && isValidId(data.spotlightId)
+            && data.active is bool
+            && data.kind in ['birthday', 'vip', 'happy_hour', 'shoutout']
+            && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 80
+            && data.message is string && data.message.size() <= 160
+            && isValidOptionalString(data, 'tableLabel', 24)
+            && data.endsAtMs is number && data.endsAtMs >= 0
           )
         );
     }
@@ -924,16 +936,16 @@ service cloud.firestore {
       }
 
       match /extensions/{extId} {
-        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule'] && barExists(barId);
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight'] && barExists(barId);
         allow list: if isSignedIn() && resource.data.barId == barId;
-        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule']
+        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight']
           && isBarOwner(barId)
           && isValidBarExtension(incoming())
           && incoming().barId == barId
           && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().extType == extId
           && incoming().updatedAt == request.time;
-        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule']
+        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight']
           && isValidBarExtension(incoming())
           && incoming().barId == existing().barId
           && incoming().ownerUid == existing().ownerUid

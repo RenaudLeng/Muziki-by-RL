@@ -170,6 +170,28 @@
   }
 }
 
+@keyframes rlmSpotlightConfetti {
+  0% {
+    transform: translate3d(0, -10%, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(18px, 110vh, 0) rotate(260deg);
+    opacity: 0;
+  }
+}
+
+.rlm-spotlight-confetti {
+  animation: rlmSpotlightConfetti 4.4s linear infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -183,7 +205,8 @@
   .rlm-stage-aurora,
   .rlm-beat-halo,
   .rlm-beat-halo-delayed,
-  .rlm-transcript-shimmer {
+  .rlm-transcript-shimmer,
+  .rlm-spotlight-confetti {
     animation: none !important;
   }
 

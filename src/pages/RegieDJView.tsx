@@ -10,6 +10,7 @@ import {
   QrCode,
   Radio,
   Settings,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -25,6 +26,7 @@ import {RegieConsoleSection} from '../components/regie/RegieConsoleSection';
 import {RegieDynamicToolsSection} from '../components/regie/RegieDynamicToolsSection';
 import {RegieLibrarySection} from '../components/regie/RegieLibrarySection';
 import {RegiePlayerDeck} from '../components/regie/RegiePlayerDeck';
+import {RegieRemoteModal} from '../components/regie/RegieRemoteModal';
 import {RegieSettingsSection} from '../components/regie/RegieSettingsSection';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
@@ -78,6 +80,7 @@ import {
   getDjBeepEnabled,
   getTvShowDedications,
   playDjNewRequestBeep,
+  saveBarTvTheme,
   setDjBeepEnabled,
   setTvShowDedications,
 } from '../services/venueExtensionsService';
@@ -88,6 +91,7 @@ import {
   LocalTrackMetaDocument,
   StaffAccountRecord,
   TrackRequestDocument,
+  TvThemeId,
 } from '../types/miziki';
 
 interface RegieDJViewProps {
@@ -139,6 +143,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     promos,
     duel,
     schedule,
+    spotlight,
+    tvTheme,
+    setTvTheme,
     priorityPasses,
     syncConnected,
   } = useBarRegieSync(
@@ -157,6 +164,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const [showQR, setShowQR] = useState(false);
   const [showTvModal, setShowTvModal] = useState(false);
+  const [showRemote, setShowRemote] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [eveningSummaryReport, setEveningSummaryReport] = useState<EveningSummaryReport | null>(null);
   const [closingEvening, setClosingEvening] = useState(false);
@@ -1112,6 +1120,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       hasTabConflict ||
       showQR ||
       showTvModal ||
+      showRemote ||
       showChangePassword ||
       eveningSummaryReport
     ) {
@@ -1157,6 +1166,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     hasTabConflict,
     showQR,
     showTvModal,
+    showRemote,
     showChangePassword,
     eveningSummaryReport,
     currentTrack,
@@ -1349,6 +1359,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     }).catch((err) => {
       reportRegieActionError(err, 'Impossible de modifier l’affichage des dédicaces.');
     });
+  };
+
+  const handleChangeTvTheme = async (nextTheme: TvThemeId) => {
+    setTvTheme(nextTheme);
+    await saveBarTvTheme(barId, nextTheme);
   };
 
   const handleQuickUpdateAnnouncement = async (msg: string) => {
@@ -1757,6 +1772,15 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             <PWAInstallButton compact />
             <button
               type="button"
+              onClick={() => setShowRemote(true)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Télécommande</span>
+              <span className="sm:hidden">Zap</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowQR(true)}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-600/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-600/20 cursor-pointer whitespace-nowrap"
             >
@@ -1929,6 +1953,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               promos={promos}
               duel={duel}
               schedule={schedule}
+              spotlight={spotlight}
+              tvTheme={tvTheme}
+              onChangeTvTheme={handleChangeTvTheme}
               priorityPasses={priorityPasses}
             />
           )}
@@ -2030,6 +2057,21 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           barName={bar.name}
           report={eveningSummaryReport}
           onClose={() => setEveningSummaryReport(null)}
+        />
+      )}
+
+      {showRemote && bar && (
+        <RegieRemoteModal
+          barId={barId}
+          bar={bar}
+          pendingRequests={pendingRequests}
+          queueCount={queue.length}
+          canStartPlayback={queue.length > 0 || ambientTracks.length > 0}
+          spotlight={spotlight}
+          onAdvance={handleAdvance}
+          onAcceptRequest={handleAcceptRequest}
+          onActionError={reportRegieActionError}
+          onClose={() => setShowRemote(false)}
         />
       )}
     </div>

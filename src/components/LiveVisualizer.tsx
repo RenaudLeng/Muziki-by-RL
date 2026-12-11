@@ -1,9 +1,12 @@
 import React, {useEffect, useRef} from 'react';
+import {getAudioFrequencyLevels} from '../services/audioNormalizer';
+import {TvThemeId} from '../types/miziki';
 
 interface LiveVisualizerProps {
   isPlaying: boolean;
   barCount?: number;
   variant?: 'stage' | 'tv' | 'badge' | 'idle';
+  themeId?: TvThemeId;
   className?: string;
 }
 
@@ -34,17 +37,41 @@ const BAR_PRESETS = [
   {speed: 5.8, phase: 1.7, min: 0.24, max: 0.92},
 ];
 
+function getBarGradientClass(index: number, themeId: TvThemeId): string {
+  if (themeId === 'gold') {
+    if (index % 4 === 0) return 'bg-gradient-to-t from-amber-600 via-amber-400 to-yellow-200';
+    if (index % 2 === 0) return 'bg-gradient-to-t from-amber-700 via-amber-500 to-amber-200';
+    return 'bg-gradient-to-t from-yellow-700 via-amber-400 to-white';
+  }
+  if (themeId === 'afro') {
+    if (index % 4 === 0) return 'bg-gradient-to-t from-orange-600 via-amber-500 to-yellow-200';
+    if (index % 2 === 0) return 'bg-gradient-to-t from-emerald-700 via-emerald-500 to-lime-200';
+    return 'bg-gradient-to-t from-orange-700 via-orange-500 to-amber-200';
+  }
+  if (themeId === 'emerald') {
+    if (index % 4 === 0) return 'bg-gradient-to-t from-emerald-700 via-emerald-400 to-amber-200';
+    if (index % 2 === 0) return 'bg-gradient-to-t from-emerald-800 via-emerald-500 to-teal-200';
+    return 'bg-gradient-to-t from-teal-700 via-emerald-400 to-yellow-200';
+  }
+  if (index % 4 === 0) return 'bg-gradient-to-t from-red-600 via-red-500 to-amber-300';
+  if (index % 2 === 0) return 'bg-gradient-to-t from-red-700 via-red-500 to-rose-300';
+  return 'bg-gradient-to-t from-rose-700 via-red-500 to-amber-200';
+}
+
 /**
- * Audio equalizer bars driven via requestAnimationFrame on DOM refs so they
- * run smoothly at 60fps without React re-renders and remain active on Smart TVs.
+ * Audio equalizer bars driven via requestAnimationFrame on DOM refs.
+ * Uses real-time Web Audio FFT spectrum data whenever local audio is flowing,
+ * with smooth fallback waves for muted/YouTube/standby modes.
  */
 export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
   isPlaying,
   barCount = 12,
   variant = 'stage',
+  themeId = 'crimson',
   className = '',
 }) => {
   const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const smoothedRef = useRef<number[]>([]);
   const count = Math.max(3, Math.min(BAR_PRESETS.length, barCount));
 
   useEffect(() => {
@@ -52,6 +79,8 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
 
     const renderFrame = (timeMs: number) => {
       const t = timeMs / 1000;
+      const liveSpectrum = isPlaying && variant !== 'idle' ? getAudioFrequencyLevels(count) : null;
+
       for (let i = 0; i < count; i++) {
         const el = barRefs.current[i];
         if (!el) continue;
@@ -59,19 +88,33 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
         if (!isPlaying && variant !== 'idle') {
           el.style.transform = 'scaleY(0.18)';
           el.style.opacity = '0.45';
+          smoothedRef.current[i] = 0.18;
           continue;
         }
-        const waveA = Math.sin(t * (variant === 'idle' ? cfg.speed * 0.35 : cfg.speed) + cfg.phase);
-        const waveB = Math.cos(
-          t * (variant === 'idle' ? cfg.speed * 0.22 : cfg.speed * 0.65) + cfg.phase * 1.7
-        );
-        const norm = (waveA * 0.6 + waveB * 0.4 + 1) / 2;
-        const level =
-          variant === 'idle'
-            ? 0.22 + norm * 0.42
-            : cfg.min + norm * (cfg.max - cfg.min);
-        el.style.transform = `scaleY(${level.toFixed(3)})`;
-        el.style.opacity = variant === 'idle' ? (0.45 + norm * 0.45).toFixed(2) : '1';
+
+        let targetLevel: number;
+        if (liveSpectrum) {
+          targetLevel = liveSpectrum[i];
+        } else {
+          const waveA = Math.sin(
+            t * (variant === 'idle' ? cfg.speed * 0.35 : cfg.speed) + cfg.phase
+          );
+          const waveB = Math.cos(
+            t * (variant === 'idle' ? cfg.speed * 0.22 : cfg.speed * 0.65) + cfg.phase * 1.7
+          );
+          const norm = (waveA * 0.6 + waveB * 0.4 + 1) / 2;
+          targetLevel =
+            variant === 'idle'
+              ? 0.22 + norm * 0.42
+              : cfg.min + norm * (cfg.max - cfg.min);
+        }
+
+        const prev = smoothedRef.current[i] ?? targetLevel;
+        const smooth = liveSpectrum ? prev * 0.4 + targetLevel * 0.6 : targetLevel;
+        smoothedRef.current[i] = smooth;
+
+        el.style.transform = `scaleY(${smooth.toFixed(3)})`;
+        el.style.opacity = variant === 'idle' ? (0.45 + smooth * 0.45).toFixed(2) : '1';
       }
       if (isPlaying || variant === 'idle') {
         rafId = window.requestAnimationFrame(renderFrame);
@@ -102,6 +145,15 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
       ? 'w-2 md:w-2.5'
       : 'w-1.5 sm:w-2';
 
+  const tvGlow =
+    themeId === 'gold'
+      ? 'shadow-[0_0_12px_rgba(245,158,11,0.4)]'
+      : themeId === 'afro'
+      ? 'shadow-[0_0_12px_rgba(249,115,22,0.4)]'
+      : themeId === 'emerald'
+      ? 'shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+      : 'shadow-[0_0_12px_rgba(239,68,68,0.4)]';
+
   return (
     <div
       aria-hidden="true"
@@ -114,14 +166,8 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
             barRefs.current[i] = el;
           }}
           className={`${barWidth} h-full origin-bottom rounded-full ${
-            variant === 'tv' ? 'shadow-[0_0_12px_rgba(239,68,68,0.4)] ' : ''
-          }${
-            i % 4 === 0
-              ? 'bg-gradient-to-t from-red-600 via-red-500 to-amber-300'
-              : i % 2 === 0
-              ? 'bg-gradient-to-t from-red-700 via-red-500 to-rose-300'
-              : 'bg-gradient-to-t from-rose-700 via-red-500 to-amber-200'
-          }`}
+            variant === 'tv' ? `${tvGlow} ` : ''
+          }${getBarGradientClass(i, themeId)}`}
           style={{transform: 'scaleY(0.25)', willChange: 'transform'}}
         />
       ))}

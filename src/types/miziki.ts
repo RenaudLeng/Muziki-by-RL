@@ -5,6 +5,8 @@ export type RequestTrackSource = 'local' | 'youtube';
 export type RequestStatus = 'pending' | 'queued' | 'playing' | 'completed' | 'rejected' | 'cancelled';
 export type PlaybackStatus = 'playing' | 'paused' | 'stopped';
 
+export type TvThemeId = 'crimson' | 'gold' | 'afro' | 'emerald';
+
 export interface BarConfiguration {
   maxTrackDurationSec: number;
   cooldownSec: number;
@@ -19,6 +21,7 @@ export interface BarConfiguration {
   blockedKeywordsText?: string;
   tvAnnouncement?: string;
   tvShowDedications?: boolean;
+  tvTheme?: TvThemeId;
   whatsappOrderPhone?: string;
   loyaltyVipEnabled?: boolean;
   loyaltyVipThreshold?: number;
@@ -328,6 +331,22 @@ export interface BarScheduleExtension {
   extType: 'schedule';
   enabled: boolean;
   slots: AmbientScheduleSlot[];
+  updatedAt?: unknown;
+}
+
+export type SpotlightKind = 'birthday' | 'vip' | 'happy_hour' | 'shoutout';
+
+export interface BarSpotlightExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'spotlight';
+  spotlightId: string;
+  active: boolean;
+  kind: SpotlightKind;
+  headline: string;
+  message: string;
+  tableLabel?: string;
+  endsAtMs: number;
   updatedAt?: unknown;
 }
 

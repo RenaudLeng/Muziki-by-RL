@@ -9,13 +9,20 @@ import {
 } from 'firebase/firestore';
 import {useEffect, useState} from 'react';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
-import {loadLocalAmbientSchedule} from '../services/venueExtensionsService';
+import {
+  fetchVenueLiveState,
+  getLiveChannelName,
+  loadLocalAmbientSchedule,
+  loadLocalSpotlight,
+  loadLocalTvTheme,
+} from '../services/venueExtensionsService';
 import {
   AmbientTrackDocument,
   BarDocument,
   BarDuelExtension,
   BarPromosExtension,
   BarScheduleExtension,
+  BarSpotlightExtension,
   BarStatisticsDocument,
   BarUserDocument,
   DuelVoteDocument,
@@ -26,6 +33,7 @@ import {
   QueueItemDocument,
   QueueVoteDocument,
   TrackRequestDocument,
+  TvThemeId,
 } from '../types/miziki';
 
 function timestampToMs(ts: unknown): number {
@@ -38,6 +46,74 @@ function timestampToMs(ts: unknown): number {
     return (ts as {toMillis: () => number}).toMillis();
   }
   return 0;
+}
+
+function useVenueLiveOverlay(barId: string, enabled: boolean) {
+  const [tvTheme, setTvTheme] = useState<TvThemeId>(() =>
+    barId ? loadLocalTvTheme(barId) : 'crimson'
+  );
+  const [relaySpotlight, setRelaySpotlight] = useState<BarSpotlightExtension | null>(() =>
+    barId ? loadLocalSpotlight(barId) : null
+  );
+
+  useEffect(() => {
+    if (!barId || !enabled) return;
+    setTvTheme(loadLocalTvTheme(barId));
+    setRelaySpotlight(loadLocalSpotlight(barId));
+
+    let active = true;
+    const syncOnce = async () => {
+      if (!active || document.hidden) return;
+      const remote = await fetchVenueLiveState(barId);
+      if (!active || !remote) return;
+      if (remote.tvTheme) {
+        setTvTheme(remote.tvTheme);
+      }
+      if (remote.spotlight && remote.spotlight.active && remote.spotlight.endsAtMs > Date.now()) {
+        setRelaySpotlight(remote.spotlight);
+      } else if (remote.spotlight === null) {
+        setRelaySpotlight(null);
+      }
+    };
+
+    void syncOnce();
+    const pollId = window.setInterval(() => {
+      void syncOnce();
+    }, 3500);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(getLiveChannelName(barId));
+        channel.onmessage = (event) => {
+          const msg = event.data as {
+            type?: string;
+            tvTheme?: TvThemeId;
+            spotlight?: BarSpotlightExtension | null;
+          };
+          if (msg?.type === 'tvTheme' && msg.tvTheme) {
+            setTvTheme(msg.tvTheme);
+          } else if (msg?.type === 'spotlight') {
+            if (msg.spotlight && msg.spotlight.active && msg.spotlight.endsAtMs > Date.now()) {
+              setRelaySpotlight(msg.spotlight);
+            } else {
+              setRelaySpotlight(null);
+            }
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
+    return () => {
+      active = false;
+      window.clearInterval(pollId);
+      channel?.close();
+    };
+  }, [barId, enabled]);
+
+  return {tvTheme, setTvTheme, relaySpotlight, setRelaySpotlight};
 }
 
 export interface UseBarPublicSyncOptions {
@@ -64,9 +140,14 @@ export function useBarPublicSync(
   const [recentHistory, setRecentHistory] = useState<HistoryEntryDocument[]>([]);
   const [promos, setPromos] = useState<BarPromosExtension | null>(null);
   const [duel, setDuel] = useState<BarDuelExtension | null>(null);
+  const [firestoreSpotlight, setFirestoreSpotlight] = useState<BarSpotlightExtension | null>(null);
   const [myDuelVote, setMyDuelVote] = useState<'A' | 'B' | null>(null);
   const [reactions, setReactions] = useState<LiveReactionDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
+  const {tvTheme, relaySpotlight} = useVenueLiveOverlay(
+    barId,
+    Boolean(barId && !barLoading && !barNotFound && bar)
+  );
 
   useEffect(() => {
     if (!authReady) {
@@ -158,6 +239,18 @@ export function useBarPublicSync(
         },
         () => {
           // Non-blocking until extension rules are active
+        }
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'bars', barId, 'extensions', 'spotlight'),
+        (snap) => {
+          setFirestoreSpotlight(snap.exists() ? (snap.data() as BarSpotlightExtension) : null);
+        },
+        () => {
+          // Non-blocking fallback when rules are pending
         }
       )
     );
@@ -266,9 +359,9 @@ export function useBarPublicSync(
     };
   }, [barId, uid, barLoading, barNotFound, bar?.slug, mode]);
 
-  // Fetch recent history on demand via bounded one-time read (no permanent client listener)
+  // Fetch recent history on demand via bounded one-time read (for client history & TV evening leaderboard)
   useEffect(() => {
-    if (mode !== 'client' || !loadHistory || !barId || !uid || barLoading || barNotFound || !bar) {
+    if (!loadHistory || !barId || !uid || barLoading || barNotFound || !bar) {
       return;
     }
     let active = true;
@@ -282,7 +375,7 @@ export function useBarPublicSync(
         if (!active) return;
         const list = snap.docs.map((d) => ({id: d.id, ...d.data()} as HistoryEntryDocument));
         list.sort((a, b) => timestampToMs(b.playedAt) - timestampToMs(a.playedAt));
-        setRecentHistory(list.slice(0, 8));
+        setRecentHistory(list.slice(0, 12));
       })
       .catch(() => {
         // Non-blocking fallback for recent history
@@ -290,7 +383,7 @@ export function useBarPublicSync(
     return () => {
       active = false;
     };
-  }, [mode, loadHistory, barId, uid, barLoading, barNotFound, bar?.slug, bar?.currentTrack?.id]);
+  }, [loadHistory, barId, uid, barLoading, barNotFound, bar?.slug, bar?.currentTrack?.id]);
 
   useEffect(() => {
     if (mode !== 'client' || !barId || !uid || !duel?.roundId) {
@@ -315,6 +408,13 @@ export function useBarPublicSync(
     return () => unsub();
   }, [mode, barId, uid, duel?.roundId]);
 
+  const spotlight =
+    relaySpotlight && relaySpotlight.active && relaySpotlight.endsAtMs > Date.now()
+      ? relaySpotlight
+      : firestoreSpotlight && firestoreSpotlight.active && firestoreSpotlight.endsAtMs > Date.now()
+      ? firestoreSpotlight
+      : null;
+
   return {
     bar,
     barLoading,
@@ -329,6 +429,8 @@ export function useBarPublicSync(
     duel,
     myDuelVote,
     reactions,
+    tvTheme,
+    spotlight,
     syncConnected,
   };
 }
@@ -353,8 +455,13 @@ export function useBarRegieSync(
   const [schedule, setSchedule] = useState<BarScheduleExtension | null>(() =>
     barId ? loadLocalAmbientSchedule(barId) : null
   );
+  const [firestoreSpotlight, setFirestoreSpotlight] = useState<BarSpotlightExtension | null>(null);
   const [priorityPasses, setPriorityPasses] = useState<PriorityPassDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
+  const {tvTheme, setTvTheme, relaySpotlight} = useVenueLiveOverlay(
+    barId,
+    Boolean(barId && operatorUid && bar)
+  );
 
   useEffect(() => {
     if (!barId || !operatorUid) {
@@ -548,6 +655,16 @@ export function useBarRegieSync(
       }
     );
 
+    const unsubSpotlight = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'spotlight'),
+      (snap) => {
+        setFirestoreSpotlight(snap.exists() ? (snap.data() as BarSpotlightExtension) : null);
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+
     return () => {
       unsubReqs();
       unsubQueue();
@@ -560,8 +677,16 @@ export function useBarRegieSync(
       unsubDuel();
       unsubSchedule();
       unsubPasses();
+      unsubSpotlight();
     };
   }, [barId, operatorUid, barOwnerUid, isOwnedBar]);
+
+  const spotlight =
+    relaySpotlight && relaySpotlight.active && relaySpotlight.endsAtMs > Date.now()
+      ? relaySpotlight
+      : firestoreSpotlight && firestoreSpotlight.active && firestoreSpotlight.endsAtMs > Date.now()
+      ? firestoreSpotlight
+      : null;
 
   return {
     bar,
@@ -577,6 +702,9 @@ export function useBarRegieSync(
     duel,
     schedule,
     priorityPasses,
+    tvTheme,
+    setTvTheme,
+    spotlight,
     syncConnected,
   };
 }

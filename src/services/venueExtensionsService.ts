@@ -14,12 +14,17 @@ import {
   BarPromoItem,
   BarPromosExtension,
   BarScheduleExtension,
+  BarSpotlightExtension,
   BarStatisticsDocument,
+  CurrentTrackState,
   DuelTrackOption,
   EveningSummaryReport,
   HistoryEntryDocument,
   LiveReactionKind,
   PriorityPassDocument,
+  QueueItemDocument,
+  SpotlightKind,
+  TvThemeId,
 } from '../types/miziki';
 
 export const REACTION_META: Record<
@@ -580,4 +585,256 @@ export function buildEveningSummaryReport(params: {
     topTracks: (params.stats?.topTracks || []).slice(0, 5),
     peakHourLabel,
   };
+}
+
+export const SPOTLIGHT_META: Record<
+  SpotlightKind,
+  {label: string; defaultHeadline: string; defaultMessage: string}
+> = {
+  birthday: {
+    label: 'Anniversaire VIP',
+    defaultHeadline: 'Joyeux Anniversaire !',
+    defaultMessage: 'Toute la salle lève son verre pour fêter ce moment avec vous !',
+  },
+  vip: {
+    label: 'Coup de projecteur VIP',
+    defaultHeadline: 'Honneur à la table VIP',
+    defaultMessage: 'Merci de mettre le feu à la soirée sur RL-Miziki !',
+  },
+  happy_hour: {
+    label: 'Flash Happy Hour',
+    defaultHeadline: 'Happy Hour en cours !',
+    defaultMessage: 'Profitez des offres spéciales au comptoir pendant 15 minutes.',
+  },
+  shoutout: {
+    label: 'Message de la Régie',
+    defaultHeadline: 'Annonce spéciale en salle',
+    defaultMessage: 'Restez connectés et envoyez vos prochains sons depuis votre table.',
+  },
+};
+
+const TV_THEME_PREFIX = 'rl_miziki_tv_theme_';
+const SPOTLIGHT_STORAGE_PREFIX = 'rl_miziki_spotlight_';
+
+export function getLiveChannelName(barId: string): string {
+  return `rl_miziki_live_${barId}`;
+}
+
+function broadcastVenueLive(barId: string, payload: Record<string, unknown>): void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+  try {
+    const ch = new BroadcastChannel(getLiveChannelName(barId));
+    ch.postMessage(payload);
+    ch.close();
+  } catch {
+    // Ignore BroadcastChannel restriction
+  }
+}
+
+export function loadLocalTvTheme(barId: string): TvThemeId {
+  try {
+    const raw = localStorage.getItem(`${TV_THEME_PREFIX}${barId}`);
+    if (raw === 'crimson' || raw === 'gold' || raw === 'afro' || raw === 'emerald') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return 'crimson';
+}
+
+export function loadLocalSpotlight(barId: string): BarSpotlightExtension | null {
+  try {
+    const raw = localStorage.getItem(`${SPOTLIGHT_STORAGE_PREFIX}${barId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BarSpotlightExtension;
+    if (!parsed.active || parsed.endsAtMs <= Date.now()) {
+      localStorage.removeItem(`${SPOTLIGHT_STORAGE_PREFIX}${barId}`);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBarTvTheme(barId: string, tvTheme: TvThemeId): Promise<void> {
+  try {
+    localStorage.setItem(`${TV_THEME_PREFIX}${barId}`, tvTheme);
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(barId, {type: 'tvTheme', tvTheme});
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tvTheme}),
+    });
+  } catch {
+    // Non-blocking server relay fallback
+  }
+}
+
+export async function triggerBarSpotlight(params: {
+  barId: string;
+  ownerUid: string;
+  kind: SpotlightKind;
+  headline: string;
+  message: string;
+  tableLabel?: string;
+  durationSec?: number;
+}): Promise<BarSpotlightExtension> {
+  const duration = Math.max(8, Math.min(45, Math.round(params.durationSec ?? 14)));
+  const spotlightId = `sp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleanTable = (params.tableLabel || '').trim().slice(0, 24);
+
+  const payload: BarSpotlightExtension = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    extType: 'spotlight',
+    spotlightId,
+    active: true,
+    kind: params.kind,
+    headline: params.headline.trim().slice(0, 80) || SPOTLIGHT_META[params.kind].defaultHeadline,
+    message: params.message.trim().slice(0, 160),
+    ...(cleanTable ? {tableLabel: cleanTable} : {}),
+    endsAtMs: Date.now() + duration * 1000,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    localStorage.setItem(`${SPOTLIGHT_STORAGE_PREFIX}${params.barId}`, JSON.stringify(payload));
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(params.barId, {type: 'spotlight', spotlight: payload});
+
+  // Always update Express live relay so paired Smart TVs and clients get instant sync
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({spotlight: payload}),
+    });
+  } catch {
+    // Non-blocking fallback
+  }
+
+  // Also persist to Firestore extensions/spotlight when rules allow (non-blocking)
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'spotlight'), payload);
+  } catch {
+    // Non-blocking if remote Firestore rules haven't been redeployed yet
+  }
+
+  return payload;
+}
+
+export async function clearBarSpotlight(barId: string): Promise<void> {
+  try {
+    localStorage.removeItem(`${SPOTLIGHT_STORAGE_PREFIX}${barId}`);
+  } catch {
+    // Ignore
+  }
+  broadcastVenueLive(barId, {type: 'spotlight', spotlight: null});
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({spotlight: null}),
+    });
+  } catch {
+    // Non-blocking
+  }
+  try {
+    await deleteDoc(doc(db, 'bars', barId, 'extensions', 'spotlight'));
+  } catch {
+    // Non-blocking
+  }
+}
+
+export async function fetchVenueLiveState(barId: string): Promise<{
+  tvTheme?: TvThemeId;
+  spotlight?: BarSpotlightExtension | null;
+} | null> {
+  try {
+    const resp = await fetch(`/api/venue-live/${encodeURIComponent(barId)}`);
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      tvTheme?: TvThemeId;
+      spotlight?: BarSpotlightExtension | null;
+    };
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export interface EveningLeaderboardEntry {
+  name: string;
+  tableLabel?: string;
+  points: number;
+  likes: number;
+  tracksCount: number;
+}
+
+export function computeEveningLeaderboard(params: {
+  queue: QueueItemDocument[];
+  history?: HistoryEntryDocument[];
+  currentTrack?: CurrentTrackState | null;
+}): EveningLeaderboardEntry[] {
+  const map = new Map<string, EveningLeaderboardEntry>();
+  const skipNames = new Set(['ambiance bar', 'ambiance', 'dj', 'duel de la salle', 'régie dj']);
+
+  const addContribution = (
+    rawName: string | undefined,
+    tableLabel: string | undefined,
+    points: number,
+    likes: number,
+    tracksIncrement: number
+  ) => {
+    const cleanName = (rawName || '').trim();
+    if (!cleanName || skipNames.has(cleanName.toLowerCase())) return;
+    const key = cleanName.toLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.points += points;
+      existing.likes += likes;
+      existing.tracksCount += tracksIncrement;
+      if (!existing.tableLabel && tableLabel) {
+        existing.tableLabel = tableLabel;
+      }
+    } else {
+      map.set(key, {
+        name: cleanName,
+        ...(tableLabel ? {tableLabel} : {}),
+        points,
+        likes,
+        tracksCount: tracksIncrement,
+      });
+    }
+  };
+
+  if (params.currentTrack && params.currentTrack.source !== 'ambient') {
+    addContribution(params.currentTrack.clientName, params.currentTrack.tableLabel, 12, 0, 1);
+  }
+
+  for (const item of params.queue) {
+    const likes = Math.max(0, item.likesCount || 0);
+    addContribution(item.clientName, item.tableLabel, 6 + likes * 4, likes, 1);
+  }
+
+  for (const entry of params.history || []) {
+    if (entry.source === 'ambient') continue;
+    addContribution(entry.clientName, undefined, 10, 0, 1);
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.likes !== a.likes) return b.likes - a.likes;
+      return b.tracksCount - a.tracksCount;
+    })
+    .slice(0, 5);
 }

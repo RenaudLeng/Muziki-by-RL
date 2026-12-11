@@ -1,18 +1,25 @@
 import {
+  Cake,
   Check,
   Clock,
   Copy,
+  Crown,
   Flame,
+  Megaphone,
+  Palette,
   Plus,
   Sparkles,
   Tag,
   Ticket,
   Trash2,
   Trophy,
+  X,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
+import {TV_THEME_LIST} from '../../services/tvThemes';
 import {
   clearBarDuel,
+  clearBarSpotlight,
   createPriorityPass,
   DEFAULT_AMBIENT_SLOTS,
   deletePriorityPass,
@@ -21,6 +28,8 @@ import {
   launchBarDuel,
   saveAmbientSchedule,
   saveBarPromos,
+  SPOTLIGHT_META,
+  triggerBarSpotlight,
 } from '../../services/venueExtensionsService';
 import {
   AmbientScheduleSlot,
@@ -28,9 +37,12 @@ import {
   BarDuelExtension,
   BarPromosExtension,
   BarScheduleExtension,
+  BarSpotlightExtension,
   LocalTrackMetaDocument,
   PriorityPassDocument,
   QueueItemDocument,
+  SpotlightKind,
+  TvThemeId,
 } from '../../types/miziki';
 
 interface RegieDynamicToolsSectionProps {
@@ -41,6 +53,9 @@ interface RegieDynamicToolsSectionProps {
   promos: BarPromosExtension | null;
   duel: BarDuelExtension | null;
   schedule: BarScheduleExtension | null;
+  spotlight: BarSpotlightExtension | null;
+  tvTheme: TvThemeId;
+  onChangeTvTheme: (theme: TvThemeId) => Promise<void> | void;
   priorityPasses: PriorityPassDocument[];
 }
 
@@ -52,6 +67,9 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
   promos,
   duel,
   schedule,
+  spotlight,
+  tvTheme,
+  onChangeTvTheme,
   priorityPasses,
 }) => {
   const availableTracks = useMemo(
@@ -122,6 +140,31 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
   }, [schedule]);
 
   const [extError, setExtError] = useState<string | null>(null);
+
+  // 5. Spotlight & TV Theme state
+  const [spotlightKind, setSpotlightKind] = useState<SpotlightKind>('birthday');
+  const [spotlightHeadline, setSpotlightHeadline] = useState(
+    SPOTLIGHT_META.birthday.defaultHeadline
+  );
+  const [spotlightMessage, setSpotlightMessage] = useState(
+    SPOTLIGHT_META.birthday.defaultMessage
+  );
+  const [spotlightTable, setSpotlightTable] = useState('');
+  const [spotlightDurationSec, setSpotlightDurationSec] = useState(14);
+  const [spotlightBusy, setSpotlightBusy] = useState(false);
+  const [themeSaving, setThemeSaving] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const activeSpotlight =
+    spotlight && spotlight.active && spotlight.endsAtMs > nowMs ? spotlight : null;
+  const spotlightRemainingSec = activeSpotlight
+    ? Math.max(0, Math.ceil((activeSpotlight.endsAtMs - nowMs) / 1000))
+    : 0;
 
   const activeSlotNow = useMemo(
     () =>
@@ -285,6 +328,54 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
     }
   };
 
+  const handleSelectSpotlightKind = (kind: SpotlightKind) => {
+    setSpotlightKind(kind);
+    const meta = SPOTLIGHT_META[kind];
+    setSpotlightHeadline(meta.defaultHeadline);
+    setSpotlightMessage(meta.defaultMessage);
+  };
+
+  const handleLaunchSpotlight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSpotlightBusy(true);
+    setExtError(null);
+    try {
+      await triggerBarSpotlight({
+        barId,
+        ownerUid: bar.ownerUid,
+        kind: spotlightKind,
+        headline: spotlightHeadline,
+        message: spotlightMessage,
+        tableLabel: spotlightTable,
+        durationSec: spotlightDurationSec,
+      });
+    } catch (err) {
+      setExtError(
+        err instanceof Error ? err.message : 'Impossible de diffuser le coup de projecteur.'
+      );
+    } finally {
+      setSpotlightBusy(false);
+    }
+  };
+
+  const handleStopSpotlight = async () => {
+    setSpotlightBusy(true);
+    try {
+      await clearBarSpotlight(barId);
+    } finally {
+      setSpotlightBusy(false);
+    }
+  };
+
+  const handleSelectTvTheme = async (themeId: TvThemeId) => {
+    setThemeSaving(true);
+    try {
+      await onChangeTvTheme(themeId);
+    } finally {
+      setThemeSaving(false);
+    }
+  };
+
   const totalDuelVotes = (duel?.votesA || 0) + (duel?.votesB || 0);
   const pctA =
     totalDuelVotes > 0 ? Math.round(((duel?.votesA || 0) / totalDuelVotes) * 100) : 50;
@@ -299,6 +390,161 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
+        {/* 0A. Coup de projecteur & Annonces Flash TV */}
+        <section className="rounded-2xl border border-amber-500/25 bg-[#0A0A0C] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="h-5 w-5 text-amber-400" />
+              <h3 className="font-display text-lg font-semibold text-white">
+                Coup de projecteur TV
+              </h3>
+            </div>
+            {activeSpotlight && (
+              <span className="font-mono text-xs font-semibold text-amber-300 tabular-nums">
+                En direct · {spotlightRemainingSec}s
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-zinc-400">
+            Affichez un moment spécial plein écran sur la TV avec jingle sonore et confettis.
+          </p>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                {kind: 'birthday', label: 'Anniversaire', Icon: Cake},
+                {kind: 'vip', label: 'Table VIP', Icon: Crown},
+                {kind: 'happy_hour', label: 'Happy Hour', Icon: Flame},
+                {kind: 'shoutout', label: 'Message', Icon: Megaphone},
+              ] as const
+            ).map(({kind, label, Icon}) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => handleSelectSpotlightKind(kind)}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  spotlightKind === kind
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                    : 'border-white/10 bg-black text-zinc-300 hover:border-white/25'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={(e) => void handleLaunchSpotlight(e)} className="mt-3 space-y-2.5">
+            <input
+              type="text"
+              maxLength={80}
+              value={spotlightHeadline}
+              onChange={(e) => setSpotlightHeadline(e.target.value)}
+              placeholder="Titre principal sur l'écran TV..."
+              className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black px-3 text-xs font-medium text-white placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+            />
+            <input
+              type="text"
+              maxLength={160}
+              value={spotlightMessage}
+              onChange={(e) => setSpotlightMessage(e.target.value)}
+              placeholder="Message court affiché sous le titre..."
+              className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black px-3 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                maxLength={24}
+                value={spotlightTable}
+                onChange={(e) => setSpotlightTable(e.target.value)}
+                placeholder="Table / Prénom (optionnel)"
+                className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black px-3 text-xs text-white placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+              />
+              <select
+                value={spotlightDurationSec}
+                onChange={(e) => setSpotlightDurationSec(Number(e.target.value))}
+                className="min-h-[40px] rounded-xl border border-white/15 bg-black px-3 text-xs text-zinc-200"
+              >
+                <option value={10}>10 sec</option>
+                <option value={14}>14 sec</option>
+                <option value={20}>20 sec</option>
+                <option value={30}>30 sec</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {activeSpotlight ? (
+                <button
+                  type="button"
+                  disabled={spotlightBusy}
+                  onClick={() => void handleStopSpotlight()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-950/30 px-3 text-xs font-medium text-red-200 hover:bg-red-950/50 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Arrêter l’annonce</span>
+                </button>
+              ) : (
+                <span className="text-[11px] text-zinc-500">
+                  Baisse doucement la musique pendant 4 s
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={spotlightBusy}
+                className="ml-auto inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{spotlightBusy ? 'Envoi...' : 'Diffuser sur TV'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* 0B. Thème visuel de l'Écran TV */}
+        <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Palette className="h-5 w-5 text-red-400" />
+              <h3 className="font-display text-lg font-semibold text-white">
+                Ambiance visuelle Écran TV
+              </h3>
+            </div>
+            <span className="text-[11px] text-zinc-400">
+              {themeSaving ? 'Application...' : 'Synchronisé en direct'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-400">
+            Changez instantanément les couleurs du halo musical, de l’égaliseur et de l’habillage TV.
+          </p>
+
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+            {TV_THEME_LIST.map((theme) => {
+              const selected = tvTheme === theme.id;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  disabled={themeSaving}
+                  onClick={() => void handleSelectTvTheme(theme.id)}
+                  className={`flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-white/50 bg-white/10'
+                      : 'border-white/10 bg-black hover:border-white/25'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className={`h-3 w-12 rounded-full bg-gradient-to-r ${theme.swatchClass}`} />
+                    {selected && <Check className="h-4 w-4 text-emerald-400" />}
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-white">{theme.label}</p>
+                    <p className="text-[11px] text-zinc-400">{theme.subtitle}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* 1. Duel Musical */}
         <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-5">
           <div className="flex items-center justify-between gap-2">
