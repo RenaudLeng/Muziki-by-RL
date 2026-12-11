@@ -469,7 +469,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         msg.includes('insufficient')
       ) {
         return isPasswordUser && !user?.emailVerified
-          ? 'Autorisation refusée pour ce compte par mot de passe. Déployez les règles Firestore (firebase deploy --only firestore:rules) ou connectez-vous avec Google.'
+          ? 'Autorisation refusée pour ce compte par mot de passe : les nouvelles règles Firestore ne sont pas encore publiées sur la base du projet. Publiez firestore.rules depuis Firebase Console (ou cliquez sur « Continuer avec Google »).'
           : 'Autorisation refusée pour piloter la lecture de cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.';
       }
       if (code === 'unavailable' || msg.includes('offline')) {
