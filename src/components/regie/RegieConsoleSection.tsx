@@ -52,6 +52,7 @@ interface RegieConsoleSectionProps {
   onCloseEvening?: () => Promise<void>;
   onQuickUpdateAnnouncement?: (msg: string) => Promise<void>;
   onSortByLikes?: () => Promise<void>;
+  onActionError?: (err: unknown, fallback: string) => void;
 }
 
 export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
@@ -72,6 +73,7 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
   onCloseEvening,
   onQuickUpdateAnnouncement,
   onSortByLikes,
+  onActionError,
 }) => {
   const currentTrack = bar.currentTrack || null;
   const [confirmClose, setConfirmClose] = useState(false);
@@ -85,6 +87,14 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
     setTvDraft(bar.configuration.tvAnnouncement || '');
   }, [bar.configuration.tvAnnouncement]);
 
+  const runSafely = async (fn: () => Promise<unknown>, fallback: string) => {
+    try {
+      await fn();
+    } catch (err) {
+      onActionError?.(err, fallback);
+    }
+  };
+
   const handleProfileClick = async (profile: EveningProfilePreset) => {
     if (!onApplyEveningProfile || busyProfileId) return;
     setBusyProfileId(profile.id);
@@ -92,6 +102,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
       await onApplyEveningProfile(profile);
       setAppliedProfileNotice(profile.label);
       window.setTimeout(() => setAppliedProfileNotice(null), 2200);
+    } catch (err) {
+      onActionError?.(err, 'Impossible d’appliquer ce profil.');
     } finally {
       setBusyProfileId(null);
     }
@@ -103,6 +115,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
     setSavingAnnouncement(true);
     try {
       await onQuickUpdateAnnouncement(tvDraft.trim().slice(0, 140));
+    } catch (err) {
+      onActionError?.(err, 'Impossible de publier l’annonce TV.');
     } finally {
       setSavingAnnouncement(false);
     }
@@ -114,6 +128,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
     setSavingAnnouncement(true);
     try {
       await onQuickUpdateAnnouncement('');
+    } catch (err) {
+      onActionError?.(err, 'Impossible de retirer l’annonce TV.');
     } finally {
       setSavingAnnouncement(false);
     }
@@ -124,6 +140,8 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
     setSortingByLikes(true);
     try {
       await onSortByLikes();
+    } catch (err) {
+      onActionError?.(err, 'Impossible de trier la file par likes.');
     } finally {
       setSortingByLikes(false);
     }
@@ -392,11 +410,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          void rejectRequest({
-                            barId,
-                            requestId: req.id,
-                            clientUid: req.uid,
-                          })
+                          void runSafely(
+                            () =>
+                              rejectRequest({
+                                barId,
+                                requestId: req.id,
+                                clientUid: req.uid,
+                              }),
+                            'Impossible de refuser cette demande.'
+                          )
                         }
                         className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-red-500/15 text-red-300 hover:bg-red-500/25 cursor-pointer"
                         title="Refuser"
@@ -433,7 +455,12 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
               {queue.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => void clearEntireQueue({barId, items: queue})}
+                  onClick={() =>
+                    void runSafely(
+                      () => clearEntireQueue({barId, items: queue}),
+                      'Impossible de vider la file.'
+                    )
+                  }
                   className="min-h-[38px] px-1 text-xs font-medium text-red-300 hover:text-red-200 whitespace-nowrap cursor-pointer"
                 >
                   Vider la file
@@ -502,11 +529,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                         type="button"
                         disabled={idx === 0}
                         onClick={() =>
-                          void swapQueueOrder({
-                            barId,
-                            first: item,
-                            second: queue[idx - 1],
-                          })
+                          void runSafely(
+                            () =>
+                              swapQueueOrder({
+                                barId,
+                                first: item,
+                                second: queue[idx - 1],
+                              }),
+                            'Impossible de réordonner la file.'
+                          )
                         }
                         className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
                         title="Monter"
@@ -517,11 +548,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                         type="button"
                         disabled={idx === queue.length - 1}
                         onClick={() =>
-                          void swapQueueOrder({
-                            barId,
-                            first: item,
-                            second: queue[idx + 1],
-                          })
+                          void runSafely(
+                            () =>
+                              swapQueueOrder({
+                                barId,
+                                first: item,
+                                second: queue[idx + 1],
+                              }),
+                            'Impossible de réordonner la file.'
+                          )
                         }
                         className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
                         title="Descendre"
@@ -531,11 +566,15 @@ export const RegieConsoleSection: React.FC<RegieConsoleSectionProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          void removeQueueItem({
-                            barId,
-                            item,
-                            remainingCount: queue.length - 1,
-                          })
+                          void runSafely(
+                            () =>
+                              removeQueueItem({
+                                barId,
+                                item,
+                                remainingCount: queue.length - 1,
+                              }),
+                            'Impossible de retirer ce morceau de la file.'
+                          )
                         }
                         className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
                         title="Retirer"

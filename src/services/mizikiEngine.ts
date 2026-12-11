@@ -500,6 +500,15 @@ export async function resolvePrimaryPublicBar(preferredSlug?: string): Promise<B
 }
 
 
+function isTrackRequestDocId(id: string | undefined): boolean {
+  return Boolean(
+    id &&
+      !id.startsWith('duel_') &&
+      !id.startsWith('trk_') &&
+      !id.startsWith('amb_')
+  );
+}
+
 export async function advancePlayback(params: {
   barId: string;
   ownerUid: string;
@@ -545,10 +554,18 @@ export async function advancePlayback(params: {
         topTracks: [],
       };
       if (!params.stats) {
-        const statsSnap = await getDoc(statsRef);
-        if (statsSnap.exists()) {
-          statsDocExists = true;
-          prevStats = statsSnap.data() as BarStatisticsDocument;
+        try {
+          const statsSnap = await getDoc(statsRef);
+          if (statsSnap.exists()) {
+            statsDocExists = true;
+            prevStats = statsSnap.data() as BarStatisticsDocument;
+          }
+        } catch (statsReadErr) {
+          handleFirestoreError(
+            statsReadErr,
+            OperationType.GET,
+            `bars/${params.barId}/statistics/summary`
+          );
         }
       }
 
@@ -597,34 +614,44 @@ export async function advancePlayback(params: {
         });
       }
 
-      // Complete client request & set cooldown
+      // Complete client request & set cooldown (skip virtual IDs like duel_... or trk_...)
       if (prevTrack.source !== 'ambient' && prevTrack.clientUid) {
-        const reqRef = doc(db, 'bars', params.barId, 'requests', prevTrack.id);
-        const reqSnap = await getDoc(reqRef);
-        if (reqSnap.exists() && reqSnap.data()?.status === 'playing') {
-          batch.update(reqRef, {
-            status: 'completed',
-            updatedAt: serverTimestamp(),
-          });
-        }
-        const userRef = doc(db, 'bars', params.barId, 'barUsers', prevTrack.clientUid);
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          const existingUser = userSnap.data() as {playedTracksCount?: number};
-          const prevPlayed = Math.max(0, Math.round(Number(existingUser.playedTracksCount) || 0));
-          const safeCooldownSec = Math.max(
-            0,
-            Math.min(3600, Math.round(Number(params.bar.configuration.cooldownSec) || 0))
-          );
-          const userPatch: Record<string, unknown> = {
-            activeRequestId: null,
-            cooldownUntilMs: Date.now() + safeCooldownSec * 1000,
-            updatedAt: serverTimestamp(),
-          };
-          if (prevPlayed < 10000) {
-            userPatch.playedTracksCount = prevPlayed + 1;
+        if (isTrackRequestDocId(prevTrack.id)) {
+          try {
+            const reqRef = doc(db, 'bars', params.barId, 'requests', prevTrack.id);
+            const reqSnap = await getDoc(reqRef);
+            if (reqSnap.exists() && reqSnap.data()?.status === 'playing') {
+              batch.update(reqRef, {
+                status: 'completed',
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // Non-blocking if legacy/deleted request cannot be read
           }
-          batch.update(userRef, userPatch);
+        }
+        try {
+          const userRef = doc(db, 'bars', params.barId, 'barUsers', prevTrack.clientUid);
+          const userSnap = await getDoc(userRef);
+          if (userSnap.exists()) {
+            const existingUser = userSnap.data() as {playedTracksCount?: number};
+            const prevPlayed = Math.max(0, Math.round(Number(existingUser.playedTracksCount) || 0));
+            const safeCooldownSec = Math.max(
+              0,
+              Math.min(3600, Math.round(Number(params.bar.configuration.cooldownSec) || 0))
+            );
+            const userPatch: Record<string, unknown> = {
+              activeRequestId: null,
+              cooldownUntilMs: Date.now() + safeCooldownSec * 1000,
+              updatedAt: serverTimestamp(),
+            };
+            if (prevPlayed < 10000) {
+              userPatch.playedTracksCount = prevPlayed + 1;
+            }
+            batch.update(userRef, userPatch);
+          }
+        } catch {
+          // Non-blocking if guest barUser profile was removed
         }
       }
     }
@@ -638,13 +665,19 @@ export async function advancePlayback(params: {
         nextQueueCount = Math.max(0, params.queueItems.length - 1);
         batch.delete(doc(db, 'bars', params.barId, 'queue', nextItem.id));
 
-        const reqRef = doc(db, 'bars', params.barId, 'requests', nextItem.requestId);
-        const reqSnap = await getDoc(reqRef);
-        if (reqSnap.exists() && reqSnap.data()?.status === 'queued') {
-          batch.update(reqRef, {
-            status: 'playing',
-            updatedAt: serverTimestamp(),
-          });
+        if (isTrackRequestDocId(nextItem.requestId)) {
+          try {
+            const reqRef = doc(db, 'bars', params.barId, 'requests', nextItem.requestId);
+            const reqSnap = await getDoc(reqRef);
+            if (reqSnap.exists() && reqSnap.data()?.status === 'queued') {
+              batch.update(reqRef, {
+                status: 'playing',
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // Non-blocking if request doc was removed or virtual (duel_)
+          }
         }
 
         const configMaxDuration = Math.max(
@@ -965,29 +998,39 @@ export async function closeEveningSession(params: {
 
     for (const item of params.queueItems) {
       batch.delete(doc(db, 'bars', params.barId, 'queue', item.id));
-      affectedUserUids.add(item.clientUid);
-      if (updatedReqIds.has(item.requestId)) continue;
-      const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
-      const reqSnap = await getDoc(reqRef);
-      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
-      if (reqStatus === 'pending' || reqStatus === 'queued') {
-        updatedReqIds.add(item.requestId);
-        batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
-      } else if (reqStatus === 'playing') {
-        updatedReqIds.add(item.requestId);
-        batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
+      if (item.clientUid) {
+        affectedUserUids.add(item.clientUid);
+      }
+      if (!isTrackRequestDocId(item.requestId) || updatedReqIds.has(item.requestId)) continue;
+      try {
+        const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
+        const reqSnap = await getDoc(reqRef);
+        const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+        if (reqStatus === 'pending' || reqStatus === 'queued') {
+          updatedReqIds.add(item.requestId);
+          batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+        } else if (reqStatus === 'playing') {
+          updatedReqIds.add(item.requestId);
+          batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
+        }
+      } catch {
+        // Non-blocking if request doc no longer exists
       }
     }
 
     for (const req of params.pendingRequests) {
       affectedUserUids.add(req.uid);
-      if (updatedReqIds.has(req.id)) continue;
-      const reqRef = doc(db, 'bars', params.barId, 'requests', req.id);
-      const reqSnap = await getDoc(reqRef);
-      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
-      if (reqStatus === 'pending' || reqStatus === 'queued') {
-        updatedReqIds.add(req.id);
-        batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+      if (!isTrackRequestDocId(req.id) || updatedReqIds.has(req.id)) continue;
+      try {
+        const reqRef = doc(db, 'bars', params.barId, 'requests', req.id);
+        const reqSnap = await getDoc(reqRef);
+        const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+        if (reqStatus === 'pending' || reqStatus === 'queued') {
+          updatedReqIds.add(req.id);
+          batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+        }
+      } catch {
+        // Non-blocking if request doc no longer exists
       }
     }
 
@@ -997,21 +1040,32 @@ export async function closeEveningSession(params: {
       if (barData.currentTrack.clientUid) {
         affectedUserUids.add(barData.currentTrack.clientUid);
       }
-      if (!updatedReqIds.has(barData.currentTrack.id)) {
-        const playingReqRef = doc(db, 'bars', params.barId, 'requests', barData.currentTrack.id);
-        const playingReqSnap = await getDoc(playingReqRef);
-        if (playingReqSnap.exists() && playingReqSnap.data()?.status === 'playing') {
-          updatedReqIds.add(barData.currentTrack.id);
-          batch.update(playingReqRef, {status: 'completed', updatedAt: serverTimestamp()});
+      if (
+        isTrackRequestDocId(barData.currentTrack.id) &&
+        !updatedReqIds.has(barData.currentTrack.id)
+      ) {
+        try {
+          const playingReqRef = doc(db, 'bars', params.barId, 'requests', barData.currentTrack.id);
+          const playingReqSnap = await getDoc(playingReqRef);
+          if (playingReqSnap.exists() && playingReqSnap.data()?.status === 'playing') {
+            updatedReqIds.add(barData.currentTrack.id);
+            batch.update(playingReqRef, {status: 'completed', updatedAt: serverTimestamp()});
+          }
+        } catch {
+          // Non-blocking if request doc no longer exists
         }
       }
     }
 
     for (const clientUid of affectedUserUids) {
-      const userRef = doc(db, 'bars', params.barId, 'barUsers', clientUid);
-      const userSnap = await getDoc(userRef);
-      if (userSnap.exists()) {
-        batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
+      try {
+        const userRef = doc(db, 'bars', params.barId, 'barUsers', clientUid);
+        const userSnap = await getDoc(userRef);
+        if (userSnap.exists()) {
+          batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
+        }
+      } catch {
+        // Non-blocking if guest barUser doc was absent
       }
     }
 

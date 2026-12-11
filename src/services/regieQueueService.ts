@@ -2,6 +2,15 @@ import {doc, getDoc, serverTimestamp, writeBatch} from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
 import {QueueItemDocument, TrackRequestDocument} from '../types/miziki';
 
+function isTrackRequestDocId(id: string | undefined): boolean {
+  return Boolean(
+    id &&
+      !id.startsWith('duel_') &&
+      !id.startsWith('trk_') &&
+      !id.startsWith('amb_')
+  );
+}
+
 export async function acceptRequestToQueue(params: {
   barId: string;
   ownerUid: string;
@@ -216,22 +225,34 @@ export async function removeQueueItem(params: {
   remainingCount: number;
 }): Promise<void> {
   const qRef = doc(db, 'bars', params.barId, 'queue', params.item.id);
-  const reqRef = doc(db, 'bars', params.barId, 'requests', params.item.requestId);
-  const userRef = doc(db, 'bars', params.barId, 'barUsers', params.item.clientUid);
   const barRef = doc(db, 'bars', params.barId);
   try {
     const batch = writeBatch(db);
     batch.delete(qRef);
-    const reqSnap = await getDoc(reqRef);
-    const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
-    if (reqStatus === 'pending' || reqStatus === 'queued') {
-      batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
-    } else if (reqStatus === 'playing') {
-      batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
+    if (isTrackRequestDocId(params.item.requestId)) {
+      try {
+        const reqRef = doc(db, 'bars', params.barId, 'requests', params.item.requestId);
+        const reqSnap = await getDoc(reqRef);
+        const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+        if (reqStatus === 'pending' || reqStatus === 'queued') {
+          batch.update(reqRef, {status: 'rejected', updatedAt: serverTimestamp()});
+        } else if (reqStatus === 'playing') {
+          batch.update(reqRef, {status: 'completed', updatedAt: serverTimestamp()});
+        }
+      } catch {
+        // Non-blocking if request doc was deleted or virtual
+      }
     }
-    const userSnap = await getDoc(userRef);
-    if (userSnap.exists()) {
-      batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
+    if (params.item.clientUid) {
+      try {
+        const userRef = doc(db, 'bars', params.barId, 'barUsers', params.item.clientUid);
+        const userSnap = await getDoc(userRef);
+        if (userSnap.exists()) {
+          batch.update(userRef, {activeRequestId: null, updatedAt: serverTimestamp()});
+        }
+      } catch {
+        // Non-blocking if guest barUser profile was removed
+      }
     }
     batch.update(barRef, {
       'publicState.queueCount': Math.min(50, Math.max(0, Math.round(params.remainingCount))),
@@ -252,27 +273,39 @@ export async function clearEntireQueue(params: {
     const batch = writeBatch(db);
     for (const item of params.items) {
       batch.delete(doc(db, 'bars', params.barId, 'queue', item.id));
-      const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
-      const reqSnap = await getDoc(reqRef);
-      const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
-      if (reqStatus === 'pending' || reqStatus === 'queued') {
-        batch.update(reqRef, {
-          status: 'rejected',
-          updatedAt: serverTimestamp(),
-        });
-      } else if (reqStatus === 'playing') {
-        batch.update(reqRef, {
-          status: 'completed',
-          updatedAt: serverTimestamp(),
-        });
+      if (isTrackRequestDocId(item.requestId)) {
+        try {
+          const reqRef = doc(db, 'bars', params.barId, 'requests', item.requestId);
+          const reqSnap = await getDoc(reqRef);
+          const reqStatus = reqSnap.exists() ? reqSnap.data()?.status : null;
+          if (reqStatus === 'pending' || reqStatus === 'queued') {
+            batch.update(reqRef, {
+              status: 'rejected',
+              updatedAt: serverTimestamp(),
+            });
+          } else if (reqStatus === 'playing') {
+            batch.update(reqRef, {
+              status: 'completed',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch {
+          // Non-blocking if request doc was deleted or virtual
+        }
       }
-      const userRef = doc(db, 'bars', params.barId, 'barUsers', item.clientUid);
-      const userSnap = await getDoc(userRef);
-      if (userSnap.exists()) {
-        batch.update(userRef, {
-          activeRequestId: null,
-          updatedAt: serverTimestamp(),
-        });
+      if (item.clientUid) {
+        try {
+          const userRef = doc(db, 'bars', params.barId, 'barUsers', item.clientUid);
+          const userSnap = await getDoc(userRef);
+          if (userSnap.exists()) {
+            batch.update(userRef, {
+              activeRequestId: null,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch {
+          // Non-blocking if guest barUser profile was removed
+        }
       }
     }
     batch.update(barRef, {

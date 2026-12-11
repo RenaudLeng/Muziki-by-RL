@@ -162,6 +162,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [editingTrack, setEditingTrack] = useState<LocalTrackMetaDocument | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [libraryGenre, setLibraryGenre] = useState('Tous');
@@ -264,9 +265,15 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     };
   }, [user?.uid, barId]);
 
+  const hasOperatorRole = Boolean(
+    user &&
+      !user.isAnonymous &&
+      (isSuperAdminUser || Boolean(staffAccount?.active) || Boolean(user.emailVerified))
+  );
   const hasBarAccess = Boolean(
     bar &&
       user &&
+      hasOperatorRole &&
       (bar.ownerUid === user.uid ||
         (staffAccount?.active && staffAccount.assignedBarSlug === bar.slug) ||
         isSuperAdminUser)
@@ -436,6 +443,34 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     return null;
   }, [queue, bar?.configuration.ambientEnabled, effectiveAmbientTracks, currentTrack]);
 
+  const formatRegieActionError = useCallback(
+    (err: unknown, fallback: string): string => {
+      const code = (err as {code?: string})?.code || '';
+      const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+      if (
+        code === 'permission-denied' ||
+        msg.includes('permission') ||
+        msg.includes('insufficient')
+      ) {
+        return isPasswordUser && !user?.emailVerified
+          ? 'Autorisation refusée pour ce compte par mot de passe. Déployez les règles Firestore (firebase deploy --only firestore:rules) ou connectez-vous avec Google.'
+          : 'Autorisation refusée pour piloter la lecture de cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.';
+      }
+      if (code === 'unavailable' || msg.includes('offline')) {
+        return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';
+      }
+      return fallback;
+    },
+    [isPasswordUser, user?.emailVerified]
+  );
+
+  const reportRegieActionError = useCallback(
+    (err: unknown, fallback: string) => {
+      setAudioError(formatRegieActionError(err, fallback));
+    },
+    [formatRegieActionError]
+  );
+
   const handleAdvance = useCallback(
     async (stopOnly = false) => {
       if (!bar || !user || advancingRef.current || hasTabConflict) return;
@@ -450,12 +485,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           stats,
           stopOnly,
         });
+        setAudioError(null);
       } catch (err) {
-        const msg = err instanceof Error ? err.message.toLowerCase() : '';
-        setAudioError(
-          msg.includes('permission') || msg.includes('insufficient')
-            ? 'Autorisation refusée pour piloter la lecture de cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.'
-            : 'Impossible de mettre à jour la lecture pour le moment. Réessayez dans un instant.'
+        reportRegieActionError(
+          err,
+          'Impossible de mettre à jour la lecture pour le moment. Réessayez dans un instant.'
         );
       } finally {
         setTimeout(() => {
@@ -463,7 +497,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         }, 600);
       }
     },
-    [bar, user, barId, queue, effectiveAmbientTracks, stats, hasTabConflict]
+    [bar, user, barId, queue, effectiveAmbientTracks, stats, hasTabConflict, reportRegieActionError]
   );
 
   // Best-effort relay of active and upcoming local/ambient MP3 files to Express
@@ -857,42 +891,59 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   };
 
   const handleDeleteLocalTrack = async (track: LocalTrackMetaDocument) => {
-    await deleteLocalAudioRecord(track.id);
-    await removeLocalTrackMeta({barId, trackId: track.id});
-    await refreshIndexedDbKeys();
+    try {
+      await deleteLocalAudioRecord(track.id);
+      await removeLocalTrackMeta({barId, trackId: track.id});
+      await refreshIndexedDbKeys();
+      setAudioError(null);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible de supprimer ce morceau.');
+    }
   };
 
   const handleSaveEditedTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTrack || !user || !bar) return;
-    await syncLocalTrackMeta({
-      barId,
-      ownerUid: bar.ownerUid,
-      track: {
-        id: editingTrack.id,
-        title: editingTrack.title,
-        artist: editingTrack.artist,
-        genre: editingTrack.genre,
-        durationSec: editingTrack.durationSec,
-        available: editingTrack.available,
-        inAmbient: editingTrack.inAmbient,
-      },
-      ambientOrder: ambientTracks.length,
-      isNew: false,
-    });
-    setEditingTrack(null);
+    try {
+      await syncLocalTrackMeta({
+        barId,
+        ownerUid: bar.ownerUid,
+        track: {
+          id: editingTrack.id,
+          title: editingTrack.title,
+          artist: editingTrack.artist,
+          genre: editingTrack.genre,
+          durationSec: editingTrack.durationSec,
+          available: editingTrack.available,
+          inAmbient: editingTrack.inAmbient,
+        },
+        ambientOrder: ambientTracks.length,
+        isNew: false,
+      });
+      setEditingTrack(null);
+      setAudioError(null);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible de modifier ce morceau.');
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!configDraft) return;
-    await updateBarConfiguration({
-      barId,
-      config: configDraft,
-      name: barNameDraft,
-    });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
+    setSettingsError(null);
+    try {
+      await updateBarConfiguration({
+        barId,
+        config: configDraft,
+        name: barNameDraft,
+      });
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2000);
+    } catch (err) {
+      setSettingsError(
+        formatRegieActionError(err, 'Impossible d’enregistrer les réglages pour le moment.')
+      );
+    }
   };
 
   const pendingRequests = useMemo(
@@ -958,7 +1009,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       if (e.code === 'Space') {
         e.preventDefault();
         if (currentTrack) {
-          void toggleTrackPlayPause({barId, currentTrack});
+          void toggleTrackPlayPause({barId, currentTrack}).catch((err) => {
+            reportRegieActionError(err, 'Impossible de modifier la lecture.');
+          });
         } else if (queue.length > 0 || ambientTracks.length > 0) {
           void handleAdvance(false);
         }
@@ -983,6 +1036,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     queue.length,
     ambientTracks.length,
     handleAdvance,
+    reportRegieActionError,
   ]);
 
   const handleAcceptRequest = useCallback(
@@ -994,28 +1048,33 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         ((!currentTrack && queue.length === 0) ||
           (startImmediately && (!currentTrack || currentTrack.source === 'ambient')));
 
-      const createdItem = await acceptRequestToQueue({
-        barId,
-        ownerUid: bar.ownerUid,
-        request: req,
-        nextOrder: shouldAutoStart ? 0 : maxOrder + 1,
-        newQueueCount: queue.length + 1,
-        currentQueue: queue,
-      });
-
-      if (shouldAutoStart) {
-        await advancePlayback({
+      try {
+        const createdItem = await acceptRequestToQueue({
           barId,
           ownerUid: bar.ownerUid,
-          bar,
-          queueItems: [createdItem, ...queue],
-          ambientTracks: effectiveAmbientTracks,
-          stats,
-          stopOnly: false,
+          request: req,
+          nextOrder: shouldAutoStart ? 0 : maxOrder + 1,
+          newQueueCount: queue.length + 1,
+          currentQueue: queue,
         });
+
+        if (shouldAutoStart) {
+          await advancePlayback({
+            barId,
+            ownerUid: bar.ownerUid,
+            bar,
+            queueItems: [createdItem, ...queue],
+            ambientTracks: effectiveAmbientTracks,
+            stats,
+            stopOnly: false,
+          });
+        }
+        setAudioError(null);
+      } catch (err) {
+        reportRegieActionError(err, 'Impossible de valider cette demande.');
       }
     },
-    [bar, user, barId, queue, currentTrack, effectiveAmbientTracks, stats]
+    [bar, user, barId, queue, currentTrack, effectiveAmbientTracks, stats, reportRegieActionError]
   );
 
   // Automatic sequential validation of incoming requests when enabled in Régie settings
@@ -1112,13 +1171,18 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const handleAcceptAllPending = async () => {
     if (!bar || !user || pendingRequests.length === 0) return;
-    await acceptAllPendingRequests({
-      barId,
-      ownerUid: bar.ownerUid,
-      pending: pendingRequests,
-      currentQueue: queue,
-      maxQueueLength: bar.configuration.maxQueueLength,
-    });
+    try {
+      await acceptAllPendingRequests({
+        barId,
+        ownerUid: bar.ownerUid,
+        pending: pendingRequests,
+        currentQueue: queue,
+        maxQueueLength: bar.configuration.maxQueueLength,
+      });
+      setAudioError(null);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible d’accepter toutes les demandes.');
+    }
   };
 
   const handleCloseEvening = async () => {
@@ -1137,6 +1201,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         queueItems: queue,
       });
       setEveningSummaryReport(report);
+      setAudioError(null);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible de clôturer la soirée pour le moment.');
     } finally {
       setClosingEvening(false);
     }
@@ -1152,6 +1219,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         ...bar.configuration,
         tvShowDedications: next,
       },
+    }).catch((err) => {
+      reportRegieActionError(err, 'Impossible de modifier l’affichage des dédicaces.');
     });
   };
 
@@ -1164,11 +1233,13 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         tvAnnouncement: msg,
       },
     });
+    setAudioError(null);
   };
 
   const handleSortQueueByLikes = async () => {
     if (!bar || queue.length < 2) return;
     await sortQueueByLikes({barId, queue});
+    setAudioError(null);
   };
 
   const handleToggleDjBeep = () => {
@@ -1191,6 +1262,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       barId,
       config: nextConfig,
     });
+    setAudioError(null);
   };
 
   const handleBatchUpdateTracks = async (
@@ -1207,6 +1279,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         existingAmbient: ambientTracks,
         patch,
       });
+      setAudioError(null);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible de mettre à jour la sélection de morceaux.');
     } finally {
       setBatchUpdatingLibrary(false);
     }
@@ -1214,26 +1289,30 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const handleMarkMissingLocalUnavailable = async () => {
     if (!user || !bar || !currentTrack?.localTrackId) return;
-    const meta = localLibrary.find((t) => t.id === currentTrack.localTrackId);
-    if (meta) {
-      await syncLocalTrackMeta({
-        barId,
-        ownerUid: bar.ownerUid,
-        track: {
-          id: meta.id,
-          title: meta.title,
-          artist: meta.artist,
-          genre: meta.genre,
-          durationSec: meta.durationSec,
-          available: false,
-          inAmbient: false,
-        },
-        ambientOrder: ambientTracks.length,
-        isNew: false,
-      });
+    try {
+      const meta = localLibrary.find((t) => t.id === currentTrack.localTrackId);
+      if (meta) {
+        await syncLocalTrackMeta({
+          barId,
+          ownerUid: bar.ownerUid,
+          track: {
+            id: meta.id,
+            title: meta.title,
+            artist: meta.artist,
+            genre: meta.genre,
+            durationSec: meta.durationSec,
+            available: false,
+            inAmbient: false,
+          },
+          ambientOrder: ambientTracks.length,
+          isNew: false,
+        });
+      }
+      setAudioError(null);
+      await handleAdvance(false);
+    } catch (err) {
+      reportRegieActionError(err, 'Impossible de masquer ce morceau.');
     }
-    setAudioError(null);
-    await handleAdvance(false);
   };
 
   // Sign-in gate for Régie DJ
@@ -1266,6 +1345,27 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           label: 'Retour à l’accueil',
           onClick: onGoHome || onExit,
           icon: 'home',
+        }}
+      />
+    );
+  }
+
+  // Password account not attached to any active staff record or SuperAdmin role
+  if (staffLoaded && user && !user.isAnonymous && !hasOperatorRole) {
+    return (
+      <UnexpectedStateScreen
+        variant="account_disabled"
+        eyebrow="Accès Régie non attribué"
+        title="Compte non rattaché à une salle"
+        description={`L’identifiant ${formatAccountLabel(user.email)} ne dispose pas encore d’un accès Gérant/DJ actif. Créez ou réactivez ce compte depuis la Console SuperAdmin, ou connectez-vous avec Google.`}
+        primaryAction={{
+          label: 'Continuer avec Google',
+          onClick: () => void signInGoogle(),
+        }}
+        secondaryAction={{
+          label: 'Se déconnecter',
+          onClick: () => void signOutUser(),
+          icon: 'logout',
         }}
       />
     );
@@ -1637,6 +1737,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               nextUpTrack={nextUpTrack}
               audioError={audioError}
               needsAudioUnlock={needsAudioUnlock}
+              isPasswordUnverified={Boolean(isPasswordUser && !user?.emailVerified)}
+              onSignInGoogle={signInGoogle}
               onUnlockAudio={handleUnlockAudio}
               onSetAudioError={setAudioError}
               onAdvance={handleAdvance}
@@ -1664,6 +1766,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               onCloseEvening={handleCloseEvening}
               onQuickUpdateAnnouncement={handleQuickUpdateAnnouncement}
               onSortByLikes={handleSortQueueByLikes}
+              onActionError={reportRegieActionError}
             />
           )}
 
@@ -1710,6 +1813,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               barNameDraft={barNameDraft}
               configDraft={configDraft}
               savedNotice={savedNotice}
+              saveError={settingsError}
               storedAudioCount={storedAudioIds.size}
               localLibraryCount={localLibrary.length}
               firebaseOnline={firebaseOnline}

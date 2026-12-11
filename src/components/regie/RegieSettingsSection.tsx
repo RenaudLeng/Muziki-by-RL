@@ -38,6 +38,7 @@ interface RegieSettingsSectionProps {
   barNameDraft: string;
   configDraft: BarConfiguration;
   savedNotice: boolean;
+  saveError?: string | null;
   storedAudioCount: number;
   localLibraryCount: number;
   firebaseOnline: boolean;
@@ -108,6 +109,7 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
   barNameDraft,
   configDraft,
   savedNotice,
+  saveError = null,
   storedAudioCount,
   localLibraryCount,
   firebaseOnline,
@@ -209,6 +211,13 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-xs font-semibold text-emerald-200">
           <Check className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>Réglages enregistrés et appliqués en direct sur votre salle et l’Écran TV.</span>
+        </div>
+      )}
+
+      {saveError && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-xs font-semibold text-red-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
+          <span>{saveError}</span>
         </div>
       )}
 

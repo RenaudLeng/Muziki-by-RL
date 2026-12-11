@@ -712,7 +712,7 @@ service cloud.firestore {
       }
 
       match /requests/{requestId} {
-        allow get: if isSignedIn() && isValidId(barId) && isValidId(requestId) && (existing().uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(requestId) && (isBarOwner(barId) || isSuperAdmin() || (resource != null && existing().uid == request.auth.uid));
         allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || resource.data.ownerUid == request.auth.uid || isAssignedStaffForBar(barId) || isSuperAdmin());
         allow create: if isSignedIn()
           && isValidId(barId) && isValidId(requestId)

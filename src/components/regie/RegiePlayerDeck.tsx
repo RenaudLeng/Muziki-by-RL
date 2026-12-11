@@ -28,10 +28,26 @@ interface RegiePlayerDeckProps {
   nextUpTrack?: RegieNextUpSummary | null;
   audioError: string | null;
   needsAudioUnlock: boolean;
+  isPasswordUnverified?: boolean;
+  onSignInGoogle?: () => Promise<void>;
   onUnlockAudio: () => void;
   onSetAudioError: (msg: string | null) => void;
   onAdvance: (stopOnly: boolean) => Promise<void>;
   onMarkMissingLocalUnavailable: () => Promise<void>;
+}
+
+function formatDeckError(err: unknown, fallback: string, isPasswordUnverified: boolean): string {
+  const code = (err as {code?: string})?.code || '';
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
+    return isPasswordUnverified
+      ? 'Autorisation refusée pour ce compte par mot de passe. Déployez les règles Firestore (firebase deploy --only firestore:rules) ou connectez-vous avec Google.'
+      : 'Autorisation refusée pour piloter cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.';
+  }
+  if (code === 'unavailable' || msg.includes('offline')) {
+    return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';
+  }
+  return fallback;
 }
 
 export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
@@ -45,6 +61,8 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
   nextUpTrack,
   audioError,
   needsAudioUnlock,
+  isPasswordUnverified = false,
+  onSignInGoogle,
   onUnlockAudio,
   onSetAudioError,
   onAdvance,
@@ -58,10 +76,51 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
     setExtending(true);
     try {
       await extendCurrentTrackDuration({barId, currentTrack, extraSec: 60});
+      onSetAudioError(null);
+    } catch (err) {
+      onSetAudioError(
+        formatDeckError(err, 'Impossible de prolonger le morceau.', isPasswordUnverified)
+      );
     } finally {
       setExtending(false);
     }
   };
+
+  const handleTogglePlayPause = async () => {
+    if (!currentTrack) return;
+    try {
+      await toggleTrackPlayPause({barId, currentTrack});
+      onSetAudioError(null);
+    } catch (err) {
+      onSetAudioError(
+        formatDeckError(err, 'Impossible de modifier la lecture.', isPasswordUnverified)
+      );
+    }
+  };
+
+  const handleConfigPatch = async (patch: Partial<BarDocument['configuration']>, fallback: string) => {
+    try {
+      await updateBarConfiguration({
+        barId,
+        config: {
+          ...bar.configuration,
+          ...patch,
+        },
+      });
+      onSetAudioError(null);
+    } catch (err) {
+      onSetAudioError(formatDeckError(err, fallback, isPasswordUnverified));
+    }
+  };
+
+  const isPermissionAlert = Boolean(
+    audioError && audioError.toLowerCase().includes('autorisation refusée')
+  );
+  const isLocalAudioMissingAlert = Boolean(
+    audioError &&
+      (audioError.toLowerCase().includes('introuvable') ||
+        audioError.toLowerCase().includes('fichier audio'))
+  );
 
   return (
     <section className="mb-5 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5">
@@ -174,9 +233,18 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
 
           {audioError && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
-              <span>{audioError}</span>
-              <div className="flex items-center gap-2">
-                {currentTrack?.localTrackId && (
+              <span className="min-w-0 flex-1">{audioError}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isPermissionAlert && isPasswordUnverified && onSignInGoogle && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignInGoogle()}
+                    className="min-h-[38px] rounded-lg bg-white px-3 py-1 font-semibold text-black hover:bg-zinc-200 cursor-pointer"
+                  >
+                    Continuer avec Google
+                  </button>
+                )}
+                {isLocalAudioMissingAlert && currentTrack?.localTrackId && (
                   <button
                     type="button"
                     onClick={() => void onMarkMissingLocalUnavailable()}
@@ -185,12 +253,21 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
                     Masquer ce titre
                   </button>
                 )}
+                {!isPermissionAlert && (currentTrack || isLocalAudioMissingAlert) && (
+                  <button
+                    type="button"
+                    onClick={() => void onAdvance(false)}
+                    className="min-h-[38px] rounded-lg bg-red-500 px-3 py-1 font-semibold text-white cursor-pointer"
+                  >
+                    Passer au suivant
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => void onAdvance(false)}
-                  className="min-h-[38px] rounded-lg bg-red-500 px-3 py-1 font-semibold text-white cursor-pointer"
+                  onClick={() => onSetAudioError(null)}
+                  className="min-h-[38px] rounded-lg border border-white/15 px-2.5 py-1 font-medium text-zinc-300 hover:bg-white/10 cursor-pointer"
                 >
-                  Passer au suivant
+                  Fermer
                 </button>
               </div>
             </div>
@@ -226,7 +303,7 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void toggleTrackPlayPause({barId, currentTrack})}
+                  onClick={() => void handleTogglePlayPause()}
                   title="Lecture / Pause (touche Espace)"
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-500 cursor-pointer whitespace-nowrap"
                 >
@@ -284,13 +361,10 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  void updateBarConfiguration({
-                    barId,
-                    config: {
-                      ...bar.configuration,
-                      globalPaused: !bar.configuration.globalPaused,
-                    },
-                  })
+                  void handleConfigPatch(
+                    {globalPaused: !bar.configuration.globalPaused},
+                    'Impossible de changer la pause générale.'
+                  )
                 }
                 className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
                   bar.configuration.globalPaused
@@ -312,13 +386,10 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
                   max={100}
                   value={bar.configuration.volume}
                   onChange={(e) =>
-                    void updateBarConfiguration({
-                      barId,
-                      config: {
-                        ...bar.configuration,
-                        volume: Number(e.target.value),
-                      },
-                    })
+                    void handleConfigPatch(
+                      {volume: Number(e.target.value)},
+                      'Impossible de modifier le volume.'
+                    )
                   }
                   className="w-24 accent-red-600 cursor-pointer"
                 />
@@ -328,13 +399,10 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  void updateBarConfiguration({
-                    barId,
-                    config: {
-                      ...bar.configuration,
-                      ambientEnabled: !bar.configuration.ambientEnabled,
-                    },
-                  })
+                  void handleConfigPatch(
+                    {ambientEnabled: !bar.configuration.ambientEnabled},
+                    'Impossible de modifier la musique d’ambiance.'
+                  )
                 }
                 className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
                   bar.configuration.ambientEnabled
@@ -348,13 +416,10 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  void updateBarConfiguration({
-                    barId,
-                    config: {
-                      ...bar.configuration,
-                      queueOpen: !bar.configuration.queueOpen,
-                    },
-                  })
+                  void handleConfigPatch(
+                    {queueOpen: !bar.configuration.queueOpen},
+                    'Impossible d’ouvrir ou fermer la file.'
+                  )
                 }
                 className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
                   bar.configuration.queueOpen
