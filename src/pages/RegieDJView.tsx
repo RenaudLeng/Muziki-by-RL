@@ -16,6 +16,7 @@ import {
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
+import {LiveBarBadge} from '../components/LiveBarBadge';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
 import {TvLaunchModal} from '../components/TvLaunchModal';
@@ -1585,7 +1586,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             className="block w-full text-left cursor-pointer group"
           >
             <BrandMark size="md" />
-            <p className="mt-2 truncate font-display text-xs font-semibold text-red-400">
+            <p className="mt-2 truncate font-script text-lg tracking-wide text-sky-400">
               {bar?.name || barId}
             </p>
             <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-zinc-400 transition-colors group-hover:text-white">
@@ -1728,7 +1729,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               <ArrowLeft className="h-3.5 w-3.5 text-red-400" />
               <BrandMark size="sm" />
             </button>
-            {ownerBars.length > 1 ? (
+            {ownerBars.length > 1 && (
               <select
                 aria-label="Salle active"
                 value={bar?.slug || barId}
@@ -1741,31 +1742,19 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className="truncate font-display text-sm font-bold text-white sm:text-base lg:hidden">
-                {bar?.name || barId}
-              </span>
             )}
-            <span className="hidden text-sm text-zinc-300 lg:inline">
-              Régie Centrale · <strong className="text-white">{bar?.name}</strong>
-            </span>
-            <div className="flex items-center gap-1.5 text-xs text-zinc-400">
-              <span
-                className={`inline-block h-2 w-2 rounded-full ${
-                  firebaseOnline && syncConnected ? 'bg-emerald-400' : 'bg-red-400'
-                }`}
-                aria-hidden="true"
+            <div className={ownerBars.length > 1 ? 'hidden lg:block' : 'block'}>
+              <LiveBarBadge
+                barName={bar?.name || barId}
+                isLive={firebaseOnline && syncConnected}
+                offlineLabel="Hors ligne"
+                liveDetail="Régie Centrale"
+                size="sm"
               />
-              <span className={firebaseOnline && syncConnected ? 'text-emerald-300' : 'text-red-300'}>
-                {firebaseOnline && syncConnected ? 'En direct' : 'Hors ligne'}
-              </span>
-              <span className="text-zinc-600 lg:hidden" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-mono text-zinc-300 tabular-nums lg:hidden">
-                {activePresenceCount} en salle
-              </span>
             </div>
+            <span className="font-mono text-xs text-zinc-300 tabular-nums lg:hidden">
+              {activePresenceCount} en salle
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -23,6 +23,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import loungeBackdrop from '../assets/images/lounge_backdrop_1796374919440.jpg';
 import {BrandMark} from '../components/BrandMark';
+import {LiveBarBadge} from '../components/LiveBarBadge';
 import {LiveVisualizer} from '../components/LiveVisualizer';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {TvDedicationTranscript} from '../components/tv/TvDedicationTranscript';
@@ -984,17 +985,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
 
       {/* Top TV Header */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 md:pb-4">
-        <div className="flex items-center gap-3 md:gap-4">
-          <BrandMark size="lg" />
-          <div className="hidden h-9 w-px bg-white/15 sm:block" aria-hidden="true" />
-          <div>
-            <p className="font-display text-[clamp(1.2rem,2vw,2.25rem)] font-bold leading-tight tracking-tight text-white">
-              {bar.name}
-            </p>
-            <p className="text-xs text-red-400 md:text-sm">
-              {syncConnected ? 'File synchronisée en direct' : 'Connexion...'}
-            </p>
-          </div>
+        <div className="flex min-w-0 items-center gap-3 md:gap-4">
+          <BrandMark size="md" />
+          <div className="hidden h-10 w-px bg-white/15 sm:block" aria-hidden="true" />
+          <LiveBarBadge
+            barName={bar.name}
+            isLive={syncConnected}
+            offlineLabel="Connexion..."
+            liveDetail="File synchronisée"
+            size="tv"
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2.5">

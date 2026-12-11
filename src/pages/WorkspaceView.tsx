@@ -18,6 +18,7 @@ import gabonNeighborhoodBarScene from '../assets/images/gabon_neighborhood_bar_s
 import {BrandMark} from '../components/BrandMark';
 import {ChangePasswordModal} from '../components/ChangePasswordModal';
 import {IdentifierLoginForm} from '../components/IdentifierLoginForm';
+import {LiveBarBadge} from '../components/LiveBarBadge';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {QRCodeModal} from '../components/QRCodeModal';
 import {TvLaunchModal} from '../components/TvLaunchModal';
@@ -641,19 +642,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
             )}
 
             {/* Primary Launch Card */}
-            <section className="rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8">
+            <section className="rlm-neon-fiber-card relative overflow-hidden rounded-2xl border border-sky-400/25 bg-[#0A0A0C] p-6 sm:p-8">
+              <div
+                aria-hidden="true"
+                className="rlm-neon-fiber-line pointer-events-none absolute inset-x-0 top-0"
+              />
               <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="truncate font-display text-2xl font-bold text-white">
-                      {primaryBar.name}
-                    </h2>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <LiveBarBadge
+                      barName={primaryBar.name}
+                      isLive={!primaryBar.suspended}
+                      offlineLabel="Suspendu"
+                      size="md"
+                    />
                     <span className="rounded-lg border border-white/10 bg-black px-2 py-0.5 font-mono text-[11px] text-zinc-400">
                       {primaryBar.slug}
                     </span>
-                    {primaryBar.suspended && (
-                      <span className="text-xs font-semibold text-red-400">· Suspendu</span>
-                    )}
                   </div>
                   <p className="mt-1.5 text-sm text-zinc-400">
                     <span className="font-mono tabular-nums text-zinc-200">

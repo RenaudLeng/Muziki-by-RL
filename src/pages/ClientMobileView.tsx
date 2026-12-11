@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
+import {LiveBarBadge} from '../components/LiveBarBadge';
 import {ClientLocalCatalogTab} from '../components/client/ClientLocalCatalogTab';
 import {ClientQueueTab} from '../components/client/ClientQueueTab';
 import {
@@ -912,15 +913,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               <BrandMark size="sm" />
             )}
             <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
-            <span className="truncate font-display text-sm font-semibold text-white">
-              {bar.name}
-            </span>
+            <LiveBarBadge
+              barName={bar.name}
+              isLive={firebaseOnline && syncConnected}
+              offlineLabel="Reconnexion..."
+              size="sm"
+            />
           </button>
 
           <div className="flex items-center gap-2 shrink-0 sm:gap-3">
-            <span className="hidden text-xs text-zinc-400 sm:inline">
-              {firebaseOnline && syncConnected ? 'En direct' : 'Reconnexion...'}
-            </span>
             {loyalty?.enabled && (
               <button
                 type="button"

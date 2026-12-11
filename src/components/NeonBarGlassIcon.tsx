@@ -1,7 +1,7 @@
 import React, {useId} from 'react';
 
 interface NeonBarGlassIconProps {
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
   className?: string;
 }
 
@@ -15,8 +15,14 @@ export const NeonBarGlassIcon: React.FC<NeonBarGlassIconProps> = ({
   const foamGradId = `rlm-foam-grad-${uid}`;
   const neonGlowId = `rlm-neon-glow-${uid}`;
 
-  const dimClass = size === 'sm' ? 'h-11 w-11 rounded-xl' : 'h-14 w-14 rounded-2xl';
-  const svgClass = size === 'sm' ? 'h-7 w-7' : 'h-9 w-9';
+  const dimClass =
+    size === 'xs'
+      ? 'h-9 w-9 rounded-xl'
+      : size === 'sm'
+      ? 'h-11 w-11 rounded-xl'
+      : 'h-14 w-14 rounded-2xl';
+  const svgClass =
+    size === 'xs' ? 'h-6 w-6' : size === 'sm' ? 'h-7 w-7' : 'h-9 w-9';
 
   return (
     <div
