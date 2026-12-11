@@ -149,7 +149,8 @@ async function startServer() {
       evictOldestLocalAudioIfNeeded(req.body.length);
       const rawType = req.headers['content-type'];
       const mimeType =
-        typeof rawType === 'string' && rawType.startsWith('audio/')
+        typeof rawType === 'string' &&
+        (rawType.startsWith('audio/') || rawType.startsWith('video/mp4'))
           ? rawType.split(';')[0].trim()
           : 'audio/mpeg';
       localAudioRelayStore.set(key, {
@@ -161,6 +162,27 @@ async function startServer() {
       res.json({ok: true, size: req.body.length});
     }
   );
+
+  app.head('/api/local-audio/:barId/:trackId', (req, res) => {
+    pruneLocalAudioRelay();
+    const {barId, trackId} = req.params;
+    if (!isSafeRelayId(barId) || !isSafeRelayId(trackId)) {
+      res.status(400).end();
+      return;
+    }
+    const key = `${barId}:${trackId}`;
+    const entry = localAudioRelayStore.get(key);
+    if (!entry) {
+      res.status(404).end();
+      return;
+    }
+    entry.expiresAtMs = Date.now() + LOCAL_AUDIO_TTL_MS;
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Type', entry.mimeType);
+    res.setHeader('Content-Length', String(entry.buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).end();
+  });
 
   app.get('/api/local-audio/:barId/:trackId', (req, res) => {
     pruneLocalAudioRelay();

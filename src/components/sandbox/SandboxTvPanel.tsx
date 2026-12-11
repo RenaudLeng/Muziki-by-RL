@@ -4,6 +4,7 @@ import {formatDuration} from '../../services/mizikiEngine';
 import {SandboxState} from '../../services/sandboxStore';
 import {LiveVisualizer} from '../LiveVisualizer';
 import {TrackArtwork} from '../TrackArtwork';
+import {TvDedicationTranscript} from '../tv/TvDedicationTranscript';
 import {YouTubePlayer} from '../YouTubePlayer';
 
 interface SandboxTvPanelProps {
@@ -36,8 +37,16 @@ export const SandboxTvPanel: React.FC<SandboxTvPanelProps> = ({
     elapsedSec >= Math.max(0, maxDurationSec - 6) ? 0 : Math.floor(elapsedSec);
 
   return (
-    <div className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0C] p-6">
-      <div className="flex items-center justify-between border-b border-white/10 pb-4">
+    <div className="relative overflow-hidden space-y-6 rounded-xl border border-white/10 bg-[#0A0A0C] p-6">
+      {currentTrack && currentTrack.source !== 'youtube' && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -left-20 -top-20 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.22),transparent_70%)] blur-3xl transition-opacity duration-700 ${
+            isTvPlaying ? 'rlm-stage-aurora opacity-80' : 'opacity-20'
+          }`}
+        />
+      )}
+      <div className="relative z-10 flex items-center justify-between border-b border-white/10 pb-4">
         <div className="flex items-center gap-3">
           <LiveVisualizer isPlaying={isTvPlaying} barCount={5} variant="badge" />
           <div>
@@ -64,7 +73,7 @@ export const SandboxTvPanel: React.FC<SandboxTvPanelProps> = ({
       </div>
 
       {currentTrack ? (
-        <div className="space-y-4">
+        <div className="relative z-10 space-y-5">
           {currentTrack.source === 'youtube' && currentTrack.youtubeVideoId ? (
             <YouTubePlayer
               videoId={currentTrack.youtubeVideoId}
@@ -78,14 +87,29 @@ export const SandboxTvPanel: React.FC<SandboxTvPanelProps> = ({
               className="aspect-video w-full max-w-2xl"
             />
           ) : (
-            <div className="flex flex-col items-center gap-5 sm:flex-row">
-              <TrackArtwork
-                title={currentTrack.title}
-                artist={currentTrack.artist}
-                size="lg"
-                isPlaying={isTvPlaying}
-              />
-              <LiveVisualizer isPlaying={isTvPlaying} barCount={14} variant="stage" />
+            <div className="flex flex-col items-center gap-6 sm:flex-row">
+              <div className="relative shrink-0">
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -inset-4 rounded-full bg-red-600/25 blur-xl transition-opacity duration-500 ${
+                    isTvPlaying ? 'opacity-90' : 'opacity-25'
+                  }`}
+                />
+                {isTvPlaying && (
+                  <div
+                    aria-hidden="true"
+                    className="rlm-beat-halo pointer-events-none absolute -inset-2 rounded-3xl border border-red-500/35"
+                  />
+                )}
+                <TrackArtwork
+                  title={currentTrack.title}
+                  artist={currentTrack.artist}
+                  size="lg"
+                  isPlaying={isTvPlaying}
+                  className="relative"
+                />
+              </div>
+              <LiveVisualizer isPlaying={isTvPlaying} barCount={18} variant="tv" />
             </div>
           )}
 
@@ -96,9 +120,14 @@ export const SandboxTvPanel: React.FC<SandboxTvPanelProps> = ({
               <span className="text-red-400">{currentTrack.clientName}</span>
             </p>
             {currentTrack.dedication && (
-              <p className="mt-3 border-l-2 border-red-500 pl-3 text-sm text-zinc-200">
-                « {currentTrack.dedication} »
-              </p>
+              <TvDedicationTranscript
+                dedication={currentTrack.dedication}
+                clientName={currentTrack.clientName}
+                tableLabel={currentTrack.tableLabel}
+                isPlaying={isTvPlaying}
+                variant="sandbox"
+                className="mt-4"
+              />
             )}
           </div>
 

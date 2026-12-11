@@ -8,9 +8,9 @@ import {
   Megaphone,
   MessageSquareQuote,
   Minimize2,
+  Monitor,
   Music2,
   RefreshCw,
-  Sparkles,
   Tag,
   Ticket,
   Users,
@@ -24,6 +24,7 @@ import loungeBackdrop from '../assets/images/lounge_backdrop_1796374919440.jpg';
 import {BrandMark} from '../components/BrandMark';
 import {LiveVisualizer} from '../components/LiveVisualizer';
 import {TrackArtwork} from '../components/TrackArtwork';
+import {TvDedicationTranscript} from '../components/tv/TvDedicationTranscript';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {YouTubePlayer} from '../components/YouTubePlayer';
@@ -31,6 +32,7 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarPublicSync} from '../hooks/useBarSync';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
+import {getDemoAudioObjectUrl} from '../services/demoAudioSynth';
 import {getLocalAudioRecord} from '../services/localAudioStore';
 import {
   clearPairedTvBarSlug,
@@ -130,13 +132,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const tvAudioRef = useRef<HTMLAudioElement | null>(null);
   const tvLoadedTrackKeyRef = useRef<string | null>(null);
   const tvObjectUrlRef = useRef<string | null>(null);
+  const tvRetryTimerRef = useRef<number | null>(null);
+  const tvRetryAttemptRef = useRef(0);
   const safeStartAtSecRef = useRef(0);
+  const [audioRetryNonce, setAudioRetryNonce] = useState(0);
   const [needsLocalAudioUnlock, setNeedsLocalAudioUnlock] = useState(false);
   const [localAudioSourceStatus, setLocalAudioSourceStatus] = useState<
     'none' | 'loading' | 'ready' | 'unavailable'
   >('none');
   const [showDedications, setShowDedications] = useState(() => getTvShowDedications(barId));
-  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const [cinemaMode, setCinemaMode] = useState(() => {
+    try {
+      return window.localStorage.getItem('rl_miziki_tv_cinema') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isFullscreen, setIsFullscreen] = useState(() => {
+    const doc = document as Document & {webkitFullscreenElement?: Element | null};
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  });
   const [showControls, setShowControls] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
@@ -267,9 +282,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   }, [barId]);
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const doc = document as Document & {webkitFullscreenElement?: Element | null};
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
 
   const bumpControls = useCallback(() => {
@@ -279,7 +301,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     }
     hideTimerRef.current = window.setTimeout(() => {
       setShowControls(false);
-    }, 4000);
+    }, 4500);
   }, []);
 
   useEffect(() => {
@@ -291,17 +313,56 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     };
   }, [bumpControls]);
 
-  const toggleFullscreen = async () => {
+  const toggleFullscreen = useCallback(async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
     try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
+      const active = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      if (!active) {
+        if (rootEl.requestFullscreen) {
+          await rootEl.requestFullscreen();
+        } else if (rootEl.webkitRequestFullscreen) {
+          await rootEl.webkitRequestFullscreen();
+        }
       } else {
-        await document.exitFullscreen();
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
       }
     } catch {
-      // Fullscreen may be restricted by embed sandbox
+      // Fullscreen may be restricted by embed sandbox or browser policy
     }
-  };
+  }, []);
+
+  const toggleCinemaMode = useCallback(() => {
+    setCinemaMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('rl_miziki_tv_cinema', next ? '1' : '0');
+      } catch {
+        // Storage unavailable
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'f' || e.key === 'F') {
+        bumpControls();
+        void toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bumpControls, toggleFullscreen]);
 
   const liveReactions = useMemo(() => {
     return reactions
@@ -345,17 +406,15 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     currentTrack && currentTrack.status === 'playing' && !bar?.configuration.globalPaused
   );
   const hasVisiblePromos = Boolean(promos?.enabled && promos.items.length > 0);
-  const hasActiveMessage = Boolean(
-    (showDedications && currentTrack?.dedication) || announcement
-  );
+  const hasActiveDedication = Boolean(showDedications && currentTrack?.dedication);
 
   const localStageSlides = useMemo(() => {
     if (!isLocalAudioStage) return [] as Array<'artwork' | 'promos' | 'message'>;
     const slides: Array<'artwork' | 'promos' | 'message'> = ['artwork'];
     if (hasVisiblePromos) slides.push('promos');
-    if (hasActiveMessage) slides.push('message');
+    if (announcement) slides.push('message');
     return slides;
-  }, [isLocalAudioStage, hasVisiblePromos, hasActiveMessage]);
+  }, [isLocalAudioStage, hasVisiblePromos, announcement]);
 
   const [localSlideIdx, setLocalSlideIdx] = useState(0);
 
@@ -363,20 +422,35 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     setLocalSlideIdx(0);
   }, [currentTrack?.id, localStageSlides.length]);
 
-  useEffect(() => {
-    if (!isLocalAudioStage || localStageSlides.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setLocalSlideIdx((prev) => (prev + 1) % localStageSlides.length);
-    }, 8000);
-    return () => window.clearInterval(timer);
-  }, [isLocalAudioStage, localStageSlides.length]);
-
   const activeLocalSlide = localStageSlides[localSlideIdx % Math.max(1, localStageSlides.length)] || 'artwork';
 
-  // Local / Ambient audio loading & playback on TV when TV sound is active
+  useEffect(() => {
+    if (!isLocalAudioStage || localStageSlides.length <= 1) return;
+    const dwellMs = activeLocalSlide === 'artwork' ? 12_000 : 6_500;
+    const timer = window.setTimeout(() => {
+      setLocalSlideIdx((prev) => (prev + 1) % localStageSlides.length);
+    }, dwellMs);
+    return () => window.clearTimeout(timer);
+  }, [isLocalAudioStage, localStageSlides.length, activeLocalSlide]);
+
+  // Reset retry state when active track changes
+  useEffect(() => {
+    tvRetryAttemptRef.current = 0;
+    tvLoadedTrackKeyRef.current = null;
+    if (tvRetryTimerRef.current) {
+      window.clearTimeout(tvRetryTimerRef.current);
+      tvRetryTimerRef.current = null;
+    }
+  }, [barId, currentTrack?.id, currentTrack?.localTrackId]);
+
+  // Local / Ambient audio loading & resilient relay playback on TV
   useEffect(() => {
     const audio = tvAudioRef.current;
     const clearAudio = () => {
+      if (tvRetryTimerRef.current) {
+        window.clearTimeout(tvRetryTimerRef.current);
+        tvRetryTimerRef.current = null;
+      }
       if (audio) {
         audio.pause();
         audio.removeAttribute('src');
@@ -397,15 +471,36 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     }
 
     const trackKey = `${barId}:${currentTrack.id}:${currentTrack.localTrackId}`;
-    if (tvLoadedTrackKeyRef.current === trackKey) return;
+    if (tvLoadedTrackKeyRef.current === trackKey && audioRetryNonce === 0) return;
 
     tvLoadedTrackKeyRef.current = trackKey;
     setLocalAudioSourceStatus('loading');
     setNeedsLocalAudioUnlock(false);
 
     let cancelled = false;
-    void getLocalAudioRecord(currentTrack.localTrackId).then((rec) => {
+    const scheduleRelayRetry = () => {
+      if (cancelled || tvLoadedTrackKeyRef.current !== trackKey) return;
+      if (tvRetryAttemptRef.current >= 12) {
+        setLocalAudioSourceStatus('unavailable');
+        return;
+      }
+      const delays = [800, 1500, 2500, 4000, 6000];
+      const delay = delays[Math.min(tvRetryAttemptRef.current, delays.length - 1)];
+      tvRetryAttemptRef.current += 1;
+      setLocalAudioSourceStatus('unavailable');
+      if (tvRetryTimerRef.current) window.clearTimeout(tvRetryTimerRef.current);
+      tvRetryTimerRef.current = window.setTimeout(() => {
+        if (!cancelled && tvLoadedTrackKeyRef.current === trackKey) {
+          setAudioRetryNonce((n) => n + 1);
+        }
+      }, delay);
+    };
+
+    void (async () => {
+      const localId = currentTrack.localTrackId!;
+      const rec = await getLocalAudioRecord(localId);
       if (cancelled || tvLoadedTrackKeyRef.current !== trackKey || !audio) return;
+
       if (tvObjectUrlRef.current) {
         URL.revokeObjectURL(tvObjectUrlRef.current);
         tvObjectUrlRef.current = null;
@@ -414,19 +509,44 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       if (rec) {
         const objUrl = URL.createObjectURL(rec.blob);
         tvObjectUrlRef.current = objUrl;
+        audio.loop = false;
         audio.src = objUrl;
-      } else {
-        audio.src = `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(
-          currentTrack.localTrackId!
-        )}`;
+        audio.load();
+        return;
       }
-      audio.load();
-    });
+
+      const demoUrl = getDemoAudioObjectUrl(localId);
+      if (demoUrl) {
+        audio.loop = true;
+        audio.src = demoUrl;
+        audio.load();
+        return;
+      }
+
+      const relayUrl = `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(localId)}`;
+      try {
+        const headResp = await fetch(relayUrl, {method: 'HEAD'});
+        if (cancelled || tvLoadedTrackKeyRef.current !== trackKey || !audio) return;
+        if (!headResp.ok) {
+          scheduleRelayRetry();
+          return;
+        }
+        audio.loop = false;
+        audio.src = relayUrl;
+        audio.load();
+      } catch {
+        scheduleRelayRetry();
+      }
+    })();
 
     return () => {
       cancelled = true;
+      if (tvRetryTimerRef.current) {
+        window.clearTimeout(tvRetryTimerRef.current);
+        tvRetryTimerRef.current = null;
+      }
     };
-  }, [barId, currentTrack, isLocalAudioStage, pairingMode]);
+  }, [barId, currentTrack, isLocalAudioStage, pairingMode, audioRetryNonce]);
 
   useEffect(() => {
     const audio = tvAudioRef.current;
@@ -436,6 +556,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     audio.muted = tvMuted;
 
     if (isTvPlaying && !tvMuted) {
+      if (
+        !audio.loop &&
+        Number.isFinite(audio.duration) &&
+        safeStartAtSecRef.current < audio.duration - 2 &&
+        Math.abs(audio.currentTime - safeStartAtSecRef.current) > 4
+      ) {
+        audio.currentTime = safeStartAtSecRef.current;
+      }
       if (audio.paused) {
         void audio.play().then(
           () => setNeedsLocalAudioUnlock(false),
@@ -450,6 +578,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
 
   useEffect(() => {
     return () => {
+      if (tvRetryTimerRef.current) {
+        window.clearTimeout(tvRetryTimerRef.current);
+        tvRetryTimerRef.current = null;
+      }
       if (tvObjectUrlRef.current) {
         URL.revokeObjectURL(tvObjectUrlRef.current);
         tvObjectUrlRef.current = null;
@@ -515,13 +647,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       ? `${pairingCode.slice(0, 3)} ${pairingCode.slice(3)}`
       : '--- ---';
     return (
-      <div className="relative flex min-h-screen flex-col justify-between bg-[#000000] p-6 text-zinc-100 sm:p-10">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+      <div className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-[#000000] p-4 text-zinc-100 sm:p-6 md:p-8">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-4">
             <BrandMark size="lg" />
             <div className="hidden h-8 w-px bg-white/15 sm:block" aria-hidden="true" />
             <div>
-              <p className="font-display text-xl font-bold text-white sm:text-2xl">
+              <p className="font-display text-xl font-bold text-white md:text-2xl">
                 Écran TV · Association par code
               </p>
               <p className="text-xs text-zinc-400">
@@ -529,7 +661,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-red-500/45 bg-red-600/20 px-4 py-2 text-xs font-semibold text-white hover:bg-red-600/35 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4 text-red-400" />
+              ) : (
+                <Maximize2 className="h-4 w-4 text-red-400" />
+              )}
+              <span>{isFullscreen ? 'Réduire' : 'Plein écran TV'}</span>
+            </button>
             {isOperator && bar && !bar.suspended && (
               <button
                 type="button"
@@ -550,24 +694,24 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           </div>
         </header>
 
-        <main className="mx-auto my-8 w-full max-w-xl rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 text-center sm:p-10">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+        <main className="mx-auto my-6 w-full max-w-[min(94vw,52rem)] rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 text-center md:p-10">
+          <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
             <Link2 className="h-3.5 w-3.5" />
             <span>Code TV temporaire</span>
           </div>
 
-          <h1 className="mt-4 font-display text-2xl font-extrabold text-white sm:text-3xl">
+          <h1 className="mt-4 font-display text-[clamp(1.65rem,3vw,2.75rem)] font-extrabold text-white">
             Associer cet écran TV à votre salle
           </h1>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">
             Sur votre ordinateur ou téléphone, ouvrez <strong className="text-zinc-200">Régie DJ → Technique & Réglages</strong> (ou <strong className="text-zinc-200">Écran TV</strong>) puis saisissez ces 6 chiffres :
           </p>
 
-          <div className="mt-6 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-7 shadow-[0_0_32px_rgba(251,191,36,0.12)]">
-            <p className="font-mono text-5xl font-black tracking-[0.22em] text-amber-300 sm:text-6xl tabular-nums">
+          <div className="mt-6 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-8 shadow-[0_0_32px_rgba(251,191,36,0.12)]">
+            <p className="font-mono text-[clamp(3rem,7.5vw,6.25rem)] font-black leading-none tracking-[0.2em] text-amber-300 tabular-nums">
               {pairingBusy ? '··· ···' : formattedCode}
             </p>
-            <p className="mt-3 text-xs text-zinc-400">
+            <p className="mt-4 text-sm text-zinc-400">
               {pairingBusy
                 ? 'Génération du code...'
                 : 'En attente de validation depuis la Régie DJ ou l’Espace Gérant...'}
@@ -585,9 +729,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               type="button"
               onClick={() => setPairingNonce((n) => n + 1)}
               disabled={pairingBusy}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-2.5 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
+              <RefreshCw className="h-4 w-4 text-amber-300" />
               <span>Nouveau code</span>
             </button>
           </div>
@@ -645,7 +789,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       onMouseMove={bumpControls}
       onTouchStart={bumpControls}
       onClick={bumpControls}
-      className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#000000] p-6 text-zinc-100 lg:p-10"
+      className="relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#000000] p-3 text-zinc-100 sm:p-4 md:p-5 xl:p-6"
     >
       {/* Hidden audio element for synced local/ambient playback on TV */}
       <audio
@@ -654,16 +798,35 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         onLoadedMetadata={(e) => {
           const audio = e.currentTarget;
           const targetStart = safeStartAtSecRef.current;
-          if (targetStart > 2 && Number.isFinite(audio.duration) && targetStart < audio.duration - 2) {
+          if (
+            !audio.loop &&
+            targetStart > 2 &&
+            Number.isFinite(audio.duration) &&
+            targetStart < audio.duration - 2
+          ) {
             audio.currentTime = targetStart;
           }
         }}
         onCanPlay={() => {
+          tvRetryAttemptRef.current = 0;
           setLocalAudioSourceStatus('ready');
         }}
         onError={(e) => {
-          if (e.currentTarget.getAttribute('src') && tvLoadedTrackKeyRef.current) {
+          const src = e.currentTarget.getAttribute('src');
+          if (src && tvLoadedTrackKeyRef.current) {
             setLocalAudioSourceStatus('unavailable');
+            if (
+              src.startsWith('/api/local-audio/') &&
+              tvRetryAttemptRef.current < 8 &&
+              !tvRetryTimerRef.current
+            ) {
+              const delay = Math.min(5000, 1000 + tvRetryAttemptRef.current * 800);
+              tvRetryAttemptRef.current += 1;
+              tvRetryTimerRef.current = window.setTimeout(() => {
+                tvRetryTimerRef.current = null;
+                setAudioRetryNonce((n) => n + 1);
+              }, delay);
+            }
           }
         }}
       />
@@ -724,22 +887,22 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       )}
 
       {/* Top TV Header */}
-      <header className="relative z-10 flex items-center justify-between gap-6 border-b border-white/10 pb-5">
-        <div className="flex items-center gap-4">
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 md:pb-4">
+        <div className="flex items-center gap-3 md:gap-4">
           <BrandMark size="lg" />
-          <div className="hidden h-10 w-px bg-white/15 sm:block" aria-hidden="true" />
+          <div className="hidden h-9 w-px bg-white/15 sm:block" aria-hidden="true" />
           <div>
-            <p className="font-display text-2xl font-bold tracking-tight text-white lg:text-3xl">
+            <p className="font-display text-[clamp(1.2rem,2vw,2.25rem)] font-bold leading-tight tracking-tight text-white">
               {bar.name}
             </p>
-            <p className="text-sm text-red-400">
+            <p className="text-xs text-red-400 md:text-sm">
               {syncConnected ? 'File synchronisée en direct' : 'Connexion...'}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <div className="hidden items-center gap-2 font-mono text-sm text-zinc-300 tabular-nums sm:flex">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="hidden items-center gap-2 font-mono text-sm text-zinc-300 tabular-nums md:flex">
             <Users className="h-4 w-4 text-red-400" />
             <span>{bar.publicState.connectedClientsCount} connectés</span>
           </div>
@@ -749,7 +912,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <button
               type="button"
               onClick={handleToggleTvMute}
-              className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 tvMuted || needsLocalAudioUnlock
                   ? 'border-amber-400/55 bg-amber-950/50 text-amber-100 hover:bg-amber-900/60'
                   : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/45'
@@ -774,11 +937,36 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             </button>
           )}
 
+          {/* Keep Fullscreen button always accessible when not in fullscreen (for LG Magic Remote) */}
+          {!isFullscreen && (
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-red-500/50 bg-red-600/20 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-600/35 whitespace-nowrap cursor-pointer"
+            >
+              <Maximize2 className="h-4 w-4 text-red-400" />
+              <span>Plein écran TV</span>
+            </button>
+          )}
+
           <div
-            className={`flex flex-wrap items-center gap-3 transition-opacity duration-300 ${
+            className={`flex flex-wrap items-center gap-2.5 transition-opacity duration-300 ${
               showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
             }`}
           >
+            <button
+              type="button"
+              onClick={toggleCinemaMode}
+              title="Basculer entre l’affichage TV complet et le mode Cinéma grand écran"
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                cinemaMode
+                  ? 'border-red-500/55 bg-red-600/25 text-white'
+                  : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              <Monitor className="h-4 w-4 text-red-400" />
+              <span>{cinemaMode ? 'Vue standard' : 'Mode Cinéma'}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -786,28 +974,26 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                 setShowDedications(next);
                 setTvShowDedications(barId, next);
               }}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
             >
               <MessageSquareQuote className="h-4 w-4 text-red-400" />
               <span>{showDedications ? 'Dédicaces : ON' : 'Dédicaces : OFF'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
-            >
-              {isFullscreen ? (
+            {isFullscreen && (
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+              >
                 <Minimize2 className="h-4 w-4 text-red-400" />
-              ) : (
-                <Maximize2 className="h-4 w-4 text-red-400" />
-              )}
-              <span>{isFullscreen ? 'Réduire' : 'Plein écran'}</span>
-            </button>
+                <span>Réduire</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPairingMode(true)}
               title="Afficher le code à 6 chiffres pour lier cette TV à une salle"
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
             >
               <Link2 className="h-4 w-4 text-amber-300" />
               <span>Code TV / Changer de salle</span>
@@ -815,7 +1001,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <button
               type="button"
               onClick={handleExit}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
             >
               {resolvedExitMode !== 'hub' && <ArrowLeft className="h-3.5 w-3.5 text-red-400" />}
               <span>{exitButtonLabel}</span>
@@ -825,14 +1011,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       </header>
 
       {announcement && (
-        <div className="relative z-10 mt-4 flex items-center gap-3 rounded-2xl border border-red-500/40 bg-red-950/35 px-5 py-3.5 text-base font-medium text-white shadow-lg">
+        <div className="relative z-10 mt-3 flex items-center gap-3 rounded-2xl border border-red-500/40 bg-red-950/35 px-4 py-2.5 text-sm font-medium text-white shadow-lg md:text-base">
           <Megaphone className="h-5 w-5 shrink-0 text-red-400" />
           <p className="leading-snug">{announcement}</p>
         </div>
       )}
 
       {anonymousBlocked && !user && (
-        <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-[#0A0A0C]/90 px-5 py-3 text-sm text-red-200">
+        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-[#0A0A0C]/90 px-5 py-3 text-sm text-red-200">
           <span>
             Activez l’authentification anonyme dans Firebase Console pour afficher la file automatiquement sur TV, ou connectez un compte Google.
           </span>
@@ -846,13 +1032,31 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         </div>
       )}
 
-      {/* Main TV Grid */}
-      <main className="relative z-10 my-5 grid flex-1 items-stretch gap-6 lg:grid-cols-12">
+      {/* Main TV Grid — uses md: (768px) so LG webOS 960x540 and 1280x720 TVs always stay widescreen */}
+      <main className="relative z-10 my-3 grid flex-1 min-h-0 items-stretch gap-4 md:grid-cols-12 xl:my-4 xl:gap-6">
         {/* Now Playing Stage */}
-        <section className="flex flex-col justify-between rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-7 shadow-2xl lg:col-span-8">
+        <section
+          className={`relative flex min-h-0 flex-col justify-between overflow-hidden rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-5 shadow-2xl xl:p-7 ${
+            cinemaMode ? 'md:col-span-12' : 'md:col-span-8'
+          }`}
+        >
+          {isLocalAudioStage && currentTrack && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div
+                className={`absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.28),transparent_68%)] blur-3xl transition-opacity duration-700 ${
+                  isTvPlaying ? 'rlm-stage-aurora opacity-80' : 'opacity-25'
+                }`}
+              />
+              <div
+                className={`absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.18),transparent_70%)] blur-3xl transition-opacity duration-700 ${
+                  isTvPlaying ? 'rlm-stage-aurora opacity-75' : 'opacity-20'
+                }`}
+              />
+            </div>
+          )}
           {currentTrack ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-zinc-300">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-300 md:text-sm">
                 <div className="flex items-center gap-3">
                   <LiveVisualizer isPlaying={isTvPlaying} barCount={5} variant="badge" />
                   <span className="font-semibold text-red-400">
@@ -867,7 +1071,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       : 'Bibliothèque DJ'}
                   </span>
                 </div>
-                <div className="text-base font-medium text-white">
+                <div className="text-sm font-medium text-white md:text-base xl:text-lg">
                   Choisi par <span className="text-red-400">{currentTrack.clientName}</span>
                   {currentTrack.tableLabel ? (
                     <span className="text-zinc-300"> · {currentTrack.tableLabel}</span>
@@ -876,7 +1080,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               </div>
 
               {isLocalAudioStage && needsLocalAudioUnlock && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/45 bg-amber-950/35 px-4 py-3 text-xs text-amber-100">
+                <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/45 bg-amber-950/35 px-4 py-3 text-xs text-amber-100">
                   <span>Le navigateur de la TV demande un clic pour lancer le son.</span>
                   <button
                     type="button"
@@ -889,9 +1093,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                 </div>
               )}
 
-              <div className="my-4 flex flex-1 flex-col justify-center">
+              <div className="relative z-10 my-3 flex flex-1 min-h-0 flex-col justify-center">
                 {hasYouTubeVideo && currentTrack.youtubeVideoId ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row">
+                  <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-5 md:flex-row xl:gap-8">
                     <YouTubePlayer
                       videoId={currentTrack.youtubeVideoId}
                       isPlaying={isTvPlaying}
@@ -899,44 +1103,46 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       muted={tvMuted}
                       startAtSec={safeStartAtSec}
                       onRequestUnmute={handleUnlockTvAudio}
-                      className="aspect-video w-full max-w-xl shadow-2xl"
+                      className={`aspect-video w-full shrink-0 shadow-2xl ${
+                        cinemaMode
+                          ? 'md:w-[64%] xl:w-[66%]'
+                          : 'md:w-[58%] xl:w-[60%]'
+                      }`}
                     />
 
-                    <div className="min-w-0 flex-1 text-center lg:text-left">
-                      <h1 className="font-display text-3xl font-bold leading-tight text-white lg:text-5xl">
+                    <div className="min-w-0 flex-1 text-center md:text-left">
+                      <h1 className="font-display text-[clamp(1.65rem,3.1vw,3.75rem)] font-bold leading-[1.08] text-white">
                         {currentTrack.title}
                       </h1>
-                      <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">{currentTrack.artist}</p>
+                      <p className="mt-2.5 text-[clamp(1.05rem,1.8vw,2rem)] text-zinc-300">
+                        {currentTrack.artist}
+                      </p>
 
-                      <div className="mt-4 flex items-center justify-center gap-3 lg:justify-start">
-                        <LiveVisualizer isPlaying={isTvPlaying} barCount={12} variant="stage" />
+                      <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
+                        <LiveVisualizer isPlaying={isTvPlaying} barCount={14} variant="stage" />
                       </div>
 
-                      {showDedications && currentTrack.dedication && (
-                        <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
-                          <MessageSquareQuote className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold uppercase tracking-wider text-red-300">
-                              Dédicace en salle · {currentTrack.clientName}
-                              {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
-                            </p>
-                            <p className="mt-1 text-lg font-semibold leading-snug text-white lg:text-xl">
-                              « {currentTrack.dedication} »
-                            </p>
-                          </div>
-                        </div>
+                      {hasActiveDedication && currentTrack.dedication && (
+                        <TvDedicationTranscript
+                          dedication={currentTrack.dedication}
+                          clientName={currentTrack.clientName}
+                          tableLabel={currentTrack.tableLabel}
+                          isPlaying={isTvPlaying}
+                          variant="youtube"
+                          className="mt-4 text-left"
+                        />
                       )}
 
-                      <div className="mt-7">
+                      <div className="mt-5 xl:mt-7">
                         <div className="flex items-baseline justify-between font-mono tabular-nums">
-                          <span className="text-4xl font-bold text-red-400 lg:text-5xl">
+                          <span className="text-[clamp(2rem,3.5vw,4.25rem)] font-bold text-red-400">
                             {formatDuration(remainingSec)}
                           </span>
-                          <span className="text-sm text-zinc-400">
+                          <span className="text-xs text-zinc-400 md:text-sm xl:text-base">
                             {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
                           </span>
                         </div>
-                        <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-white/10">
+                        <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-white/10">
                           <div
                             className="h-full rounded-full bg-red-600 transition-all duration-500"
                             style={{width: `${progressPct}%`}}
@@ -946,7 +1152,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-1 flex-col justify-between gap-6">
+                  <div className="flex flex-1 min-h-0 flex-col justify-between gap-4">
                     <AnimatePresence mode="wait">
                       {activeLocalSlide === 'artwork' && (
                         <motion.div
@@ -955,55 +1161,74 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
                           exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
                           transition={{duration: 0.4}}
-                          className="flex flex-1 flex-col items-center justify-center gap-8 lg:flex-row"
+                          className="flex flex-1 flex-col items-center justify-center gap-6 md:flex-row xl:gap-10"
                         >
                           <div className="relative shrink-0">
+                            {/* Beat-synced radial glow + concentric soundwave halo rings */}
                             <div
                               aria-hidden="true"
-                              className={`pointer-events-none absolute -inset-6 rounded-3xl bg-red-600/30 blur-2xl transition-opacity duration-500 ${
-                                isTvPlaying ? 'opacity-90' : 'opacity-35'
+                              className={`pointer-events-none absolute -inset-8 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.42),rgba(245,158,11,0.16),transparent_70%)] blur-2xl transition-opacity duration-500 ${
+                                isTvPlaying ? 'opacity-95' : 'opacity-30'
                               }`}
                             />
+                            {isTvPlaying && !prefersReducedMotion && (
+                              <>
+                                <div
+                                  aria-hidden="true"
+                                  className="rlm-beat-halo pointer-events-none absolute -inset-4 rounded-[2rem] border border-red-500/40"
+                                />
+                                <div
+                                  aria-hidden="true"
+                                  className="rlm-beat-halo-delayed pointer-events-none absolute -inset-8 rounded-[2.5rem] border border-amber-400/20"
+                                />
+                              </>
+                            )}
+                            {/* Peeking vinyl disc behind sleeve */}
+                            <div
+                              aria-hidden="true"
+                              className={`rlm-disc-spin pointer-events-none absolute -right-5 top-1/2 hidden h-[76%] w-[76%] -translate-y-1/2 rounded-full border border-white/15 bg-[radial-gradient(circle,#27272a_0%,#09090b_52%,#18181b_72%,#000000_100%)] shadow-2xl sm:block ${
+                                isTvPlaying ? '' : 'rlm-disc-paused'
+                              }`}
+                            >
+                              <div className="absolute inset-3 rounded-full border border-white/10" />
+                              <div className="absolute inset-6 rounded-full border border-red-500/25" />
+                            </div>
                             <TrackArtwork
                               title={currentTrack.title}
                               artist={currentTrack.artist}
-                              size="xl"
+                              size="tv"
                               isPlaying={isTvPlaying}
-                              className="relative shadow-2xl"
+                              className="relative shadow-[0_18px_50px_rgba(0,0,0,0.85)]"
                             />
                             <div
                               aria-hidden="true"
-                              className="absolute bottom-3 right-3 flex items-end rounded-xl border border-red-500/45 bg-black/85 px-2.5 py-2 backdrop-blur-sm"
+                              className="absolute bottom-3 right-3 z-20 flex items-end rounded-xl border border-red-500/45 bg-black/85 px-2.5 py-2 backdrop-blur-sm"
                             >
                               <LiveVisualizer isPlaying={isTvPlaying} barCount={6} variant="badge" />
                             </div>
                           </div>
 
-                          <div className="min-w-0 flex-1 text-center lg:text-left">
-                            <h1 className="font-display text-3xl font-bold leading-tight text-white lg:text-5xl">
+                          <div className="min-w-0 flex-1 text-center md:text-left">
+                            <h1 className="font-display text-[clamp(1.75rem,3.3vw,4.1rem)] font-bold leading-[1.06] text-white">
                               {currentTrack.title}
                             </h1>
-                            <p className="mt-3 text-xl text-zinc-300 lg:text-2xl">
+                            <p className="mt-2.5 text-[clamp(1.1rem,1.85vw,2.1rem)] text-zinc-300">
                               {currentTrack.artist}
                             </p>
 
-                            <div className="mt-5 flex items-center justify-center gap-3 lg:justify-start">
-                              <LiveVisualizer isPlaying={isTvPlaying} barCount={14} variant="stage" />
+                            <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
+                              <LiveVisualizer isPlaying={isTvPlaying} barCount={20} variant="tv" />
                             </div>
 
-                            {showDedications && currentTrack.dedication && (
-                              <div className="mt-5 flex items-start justify-center gap-3.5 rounded-2xl border border-red-500/50 bg-gradient-to-r from-red-950/60 to-black/90 px-5 py-4 text-left shadow-lg lg:justify-start">
-                                <MessageSquareQuote className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold uppercase tracking-wider text-red-300">
-                                    Dédicace en salle · {currentTrack.clientName}
-                                    {currentTrack.tableLabel ? ` (${currentTrack.tableLabel})` : ''}
-                                  </p>
-                                  <p className="mt-1 text-lg font-semibold leading-snug text-white lg:text-xl">
-                                    « {currentTrack.dedication} »
-                                  </p>
-                                </div>
-                              </div>
+                            {hasActiveDedication && currentTrack.dedication && (
+                              <TvDedicationTranscript
+                                dedication={currentTrack.dedication}
+                                clientName={currentTrack.clientName}
+                                tableLabel={currentTrack.tableLabel}
+                                isPlaying={isTvPlaying}
+                                variant="stage"
+                                className="mt-4 text-left md:mt-5"
+                              />
                             )}
                           </div>
                         </motion.div>
@@ -1027,21 +1252,21 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                 <p className="text-xs font-bold uppercase tracking-wider text-red-400">
                                   À la carte ce soir · {bar.name}
                                 </p>
-                                <h2 className="font-display text-2xl font-bold text-white lg:text-4xl">
+                                <h2 className="font-display text-[clamp(1.5rem,2.6vw,2.75rem)] font-bold text-white">
                                   {promos.headline}
                                 </h2>
                               </div>
                             </div>
                           </div>
 
-                          <div className="mt-6 grid gap-3.5 sm:grid-cols-2">
+                          <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
                             {promos.items.slice(0, 6).map((promo) => (
                               <div
                                 key={promo.id}
                                 className="flex items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/85 px-5 py-4 shadow-lg"
                               >
                                 <div className="min-w-0">
-                                  <p className="truncate font-display text-lg font-bold text-white lg:text-xl">
+                                  <p className="truncate font-display text-lg font-bold text-white xl:text-xl">
                                     {promo.title}
                                   </p>
                                   {promo.note && (
@@ -1050,7 +1275,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                     </p>
                                   )}
                                 </div>
-                                <span className="shrink-0 font-mono text-lg font-bold text-amber-300 tabular-nums lg:text-xl">
+                                <span className="shrink-0 font-mono text-lg font-bold text-amber-300 tabular-nums xl:text-xl">
                                   {promo.price}
                                 </span>
                               </div>
@@ -1068,19 +1293,15 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           transition={{duration: 0.4}}
                           className="flex flex-1 flex-col items-center justify-center gap-5 py-2 text-center"
                         >
-                          {showDedications && currentTrack.dedication && (
-                            <div className="w-full rounded-3xl border border-red-500/45 bg-gradient-to-br from-red-950/65 via-black to-black px-7 py-7 shadow-2xl">
-                              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-red-300">
-                                <Sparkles className="h-4 w-4 text-amber-300" />
-                                <span>
-                                  Dédicace en direct · {currentTrack.clientName}
-                                  {currentTrack.tableLabel ? ` · ${currentTrack.tableLabel}` : ''}
-                                </span>
-                              </div>
-                              <p className="mt-4 font-display text-2xl font-extrabold leading-snug text-white lg:text-4xl">
-                                « {currentTrack.dedication} »
-                              </p>
-                            </div>
+                          {hasActiveDedication && currentTrack.dedication && (
+                            <TvDedicationTranscript
+                              dedication={currentTrack.dedication}
+                              clientName={currentTrack.clientName}
+                              tableLabel={currentTrack.tableLabel}
+                              isPlaying={isTvPlaying}
+                              variant="hero"
+                              className="w-full"
+                            />
                           )}
 
                           {announcement && (
@@ -1089,7 +1310,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                 <Megaphone className="h-4 w-4" />
                                 <span>Message de la salle · {bar.name}</span>
                               </div>
-                              <p className="mt-2 font-display text-xl font-bold text-white lg:text-3xl">
+                              <p className="mt-2 font-display text-[clamp(1.35rem,2.4vw,2.45rem)] font-bold text-white">
                                 {announcement}
                               </p>
                             </div>
@@ -1099,7 +1320,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                     </AnimatePresence>
 
                     {/* Persistent Now-Playing & Countdown Strip + Stage Switcher */}
-                    <div className="rounded-2xl border border-white/10 bg-black/75 px-5 py-4">
+                    <div className="rounded-2xl border border-white/10 bg-black/75 px-5 py-3.5 xl:py-4">
                       {activeLocalSlide !== 'artwork' && (
                         <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/10 pb-3">
                           <div className="flex min-w-0 items-center gap-3">
@@ -1110,7 +1331,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               isPlaying={isTvPlaying}
                             />
                             <div className="min-w-0">
-                              <p className="truncate font-display text-base font-bold text-white lg:text-lg">
+                              <p className="truncate font-display text-base font-bold text-white xl:text-lg">
                                 {currentTrack.title}
                               </p>
                               <p className="truncate text-xs text-zinc-400">
@@ -1125,7 +1346,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
 
                       <div className="flex items-baseline justify-between font-mono tabular-nums">
                         <div className="flex items-center gap-3">
-                          <span className="text-3xl font-bold text-red-400 lg:text-4xl">
+                          <span className="text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold text-red-400">
                             {formatDuration(remainingSec)}
                           </span>
                           {activeLocalSlide === 'artwork' && (
@@ -1160,7 +1381,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               })}
                             </div>
                           )}
-                          <span className="text-xs text-zinc-400 sm:text-sm">
+                          <span className="text-xs text-zinc-400 md:text-sm xl:text-base">
                             {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
                           </span>
                         </div>
@@ -1178,9 +1399,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
 
               {/* Active Musical Duel Live Scoreboard */}
               {duel?.active && (
-                <div className="mt-2 rounded-2xl border border-red-500/35 bg-black/85 p-4">
+                <div className="mt-2 rounded-2xl border border-red-500/35 bg-black/85 p-3.5 xl:p-4">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-sm font-bold text-white">
+                    <div className="flex items-center gap-2 text-xs font-bold text-white md:text-sm">
                       <Flame className="h-4 w-4 text-red-400" />
                       <span>DUEL EN SALLE : {duel.question}</span>
                     </div>
@@ -1188,8 +1409,8 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       {totalDuelVotes} vote{totalDuelVotes > 1 ? 's' : ''} · Votez sur votre téléphone
                     </span>
                   </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-white/10 bg-[#0A0A0C] px-3.5 py-2.5">
+                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-white/10 bg-[#0A0A0C] px-3.5 py-2">
                       <div className="flex items-center justify-between text-xs font-semibold">
                         <span className="truncate text-white">A · {duel.optionA.title}</span>
                         <span className="ml-2 font-mono text-red-400 tabular-nums">{pctA}%</span>
@@ -1198,7 +1419,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                         <div className="h-full bg-red-600 transition-all" style={{width: `${pctA}%`}} />
                       </div>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-[#0A0A0C] px-3.5 py-2.5">
+                    <div className="rounded-xl border border-white/10 bg-[#0A0A0C] px-3.5 py-2">
                       <div className="flex items-center justify-between text-xs font-semibold">
                         <span className="truncate text-white">B · {duel.optionB.title}</span>
                         <span className="ml-2 font-mono text-zinc-200 tabular-nums">{pctB}%</span>
@@ -1210,17 +1431,57 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Compact Cinema Footer inside stage when sidebar is hidden */}
+              {cinemaMode && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-black/80 px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="shrink-0 font-mono text-xs font-bold uppercase tracking-wider text-red-400">
+                      À suivre
+                    </span>
+                    {nextThree.length === 0 ? (
+                      <span className="text-xs text-zinc-400">
+                        File libre · Scannez le QR code pour proposer un titre
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs md:text-sm">
+                        {nextThree.slice(0, 2).map((item, idx) => (
+                          <span key={item.id} className="truncate text-zinc-200">
+                            <strong className="font-mono text-red-400">0{idx + 1}</strong>{' '}
+                            {item.title} · <span className="text-zinc-400">{item.clientName}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <div className="h-12 w-12 shrink-0 rounded-lg bg-white p-1">
+                      <QRCodeSVG
+                        value={clientUrl}
+                        size={120}
+                        className="h-full w-full"
+                        bgColor="#FFFFFF"
+                        fgColor="#000000"
+                        level="M"
+                      />
+                    </div>
+                    <span className="text-xs font-semibold text-zinc-300">
+                      Scannez pour choisir
+                    </span>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
               <div className="relative flex items-center justify-center">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-6 rounded-full bg-red-600/20 blur-2xl"
+                  className="pointer-events-none absolute -inset-8 rounded-full bg-red-600/20 blur-2xl"
                 />
-                <div className="relative flex h-24 w-24 items-center justify-center rounded-full border border-red-500/35 bg-black/80 shadow-[0_0_32px_rgba(239,68,68,0.2)]">
+                <div className="relative flex h-28 w-28 items-center justify-center rounded-full border border-red-500/35 bg-black/80 shadow-[0_0_32px_rgba(239,68,68,0.2)] xl:h-36 xl:w-36">
                   <Disc3
-                    className="h-14 w-14 text-red-400 animate-spin"
+                    className="h-16 w-16 text-red-400 animate-spin xl:h-20 xl:w-20"
                     style={{animationDuration: '10s'}}
                   />
                 </div>
@@ -1228,99 +1489,124 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               <div className="mt-6 flex justify-center">
                 <LiveVisualizer isPlaying={false} barCount={10} variant="idle" />
               </div>
-              <h1 className="mt-5 font-display text-3xl font-bold text-white lg:text-4xl">
+              <h1 className="mt-5 font-display text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold text-white">
                 Prêt pour votre sélection musicale
               </h1>
-              <p className="mt-3 max-w-md text-lg text-zinc-300">
-                Scannez le QR Code à droite avec votre téléphone pour ajouter votre morceau à la file d’attente, ou lancez la lecture depuis la Régie DJ.
+              <p className="mt-3 max-w-xl text-[clamp(1rem,1.4vw,1.35rem)] text-zinc-300">
+                Scannez le QR Code {cinemaMode ? 'ci-dessous' : 'à droite'} avec votre téléphone pour ajouter votre morceau à la file d’attente, ou lancez la lecture depuis la Régie DJ.
               </p>
+              {cinemaMode && (
+                <div className="mt-6 flex items-center gap-4 rounded-2xl border border-red-600/35 bg-black p-4">
+                  <div className="h-24 w-24 shrink-0 rounded-xl bg-white p-2">
+                    <QRCodeSVG
+                      value={clientUrl}
+                      size={180}
+                      className="h-full w-full"
+                      bgColor="#FFFFFF"
+                      fgColor="#000000"
+                      level="M"
+                    />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-display text-lg font-bold text-white">
+                      Scannez · Choisissez · Dédicacez
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
 
         {/* Right Panel: Up Next 3 + Permanent QR */}
-        <aside className="flex flex-col justify-between gap-6 lg:col-span-4">
-          <div className="flex-1 rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-6">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-white">
-                3 prochains passages
-              </h2>
-              {nextThree.length > 0 && currentTrack?.status === 'playing' && (
-                <span className="font-mono text-xs font-semibold text-red-400 tabular-nums">
-                  À suivre dans {formatDuration(remainingSec)}
-                </span>
+        {!cinemaMode && (
+          <aside className="flex min-h-0 flex-col justify-between gap-4 md:col-span-4 xl:gap-5">
+            <div className="flex-1 min-h-0 rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-5 xl:p-6">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="font-display text-[clamp(1.05rem,1.45vw,1.5rem)] font-semibold text-white">
+                  3 prochains passages
+                </h2>
+                {nextThree.length > 0 && currentTrack?.status === 'playing' && (
+                  <span className="font-mono text-xs font-semibold text-red-400 tabular-nums xl:text-sm">
+                    À suivre dans {formatDuration(remainingSec)}
+                  </span>
+                )}
+              </div>
+              {nextThree.length === 0 ? (
+                <div className="mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 py-8 text-center text-sm text-zinc-400 xl:py-12">
+                  <Music2 className="h-7 w-7 text-zinc-500" />
+                  <p className="mt-2">Aucun passage en attente. À vous de jouer.</p>
+                </div>
+              ) : (
+                <div className="mt-3 divide-y divide-white/10">
+                  {nextThree.map((item, idx) => (
+                    <div key={item.id} className="flex items-center gap-3.5 py-3.5 xl:gap-4 xl:py-4">
+                      <span className="font-mono text-[clamp(1.35rem,2vw,2.25rem)] font-bold text-red-400 tabular-nums">
+                        0{idx + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate font-display text-[clamp(0.95rem,1.3vw,1.35rem)] font-semibold text-white">
+                            {item.title}
+                          </p>
+                          {item.isPriority && (
+                            <span title="Priorité VIP" className="inline-flex shrink-0">
+                              <Ticket className="h-4 w-4 text-amber-400" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-zinc-400 xl:text-sm">
+                          {item.artist} · <span className="text-red-300">{item.clientName}</span>
+                          {item.tableLabel ? ` · ${item.tableLabel}` : ''}
+                          {(item.likesCount || 0) > 0 && (
+                            <span className="ml-2 inline-flex items-center gap-1 font-mono text-xs text-red-300 tabular-nums">
+                              · <Heart className="inline h-3.5 w-3.5 fill-red-400 text-red-400" />{' '}
+                              {item.likesCount}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
-            {nextThree.length === 0 ? (
-              <div className="mt-6 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 py-10 text-center text-sm text-zinc-400">
-                <Music2 className="h-7 w-7 text-zinc-500" />
-                <p className="mt-2">Aucun passage en attente. À vous de jouer.</p>
-              </div>
-            ) : (
-              <div className="mt-4 divide-y divide-white/10">
-                {nextThree.map((item, idx) => (
-                  <div key={item.id} className="flex items-center gap-4 py-4">
-                    <span className="font-mono text-2xl font-bold text-red-400 tabular-nums">
-                      0{idx + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-display text-base font-semibold text-white">
-                          {item.title}
-                        </p>
-                        {item.isPriority && (
-                          <span title="Priorité VIP" className="inline-flex shrink-0">
-                            <Ticket className="h-4 w-4 text-amber-400" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-sm text-zinc-400">
-                        {item.artist} · <span className="text-red-300">{item.clientName}</span>
-                        {item.tableLabel ? ` · ${item.tableLabel}` : ''}
-                        {(item.likesCount || 0) > 0 && (
-                          <span className="ml-2 inline-flex items-center gap-1 font-mono text-xs text-red-300 tabular-nums">
-                            · <Heart className="inline h-3.5 w-3.5 fill-red-400 text-red-400" />{' '}
-                            {item.likesCount}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
 
-          {/* Permanent QR Code */}
-          <div className="flex items-center gap-5 rounded-3xl border border-red-600/35 bg-black p-6">
-            <div className="shrink-0 rounded-2xl bg-white p-3">
-              <QRCodeSVG
-                value={clientUrl}
-                size={132}
-                bgColor="#FFFFFF"
-                fgColor="#000000"
-                level="M"
-              />
+            {/* Permanent QR Code */}
+            <div className="flex items-center gap-4 rounded-3xl border border-red-600/35 bg-black p-4 xl:gap-5 xl:p-6">
+              <div className="h-[clamp(6rem,10vw,10.5rem)] w-[clamp(6rem,10vw,10.5rem)] shrink-0 rounded-2xl bg-white p-2.5 xl:p-3">
+                <QRCodeSVG
+                  value={clientUrl}
+                  size={220}
+                  className="h-full w-full"
+                  bgColor="#FFFFFF"
+                  fgColor="#000000"
+                  level="M"
+                />
+              </div>
+              <div className="min-w-0">
+                <BrandMark size="sm" className="mb-1.5" />
+                <h3 className="font-display text-[clamp(1.05rem,1.5vw,1.6rem)] font-bold leading-snug text-white">
+                  Scannez · Choisissez · Dédicacez
+                </h3>
+                <p className="mt-1 text-xs leading-snug text-zinc-300 xl:text-sm">
+                  1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max par passage
+                </p>
+                <p className="mt-1.5 text-[11px] text-zinc-500">
+                  Propulsé par RL-Services Inc
+                </p>
+              </div>
             </div>
-            <div>
-              <BrandMark size="sm" className="mb-2" />
-              <h3 className="font-display text-xl font-bold text-white">
-                Scannez · Choisissez · Dédicacez
-              </h3>
-              <p className="mt-1.5 text-sm leading-snug text-zinc-300">
-                1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max par passage
-              </p>
-              <p className="mt-2 text-[11px] text-zinc-500">
-                Propulsé par RL-Services Inc
-              </p>
-            </div>
-          </div>
-        </aside>
+          </aside>
+        )}
       </main>
 
       {/* Discreet Venue Promos Strip on TV */}
       {promos?.enabled && promos.items.length > 0 && (
-        <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0A0A0C]/90 px-5 py-3 text-xs">
+        <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0A0A0C]/90 px-5 py-2.5 text-xs xl:py-3 xl:text-sm">
           <div className="flex items-center gap-2 font-semibold text-red-400">
             <Tag className="h-4 w-4 shrink-0" />
             <span>{promos.headline}</span>

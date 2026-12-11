@@ -12,6 +12,18 @@ function getAudioContextCtor(): typeof AudioContext | null {
   return win.AudioContext || win.webkitAudioContext || null;
 }
 
+export async function ensureAudioNormalizerActive(): Promise<boolean> {
+  if (!sharedAudioContext) return false;
+  if (sharedAudioContext.state === 'running') return true;
+  if (sharedAudioContext.state === 'closed') return false;
+  try {
+    await sharedAudioContext.resume();
+    return (sharedAudioContext.state as AudioContextState) === 'running';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Routes local HTMLAudioElement decks through a gentle DynamicsCompressorNode so
  * disparate MP3 loudness levels are leveled cleanly before hitting Bluetooth/bar speakers.
@@ -28,7 +40,7 @@ export async function tryAttachAudioNormalizer(
   if (!Ctor) return false;
 
   try {
-    if (!sharedAudioContext) {
+    if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
       sharedAudioContext = new Ctor();
       sharedCompressor = sharedAudioContext.createDynamicsCompressor();
       sharedCompressor.threshold.setValueAtTime(-18, sharedAudioContext.currentTime);
@@ -44,7 +56,7 @@ export async function tryAttachAudioNormalizer(
       sharedMakeupGain.connect(sharedAudioContext.destination);
     }
 
-    if (sharedAudioContext.state === 'suspended') {
+    if (sharedAudioContext.state !== 'running') {
       await sharedAudioContext.resume().catch(() => {});
     }
 

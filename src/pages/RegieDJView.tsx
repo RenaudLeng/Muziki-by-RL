@@ -32,7 +32,11 @@ import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarRegieSync} from '../hooks/useBarSync';
 import {useWakeLock} from '../hooks/useWakeLock';
 import {formatAccountLabel} from '../lib/firebase';
-import {tryAttachAudioNormalizer} from '../services/audioNormalizer';
+import {
+  ensureAudioNormalizerActive,
+  tryAttachAudioNormalizer,
+} from '../services/audioNormalizer';
+import {getDemoAudioObjectUrl} from '../services/demoAudioSynth';
 import {
   deleteLocalAudioRecord,
   extractAudioDuration,
@@ -186,7 +190,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const advancingRef = useRef(false);
   const autoProcessingIdsRef = useRef<Set<string>>(new Set());
   const autoAcceptBusyRef = useRef(false);
-  const relayedLocalIdsRef = useRef<Set<string>>(new Set());
+  const relayedLocalIdsRef = useRef<Map<string, number>>(new Map());
+  const shouldPlayRef = useRef(false);
+  const targetVolRef = useRef(0.8);
+  const currentTrackRef = useRef(bar?.currentTrack || null);
 
   // Settings local draft
   const [configDraft, setConfigDraft] = useState<BarConfiguration | null>(null);
@@ -500,39 +507,49 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     [bar, user, barId, queue, effectiveAmbientTracks, stats, hasTabConflict, reportRegieActionError]
   );
 
-  // Best-effort relay of active and upcoming local/ambient MP3 files to Express
-  // so paired Smart TVs can also play audio when TV sound is unmuted.
+  // Self-healing relay of active and upcoming local/ambient MP3 files to Express
+  // so paired Smart TVs and secondary operator devices can play audio reliably.
   useEffect(() => {
     if (!hasBarAccess || hasTabConflict || !barId) return;
-    const candidateIds = [currentTrack?.localTrackId, upcomingLocalCandidate?.localTrackId].filter(
-      (id): id is string => Boolean(id)
+    const candidateIds = Array.from(
+      new Set(
+        [currentTrack?.localTrackId, upcomingLocalCandidate?.localTrackId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0 && !id.startsWith('demo-')
+        )
+      )
     );
     if (candidateIds.length === 0) return;
 
     let cancelled = false;
+    const now = Date.now();
     for (const localId of candidateIds) {
       const relayKey = `${barId}:${localId}`;
-      if (relayedLocalIdsRef.current.has(relayKey)) continue;
-      relayedLocalIdsRef.current.add(relayKey);
+      const lastVerifiedAt = relayedLocalIdsRef.current.get(relayKey) || 0;
+      if (now - lastVerifiedAt < 3 * 60 * 1000) continue;
 
-      void getLocalAudioRecord(localId).then(async (rec) => {
-        if (cancelled || !rec || rec.blob.size > 24 * 1024 * 1024) return;
+      void (async () => {
         try {
-          const resp = await fetch(
-            `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(localId)}`,
-            {
-              method: 'PUT',
-              headers: {'Content-Type': rec.mimeType || 'audio/mpeg'},
-              body: rec.blob,
-            }
-          );
-          if (!resp.ok) {
-            relayedLocalIdsRef.current.delete(relayKey);
+          const url = `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(localId)}`;
+          const headResp = await fetch(url, {method: 'HEAD'});
+          if (cancelled) return;
+          if (headResp.ok) {
+            relayedLocalIdsRef.current.set(relayKey, Date.now());
+            return;
+          }
+          const rec = await getLocalAudioRecord(localId);
+          if (cancelled || !rec || rec.blob.size > 24 * 1024 * 1024) return;
+          const putResp = await fetch(url, {
+            method: 'PUT',
+            headers: {'Content-Type': rec.mimeType || 'audio/mpeg'},
+            body: rec.blob,
+          });
+          if (!cancelled && putResp.ok) {
+            relayedLocalIdsRef.current.set(relayKey, Date.now());
           }
         } catch {
           relayedLocalIdsRef.current.delete(relayKey);
         }
-      });
+      })();
     }
 
     return () => {
@@ -565,7 +582,48 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     deckInfoRef.current[deck] = {trackKey: null, localId: null, objectUrl: null};
   }, []);
 
-  // Dual-deck local HTMLAudioElement playback sync from IndexedDB
+  const resolveLocalAudioSource = useCallback(
+    async (
+      localTrackId: string
+    ): Promise<{url: string; isObjectUrl: boolean; isDemo: boolean} | null> => {
+      const rec = await getLocalAudioRecord(localTrackId);
+      if (rec) {
+        return {url: URL.createObjectURL(rec.blob), isObjectUrl: true, isDemo: false};
+      }
+      const demoUrl = getDemoAudioObjectUrl(localTrackId);
+      if (demoUrl) {
+        return {url: demoUrl, isObjectUrl: false, isDemo: true};
+      }
+      if (barId && !localTrackId.startsWith('demo-')) {
+        const relayUrl = `/api/local-audio/${encodeURIComponent(barId)}/${encodeURIComponent(
+          localTrackId
+        )}`;
+        try {
+          const headResp = await fetch(relayUrl, {method: 'HEAD'});
+          if (headResp.ok) {
+            return {url: relayUrl, isObjectUrl: false, isDemo: false};
+          }
+        } catch {
+          // Ignore network probe error and fall back to unavailable
+        }
+      }
+      return null;
+    },
+    [barId]
+  );
+
+  // Keep latest playback refs synced for async metadata callbacks
+  currentTrackRef.current = currentTrack;
+  shouldPlayRef.current = Boolean(
+    currentTrack &&
+      currentTrack.source !== 'youtube' &&
+      !hasTabConflict &&
+      currentTrack.status === 'playing' &&
+      !(bar?.configuration.globalPaused ?? false)
+  );
+  targetVolRef.current = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+
+  // Dual-deck local HTMLAudioElement playback sync from IndexedDB / Demo / Relay
   useEffect(() => {
     const activeDeck = activeDeckRef.current;
     const standbyDeck: 'A' | 'B' = activeDeck === 'A' ? 'B' : 'A';
@@ -577,16 +635,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       fadingOutDeckRef.current = null;
       clearDeckAudio('A');
       clearDeckAudio('B');
+      setNeedsAudioUnlock(false);
       return;
     }
 
     const trackKey = `${currentTrack.id}:${currentTrack.localTrackId || ''}`;
     const localKey = currentTrack.localTrackId ? `local:${currentTrack.localTrackId}` : '';
-    const shouldPlay =
-      !hasTabConflict &&
-      currentTrack.status === 'playing' &&
-      !(bar?.configuration.globalPaused ?? false);
-    const targetVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    const shouldPlay = shouldPlayRef.current;
+    const targetVol = targetVolRef.current;
 
     // Check if standby deck already preloaded/crossfaded this exact local track!
     const activeInfo = deckInfoRef.current[activeDeck];
@@ -601,14 +657,20 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       // Seamless dual-deck handover!
       deckInfoRef.current[standbyDeck].trackKey = trackKey;
       activeDeckRef.current = standbyDeck;
+      setAudioError(null);
       if (activeAudio.src && !activeAudio.paused && bar?.configuration.crossfadeEnabled !== false) {
         fadingOutDeckRef.current = {deck: activeDeck, untilMs: Date.now() + 1400};
       } else {
         clearDeckAudio(activeDeck);
       }
       if (shouldPlay && standbyAudio.paused) {
-        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
-        void standbyAudio.play().catch(() => setNeedsAudioUnlock(true));
+        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).then(() =>
+          ensureAudioNormalizerActive()
+        );
+        void standbyAudio.play().then(
+          () => setNeedsAudioUnlock(false),
+          () => setNeedsAudioUnlock(true)
+        );
       } else if (!shouldPlay && !standbyAudio.paused) {
         standbyAudio.pause();
       }
@@ -619,9 +681,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       deckInfoRef.current[activeDeck].trackKey = trackKey;
       deckInfoRef.current[activeDeck].localId = localKey;
       setAudioError(null);
-      void getLocalAudioRecord(currentTrack.localTrackId).then((rec) => {
-        if (deckInfoRef.current[activeDeck].trackKey !== trackKey) return;
-        if (!rec) {
+      let cancelled = false;
+
+      void resolveLocalAudioSource(currentTrack.localTrackId).then((resolved) => {
+        if (cancelled || deckInfoRef.current[activeDeck].trackKey !== trackKey) {
+          if (resolved?.isObjectUrl) {
+            URL.revokeObjectURL(resolved.url);
+          }
+          return;
+        }
+        if (!resolved) {
           setAudioError(
             `Fichier audio introuvable sur cet appareil (« ${currentTrack.title} »).`
           );
@@ -630,25 +699,68 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         if (deckInfoRef.current[activeDeck].objectUrl) {
           URL.revokeObjectURL(deckInfoRef.current[activeDeck].objectUrl!);
         }
-        const url = URL.createObjectURL(rec.blob);
-        deckInfoRef.current[activeDeck].objectUrl = url;
-        activeAudio.src = url;
-        activeAudio.volume = targetVol;
-        const targetStart = computeElapsedSec(currentTrack, Date.now());
-        activeAudio.onloadedmetadata = () => {
-          if (targetStart > 2 && targetStart < activeAudio.duration) {
+        deckInfoRef.current[activeDeck].objectUrl = resolved.isObjectUrl ? resolved.url : null;
+        activeAudio.loop = resolved.isDemo;
+        activeAudio.volume = targetVolRef.current;
+
+        const handleReady = () => {
+          if (deckInfoRef.current[activeDeck].trackKey !== trackKey) return;
+          const latestTrack = currentTrackRef.current;
+          const targetStart = computeElapsedSec(latestTrack, Date.now());
+          if (
+            !resolved.isDemo &&
+            targetStart > 2 &&
+            Number.isFinite(activeAudio.duration) &&
+            targetStart < activeAudio.duration - 2
+          ) {
             activeAudio.currentTime = targetStart;
           }
-          if (shouldPlay) {
-            void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
-            void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
+          if (shouldPlayRef.current) {
+            void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).then(() =>
+              ensureAudioNormalizerActive()
+            );
+            void activeAudio.play().then(
+              () => {
+                setNeedsAudioUnlock(false);
+                setAudioError(null);
+              },
+              () => setNeedsAudioUnlock(true)
+            );
           }
         };
+
+        activeAudio.onloadedmetadata = handleReady;
+        activeAudio.src = resolved.url;
+        activeAudio.load();
+        if (activeAudio.readyState >= 1) {
+          handleReady();
+        }
       });
-    } else {
-      if (shouldPlay && activeAudio.paused && activeAudio.src) {
-        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]);
-        void activeAudio.play().catch(() => setNeedsAudioUnlock(true));
+
+      return () => {
+        cancelled = true;
+      };
+    } else if (activeAudio.src) {
+      if (shouldPlay && activeAudio.paused) {
+        const expectedSec = computeElapsedSec(currentTrack, Date.now());
+        if (
+          !activeAudio.loop &&
+          Number.isFinite(activeAudio.duration) &&
+          expectedSec < activeAudio.duration - 2 &&
+          Math.abs(activeAudio.currentTime - expectedSec) > 3.5
+        ) {
+          activeAudio.currentTime = expectedSec;
+        }
+        void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).then(() =>
+          ensureAudioNormalizerActive()
+        );
+        void activeAudio.play().then(
+          () => {
+            setNeedsAudioUnlock(false);
+            setAudioError(null);
+          },
+          () => setNeedsAudioUnlock(true)
+        );
       } else if (!shouldPlay && !activeAudio.paused) {
         activeAudio.pause();
       }
@@ -660,6 +772,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     bar?.configuration.volume,
     bar?.configuration.crossfadeEnabled,
     clearDeckAudio,
+    resolveLocalAudioSource,
   ]);
 
   // Dual-deck true overlap crossfade & preload engine
@@ -701,7 +814,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     }
 
     const naturalEnd =
-      activeAudio.duration && Number.isFinite(activeAudio.duration)
+      !activeAudio.loop && activeAudio.duration && Number.isFinite(activeAudio.duration)
         ? activeAudio.duration
         : maxDurationSec;
     const effectiveEnd = Math.min(maxDurationSec, naturalEnd);
@@ -714,17 +827,22 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         fadingOutDeckRef.current = null;
         deckInfoRef.current[standbyDeck].localId = upcomingLocalCandidate.trackKey;
         deckInfoRef.current[standbyDeck].trackKey = null;
-        void getLocalAudioRecord(upcomingLocalCandidate.localTrackId).then((rec) => {
-          if (!rec || deckInfoRef.current[standbyDeck].localId !== upcomingLocalCandidate.trackKey) {
+        void resolveLocalAudioSource(upcomingLocalCandidate.localTrackId).then((resolved) => {
+          if (
+            !resolved ||
+            deckInfoRef.current[standbyDeck].localId !== upcomingLocalCandidate.trackKey
+          ) {
+            if (resolved?.isObjectUrl) URL.revokeObjectURL(resolved.url);
             return;
           }
           if (deckInfoRef.current[standbyDeck].objectUrl) {
             URL.revokeObjectURL(deckInfoRef.current[standbyDeck].objectUrl!);
           }
-          const url = URL.createObjectURL(rec.blob);
-          deckInfoRef.current[standbyDeck].objectUrl = url;
-          standbyAudio.src = url;
+          deckInfoRef.current[standbyDeck].objectUrl = resolved.isObjectUrl ? resolved.url : null;
+          standbyAudio.loop = resolved.isDemo;
+          standbyAudio.src = resolved.url;
           standbyAudio.volume = 0;
+          standbyAudio.load();
         });
       }
     }
@@ -747,6 +865,9 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         const incomingRatio = Math.max(0, Math.min(1, (2.5 - timeToEnd) / 2.5));
         standbyAudio.volume = Math.max(0, Math.min(1, baseVolume * incomingRatio * 0.75));
         if (standbyAudio.paused) {
+          void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).then(() =>
+            ensureAudioNormalizerActive()
+          );
           void standbyAudio.play().catch(() => {
             // Browser autoplay restriction handled on active deck unlock
           });
@@ -766,14 +887,20 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     bar?.configuration.crossfadeEnabled,
     hasTabConflict,
     clearDeckAudio,
+    resolveLocalAudioSource,
   ]);
 
   const handleUnlockAudio = () => {
     const activeAudio = getDeckEl(activeDeckRef.current);
     if (!activeAudio) return;
-    void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current]).finally(() => {
-      void activeAudio.play().then(() => setNeedsAudioUnlock(false));
-    });
+    void tryAttachAudioNormalizer([audioRefA.current, audioRefB.current])
+      .then(() => ensureAudioNormalizerActive())
+      .finally(() => {
+        void activeAudio.play().then(
+          () => setNeedsAudioUnlock(false),
+          () => setNeedsAudioUnlock(true)
+        );
+      });
   };
 
   const handleCreateOrOpenBar = async (e: React.FormEvent) => {

@@ -93,6 +93,83 @@
   50% { transform: scaleY(1.12); }
 }
 
+.rlm-disc-spin {
+  animation: rlmVinylTurn 14s linear infinite;
+  will-change: transform;
+}
+
+.rlm-disc-paused {
+  animation-play-state: paused;
+}
+
+.rlm-stage-aurora {
+  animation: rlmStageAurora 9s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.rlm-beat-halo {
+  animation: rlmBeatHalo 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.rlm-beat-halo-delayed {
+  animation: rlmBeatHalo 2.6s ease-in-out 1.3s infinite;
+  will-change: transform, opacity;
+}
+
+.rlm-transcript-shimmer {
+  animation: rlmTranscriptShimmer 5.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes rlmStageAurora {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(0.96);
+    opacity: 0.48;
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.06);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(-1%, 2%, 0) scale(1);
+    opacity: 0.56;
+  }
+}
+
+@keyframes rlmBeatHalo {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.09);
+    opacity: 0.18;
+  }
+  100% {
+    transform: scale(0.94);
+    opacity: 0.55;
+  }
+}
+
+@keyframes rlmTranscriptShimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.35;
+  }
+  55% {
+    transform: translate3d(140%, 0, 0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(140%, 0, 0);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -101,7 +178,12 @@
   .rlm-arch-glow,
   .rlm-grooves,
   .rlm-play-btn,
-  .rlm-eq-bar {
+  .rlm-eq-bar,
+  .rlm-disc-spin,
+  .rlm-stage-aurora,
+  .rlm-beat-halo,
+  .rlm-beat-halo-delayed,
+  .rlm-transcript-shimmer {
     animation: none !important;
   }
 

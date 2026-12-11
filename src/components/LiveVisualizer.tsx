@@ -3,7 +3,7 @@ import React, {useEffect, useRef} from 'react';
 interface LiveVisualizerProps {
   isPlaying: boolean;
   barCount?: number;
-  variant?: 'stage' | 'badge' | 'idle';
+  variant?: 'stage' | 'tv' | 'badge' | 'idle';
   className?: string;
 }
 
@@ -22,6 +22,16 @@ const BAR_PRESETS = [
   {speed: 5.1, phase: 2.1, min: 0.28, max: 0.9},
   {speed: 6.0, phase: 0.5, min: 0.22, max: 0.84},
   {speed: 4.5, phase: 1.8, min: 0.24, max: 0.95},
+  {speed: 5.5, phase: 0.3, min: 0.2, max: 0.93},
+  {speed: 4.0, phase: 2.4, min: 0.26, max: 0.99},
+  {speed: 6.2, phase: 1.2, min: 0.22, max: 0.87},
+  {speed: 4.9, phase: 2.7, min: 0.24, max: 0.95},
+  {speed: 5.6, phase: 0.8, min: 0.2, max: 0.91},
+  {speed: 4.4, phase: 2.0, min: 0.28, max: 0.97},
+  {speed: 6.3, phase: 1.4, min: 0.22, max: 0.86},
+  {speed: 4.7, phase: 2.5, min: 0.25, max: 0.94},
+  {speed: 5.2, phase: 0.6, min: 0.2, max: 0.9},
+  {speed: 5.8, phase: 1.7, min: 0.24, max: 0.92},
 ];
 
 /**
@@ -79,10 +89,18 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
       ? 'h-5 gap-1'
       : variant === 'idle'
       ? 'h-8 gap-1.5'
+      : variant === 'tv'
+      ? 'h-14 gap-2 md:h-16 xl:h-20'
       : 'h-12 gap-1.5 sm:h-14';
 
   const barWidth =
-    variant === 'badge' ? 'w-1' : variant === 'idle' ? 'w-1.5' : 'w-1.5 sm:w-2';
+    variant === 'badge'
+      ? 'w-1'
+      : variant === 'idle'
+      ? 'w-1.5'
+      : variant === 'tv'
+      ? 'w-2 md:w-2.5'
+      : 'w-1.5 sm:w-2';
 
   return (
     <div
@@ -96,9 +114,13 @@ export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
             barRefs.current[i] = el;
           }}
           className={`${barWidth} h-full origin-bottom rounded-full ${
-            i % 3 === 0
+            variant === 'tv' ? 'shadow-[0_0_12px_rgba(239,68,68,0.4)] ' : ''
+          }${
+            i % 4 === 0
               ? 'bg-gradient-to-t from-red-600 via-red-500 to-amber-300'
-              : 'bg-gradient-to-t from-red-700 via-red-500 to-rose-300'
+              : i % 2 === 0
+              ? 'bg-gradient-to-t from-red-700 via-red-500 to-rose-300'
+              : 'bg-gradient-to-t from-rose-700 via-red-500 to-amber-200'
           }`}
           style={{transform: 'scaleY(0.25)', willChange: 'transform'}}
         />

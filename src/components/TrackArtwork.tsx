@@ -6,7 +6,7 @@ interface TrackArtworkProps {
   artist?: string;
   genre?: string;
   thumbnailUrl?: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'tv';
   isPlaying?: boolean;
   className?: string;
 }
@@ -83,6 +83,7 @@ const SIZE_CLASSES: Record<NonNullable<TrackArtworkProps['size']>, string> = {
   md: 'h-16 w-16 rounded-xl',
   lg: 'h-24 w-24 rounded-2xl',
   xl: 'h-60 w-60 rounded-2xl lg:h-72 lg:w-72',
+  tv: 'h-[clamp(10rem,22vw,22rem)] w-[clamp(10rem,22vw,22rem)] rounded-3xl',
 };
 
 export const TrackArtwork: React.FC<TrackArtworkProps> = ({
@@ -109,14 +110,31 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
 
   const palette = getPalette(genre, `${title}:${artist}`);
   const monogram = getMonogram(title, artist);
-  const isLarge = size === 'lg' || size === 'xl';
+  const isLarge = size === 'lg' || size === 'xl' || size === 'tv';
 
   return (
     <div
       aria-hidden="true"
       className={`relative flex shrink-0 select-none flex-col items-center justify-center overflow-hidden border bg-gradient-to-br ${palette.bg} ${palette.ring} ${sizeClass} ${className}`}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(239,68,68,0.18),transparent_65%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(239,68,68,0.24),transparent_65%)]" />
+      {isLarge && (
+        <>
+          <div
+            className={`rlm-disc-spin pointer-events-none absolute inset-2 rounded-full border border-white/10 bg-[repeating-radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0px,rgba(255,255,255,0.06)_1px,transparent_1px,transparent_7px)] opacity-60 ${
+              isPlaying ? '' : 'rlm-disc-paused opacity-35'
+            }`}
+          />
+          <div
+            className={`pointer-events-none absolute inset-0 bg-[conic-gradient(from_45deg_at_50%_50%,transparent_0deg,rgba(255,255,255,0.09)_32deg,transparent_68deg,rgba(239,68,68,0.12)_210deg,transparent_255deg)] transition-opacity duration-500 ${
+              isPlaying ? 'opacity-100' : 'opacity-40'
+            }`}
+          />
+          <div
+            className={`pointer-events-none absolute h-[58%] w-[58%] rounded-full border border-red-500/30 bg-black/80 shadow-[0_0_28px_rgba(0,0,0,0.9)]`}
+          />
+        </>
+      )}
       {size === 'sm' ? (
         <span className={`relative font-display text-xs font-extrabold tracking-wider ${palette.accent}`}>
           {monogram}
@@ -133,21 +151,25 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
           )}
         </div>
       ) : (
-        <div className="relative flex flex-col items-center justify-center px-3 text-center">
+        <div className="relative z-10 flex flex-col items-center justify-center px-3 text-center">
           <Disc3
-            className={`${isLarge ? 'h-10 w-10' : 'h-7 w-7'} ${palette.accent} ${
+            className={`${size === 'tv' ? 'h-12 w-12 md:h-14 md:w-14' : 'h-11 w-11'} ${palette.accent} ${
               isPlaying ? 'animate-spin' : ''
             }`}
-            style={isPlaying ? {animationDuration: '8s'} : undefined}
+            style={isPlaying ? {animationDuration: '6s'} : undefined}
           />
           <span
             className={`mt-2 font-display font-extrabold tracking-wider text-white ${
-              size === 'xl' ? 'text-3xl lg:text-4xl' : 'text-lg'
+              size === 'tv'
+                ? 'text-[clamp(2rem,4vw,4rem)]'
+                : size === 'xl'
+                ? 'text-3xl lg:text-4xl'
+                : 'text-lg'
             }`}
           >
             {monogram}
           </span>
-          {genre && size === 'xl' && (
+          {genre && (size === 'xl' || size === 'tv') && (
             <span className="mt-1.5 text-xs font-semibold uppercase tracking-widest text-red-400">
               {genre}
             </span>
