@@ -251,14 +251,21 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
         <section className="grid items-stretch gap-6 lg:grid-cols-12 lg:gap-8">
           <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8 lg:col-span-7">
             <div>
-              <p className="text-xs font-semibold text-red-500">
-                {loadingVenue
-                  ? 'Jukebox connecté'
-                  : primaryBar
-                  ? `${primaryBar.name} · En direct`
-                  : 'Jukebox partagé · Sans application'}
+              <p className="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold text-red-500">
+                {loadingVenue ? (
+                  'Jukebox connecté'
+                ) : primaryBar ? (
+                  <>
+                    <span className="font-script text-2xl font-normal tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl">
+                      {primaryBar.name}
+                    </span>
+                    <span className="text-xs font-semibold text-red-500">· En direct</span>
+                  </>
+                ) : (
+                  'Jukebox partagé · Sans application'
+                )}
               </p>
-              <h1 className="mt-3 max-w-xl font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.6rem] text-balance">
+              <h1 className="mt-2.5 max-w-xl font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl lg:text-[1.75rem] text-balance">
                 Chacun choisit sa musique, à tour de rôle.
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-300 sm:text-base">
@@ -498,8 +505,17 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
         >
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-xl">
-              <p className="text-xs font-semibold text-red-500">
-                {primaryBar ? `En direct · ${primaryBar.name}` : 'Prêt à démarrer'}
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs font-semibold text-red-500">
+                {primaryBar ? (
+                  <>
+                    <span>En direct ·</span>
+                    <span className="font-script text-lg font-normal tracking-wide text-sky-400">
+                      {primaryBar.name}
+                    </span>
+                  </>
+                ) : (
+                  'Prêt à démarrer'
+                )}
               </p>
               <h2 className="mt-1 font-display text-2xl font-bold text-white">
                 {primaryBar

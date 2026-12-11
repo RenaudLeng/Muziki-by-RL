@@ -22,6 +22,10 @@
     text-wrap: balance;
   }
 
+  .font-script {
+    font-family: 'Yellowtail', cursive;
+  }
+
   .font-mono, .tabular-nums {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
