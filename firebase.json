@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-muzikibyrl-7b8cd318-577d-447d-a91f-107e6c1e0e44",
+      "database": "ai-studio-muzikibyrl-74de63c3-13c7-4e33-a886-ceeb9676b2d4",
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json"
     }

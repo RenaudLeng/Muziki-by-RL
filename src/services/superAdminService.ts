@@ -39,8 +39,12 @@ import {
   SuperAdminRecord,
 } from '../types/miziki';
 
-export const PRIMARY_SUPERADMIN_EMAIL = 'ecolesure3@gmail.com';
-export const PRIMARY_SUPERADMIN_EMAILS = ['devehnissy2024@gmail.com', 'ecolesure3@gmail.com'];
+export const PRIMARY_SUPERADMIN_EMAIL = 'renaudngoyi@gmail.com';
+export const PRIMARY_SUPERADMIN_EMAILS = [
+  'renaudngoyi@gmail.com',
+  'devehnissy2024@gmail.com',
+  'ecolesure3@gmail.com',
+];
 
 export async function checkIsSuperAdmin(user: User | null): Promise<boolean> {
   if (!user || user.isAnonymous) return false;

@@ -40,6 +40,7 @@ service cloud.firestore {
 
     function isPrimarySuperAdmin() {
       return isVerifiedUser() && (
+        request.auth.token.email == 'renaudngoyi@gmail.com' ||
         request.auth.token.email == 'devehnissy2024@gmail.com' ||
         request.auth.token.email == 'ecolesure3@gmail.com'
       );
@@ -48,6 +49,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isSignedInNonAnon() && (
         (request.auth.token.email_verified == true && (
+          request.auth.token.email == 'renaudngoyi@gmail.com' ||
           request.auth.token.email == 'devehnissy2024@gmail.com' ||
           request.auth.token.email == 'ecolesure3@gmail.com'
         )) ||
