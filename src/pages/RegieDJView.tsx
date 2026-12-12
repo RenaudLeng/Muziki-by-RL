@@ -263,6 +263,12 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       setIsSuperAdminUser(superAdminOk);
       setStaffLoaded(true);
 
+      if (!superAdminOk && !account?.active && !user.emailVerified) {
+        setOwnerBars([]);
+        setOwnerBarsLoaded(true);
+        return;
+      }
+
       const list: BarDocument[] = [];
       if (account?.active && account.assignedBarSlug) {
         const assigned = await fetchBarBySlug(account.assignedBarSlug);

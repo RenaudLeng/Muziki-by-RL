@@ -656,9 +656,9 @@ service cloud.firestore {
     match /bars/{barId} {
       allow get: if isValidId(barId);
       allow list: if isAuthorizedOperator() && (
+        isSuperAdmin() ||
         resource.data.ownerUid == request.auth.uid ||
-        isAssignedStaffForBar(resource.data.slug) ||
-        isSuperAdmin()
+        isAssignedStaffForBar(resource.data.slug)
       );
       allow create: if isAuthorizedOperator()
         && isValidId(barId)
