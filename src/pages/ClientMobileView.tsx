@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Music2,
   QrCode,
+  ShoppingBag,
   Sparkles,
   Tag,
   Ticket,
@@ -24,12 +25,15 @@ import {
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {LiveBarBadge} from '../components/LiveBarBadge';
+import {ClientBarMenuModal} from '../components/client/ClientBarMenuModal';
 import {ClientLocalCatalogTab} from '../components/client/ClientLocalCatalogTab';
 import {ClientQueueTab} from '../components/client/ClientQueueTab';
+import {ClientQuizCard} from '../components/client/ClientQuizCard';
 import {
   ClientRequestConfirmModal,
   PendingSelectionTrack,
 } from '../components/client/ClientRequestConfirmModal';
+import {ClientSocialLoyaltyCard} from '../components/client/ClientSocialLoyaltyCard';
 import {ClientStatusSidebar} from '../components/client/ClientStatusSidebar';
 import {ClientYouTubeTab} from '../components/client/ClientYouTubeTab';
 import {LoyaltyVipModal} from '../components/client/LoyaltyVipModal';
@@ -63,6 +67,7 @@ import {
   REACTION_META,
   sendLiveReaction,
   voteInBarDuel,
+  voteInBarQuiz,
 } from '../services/venueExtensionsService';
 import {searchYouTubeTracks, YouTubeSearchError} from '../services/youtubeSearch';
 import {
@@ -125,6 +130,12 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
     duel,
     spotlight,
     myDuelVote,
+    menu,
+    quiz,
+    myQuizVote,
+    setMyQuizVote,
+    setRelayQuiz,
+    social,
     syncConnected,
   } = useBarPublicSync(barId, user?.uid || null, authReady, {
     mode: 'client',
@@ -161,7 +172,11 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   const [priorityCode, setPriorityCode] = useState('');
   const [reactionCooldown, setReactionCooldown] = useState(false);
   const [duelVoting, setDuelVoting] = useState(false);
+  const [quizVoting, setQuizVoting] = useState(false);
+  const [dismissedQuizRoundId, setDismissedQuizRoundId] = useState<string | null>(null);
+  const [justSubmittedSocialPrompt, setJustSubmittedSocialPrompt] = useState(false);
   const [promosExpanded, setPromosExpanded] = useState(false);
+  const [showBarMenu, setShowBarMenu] = useState(false);
   const [showLoyaltyModal, setShowLoyaltyModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [includeTableInInvite, setIncludeTableInInvite] = useState(true);
@@ -550,6 +565,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
       });
       setDedication('');
       setPriorityCode('');
+      setJustSubmittedSocialPrompt(true);
       setActionFeedback({type: 'ok', text: `Titre envoyé : « ${track.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -623,6 +639,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
       });
       setDedication('');
       setPriorityCode('');
+      setJustSubmittedSocialPrompt(true);
       setActionFeedback({type: 'ok', text: `Demande envoyée : « ${item.title} ».`});
     } catch (err) {
       setActionFeedback({
@@ -742,6 +759,40 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
       });
     } finally {
       setDuelVoting(false);
+    }
+  };
+
+  const handleVoteQuiz = async (optionIndex: number) => {
+    if (!user || !quiz || !quiz.active || myQuizVote !== null || quizVoting) return;
+    setQuizVoting(true);
+    try {
+      const updated = await voteInBarQuiz({
+        barId,
+        quiz,
+        uid: user.uid,
+        optionIndex,
+        clientName: nickname.trim() || 'Invité',
+        tableLabel: tableLabel.trim(),
+      });
+      setMyQuizVote(optionIndex);
+      setRelayQuiz(updated);
+    } catch (err) {
+      setActionFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Impossible d’enregistrer votre vote.',
+      });
+    } finally {
+      setQuizVoting(false);
+    }
+  };
+
+  const handleUpdateTableLabel = (next: string) => {
+    const clean = next.slice(0, 24);
+    setTableLabel(clean);
+    try {
+      localStorage.setItem(`rl_miziki_table_${barId}`, clean.trim());
+    } catch {
+      // Ignore storage error
     }
   };
 
@@ -1202,7 +1253,30 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           </section>
         )}
 
-        {/* Collapsible Bar Promos, Carte & Waiter Call */}
+        {/* Live Quiz / Blind Test / Audience Poll */}
+        {quiz &&
+          (quiz.active || quiz.revealed) &&
+          dismissedQuizRoundId !== quiz.roundId && (
+            <ClientQuizCard
+              quiz={quiz}
+              myVote={myQuizVote}
+              voting={quizVoting}
+              nowMs={nowMs}
+              onVote={handleVoteQuiz}
+              onDismissFinished={() => setDismissedQuizRoundId(quiz.roundId)}
+            />
+          )}
+
+        {/* Post-Request Google Reviews & Social Loyalty Card */}
+        {justSubmittedSocialPrompt && social?.enabled && (
+          <ClientSocialLoyaltyCard
+            barName={bar.name}
+            social={social}
+            onDismiss={() => setJustSubmittedSocialPrompt(false)}
+          />
+        )}
+
+        {/* Mini-carte du bar, Promos & Commande à table */}
         {(() => {
           const digits = (bar.configuration.whatsappOrderPhone || '').replace(/\D/g, '');
           const normalizedPhone =
@@ -1219,17 +1293,48 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               )}`
             : null;
           const hasPromos = Boolean(promos?.enabled && promos.items.length > 0);
+          const availableMenuCount =
+            menu?.enabled && Array.isArray(menu.items)
+              ? menu.items.filter((item) => item.available !== false).length
+              : 0;
+          const hasMenu = availableMenuCount > 0;
 
-          if (!hasPromos && !whatsappUrl) return null;
+          if (!hasMenu && !hasPromos && !whatsappUrl) return null;
 
-          if (!hasPromos && whatsappUrl) {
-            return (
-              <section className="mb-4">
+          return (
+            <div className="mb-4 space-y-2.5">
+              {hasMenu ? (
+                <button
+                  type="button"
+                  onClick={() => setShowBarMenu(true)}
+                  className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-[#0A0A0C] px-4 py-3 text-left transition-colors hover:border-emerald-400/70 hover:bg-emerald-950/20 cursor-pointer"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+                      <ShoppingBag className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-bold text-white">
+                        {menu?.headline || 'Mini-carte du bar'} & Commander
+                        {tableLabel.trim() ? ` · ${tableLabel.trim()}` : ''}
+                      </span>
+                      <span className="block truncate text-[11px] text-emerald-300/90">
+                        {menu?.happyHourLabel
+                          ? menu.happyHourLabel
+                          : `${availableMenuCount} boissons, chichas & formules`}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-black">
+                    Carte →
+                  </span>
+                </button>
+              ) : !hasPromos && whatsappUrl ? (
                 <a
                   href={whatsappUrl}
                   target="_blank"
-                  rel="noreferrer"
-                  className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#0A0A0C] px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-950/20"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#0A0A0C] px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-950/20"
                 >
                   <span className="flex items-center gap-2">
                     <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -1240,60 +1345,60 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
                   </span>
                   <span className="shrink-0 text-[11px] text-emerald-300">WhatsApp →</span>
                 </a>
-              </section>
-            );
-          }
+              ) : null}
 
-          return (
-            <section className="mb-4 rounded-2xl border border-white/10 bg-[#0A0A0C]">
-              <button
-                type="button"
-                onClick={() => setPromosExpanded((v) => !v)}
-                className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Tag className="h-3.5 w-3.5 text-red-400" />
-                  <span>{promos!.headline}</span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
-                  <span>{promos!.items.length} offres</span>
-                  {promosExpanded ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
-                </span>
-              </button>
-              {promosExpanded && (
-                <div className="divide-y divide-white/10 border-t border-white/10 px-4 py-1">
-                  {promos!.items.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-3 py-2 text-xs"
-                    >
-                      <span className="text-zinc-200">{p.title}</span>
-                      <span className="shrink-0 font-mono font-bold text-red-400">{p.price}</span>
+              {hasPromos && (
+                <section className="rounded-2xl border border-white/10 bg-[#0A0A0C]">
+                  <button
+                    type="button"
+                    onClick={() => setPromosExpanded((v) => !v)}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                      <Tag className="h-3.5 w-3.5 text-red-400" />
+                      <span>{promos!.headline}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                      <span>{promos!.items.length} offres</span>
+                      {promosExpanded ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </span>
+                  </button>
+                  {promosExpanded && (
+                    <div className="divide-y divide-white/10 border-t border-white/10 px-4 py-1">
+                      {promos!.items.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-3 py-2 text-xs"
+                        >
+                          <span className="text-zinc-200">{p.title}</span>
+                          <span className="shrink-0 font-mono font-bold text-red-400">{p.price}</span>
+                        </div>
+                      ))}
+                      {!hasMenu && whatsappUrl && (
+                        <div className="py-2.5">
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/25"
+                          >
+                            <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+                            <span>
+                              Commander / Appeler le serveur
+                              {tableLabel.trim() ? ` (${tableLabel.trim()})` : ''}
+                            </span>
+                          </a>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                  {whatsappUrl && (
-                    <div className="py-2.5">
-                      <a
-                        href={whatsappUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/25"
-                      >
-                        <MessageCircle className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span>
-                          Commander / Appeler le serveur
-                          {tableLabel.trim() ? ` (${tableLabel.trim()})` : ''}
-                        </span>
-                      </a>
-                    </div>
                   )}
-                </div>
+                </section>
               )}
-            </section>
+            </div>
           );
         })()}
 
@@ -1696,10 +1801,23 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
         />
       )}
 
+      {showBarMenu && menu && (
+        <ClientBarMenuModal
+          barName={bar.name}
+          menu={menu}
+          nickname={nickname}
+          tableLabel={tableLabel}
+          whatsappPhoneRaw={bar.configuration.whatsappOrderPhone}
+          onTableLabelChange={handleUpdateTableLabel}
+          onClose={() => setShowBarMenu(false)}
+        />
+      )}
+
       {showLoyaltyModal && loyalty && loyalty.enabled && (
         <LoyaltyVipModal
           barName={bar.name}
           loyalty={loyalty}
+          social={social}
           useLoyaltyPriority={useLoyaltyPriority}
           onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
           onClose={() => setShowLoyaltyModal(false)}

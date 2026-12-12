@@ -1,10 +1,13 @@
 import {Award, CalendarCheck2, CheckCircle2, Disc3, Lock, Ticket, X} from 'lucide-react';
 import React, {useEffect} from 'react';
 import {ClientLoyaltySummary} from '../../services/clientRequestService';
+import {BarSocialExtension} from '../../types/miziki';
+import {ClientSocialLoyaltyCard} from './ClientSocialLoyaltyCard';
 
 interface LoyaltyVipModalProps {
   barName: string;
   loyalty: ClientLoyaltySummary;
+  social?: BarSocialExtension | null;
   useLoyaltyPriority: boolean;
   onToggleUseLoyaltyPriority: (next: boolean) => void;
   onClose: () => void;
@@ -13,6 +16,7 @@ interface LoyaltyVipModalProps {
 export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
   barName,
   loyalty,
+  social,
   useLoyaltyPriority,
   onToggleUseLoyaltyPriority,
   onClose,
@@ -184,6 +188,10 @@ export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
           <span>
             Un code cadeau du comptoir reste aussi utilisable à tout moment.
           </span>
+        </div>
+
+        <div className="mt-4">
+          <ClientSocialLoyaltyCard barName={barName} social={social} compact />
         </div>
 
         <button

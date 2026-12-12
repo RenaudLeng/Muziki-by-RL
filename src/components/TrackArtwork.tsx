@@ -83,7 +83,7 @@ const SIZE_CLASSES: Record<NonNullable<TrackArtworkProps['size']>, string> = {
   md: 'h-16 w-16 rounded-xl',
   lg: 'h-24 w-24 rounded-2xl',
   xl: 'h-60 w-60 rounded-2xl lg:h-72 lg:w-72',
-  tv: 'h-[clamp(10rem,22vw,22rem)] w-[clamp(10rem,22vw,22rem)] rounded-3xl',
+  tv: 'h-40 w-40 rounded-3xl md:h-48 md:w-48 lg:h-60 lg:w-60 xl:h-72 xl:w-72',
 };
 
 export const TrackArtwork: React.FC<TrackArtworkProps> = ({
@@ -161,7 +161,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
           <span
             className={`mt-2 font-display font-extrabold tracking-wider text-white ${
               size === 'tv'
-                ? 'text-[clamp(2rem,4vw,4rem)]'
+                ? 'text-3xl md:text-4xl lg:text-5xl xl:text-6xl'
                 : size === 'xl'
                 ? 'text-3xl lg:text-4xl'
                 : 'text-lg'

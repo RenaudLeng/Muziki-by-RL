@@ -14,17 +14,17 @@ export interface TvDedicationTranscriptProps {
 }
 
 const FONT_SIZE_BY_VARIANT: Record<NonNullable<TvDedicationTranscriptProps['variant']>, string> = {
-  stage: 'text-[clamp(1.65rem,2.85vw,3.35rem)] leading-[1.16]',
-  youtube: 'text-[clamp(1.3rem,2.05vw,2.45rem)] leading-[1.2]',
-  hero: 'text-[clamp(2.1rem,4vw,4.35rem)] leading-[1.15]',
-  sandbox: 'text-[clamp(1.3rem,2.2vw,2rem)] leading-[1.22]',
+  stage: 'text-2xl md:text-3xl lg:text-4xl xl:text-5xl leading-tight',
+  youtube: 'text-lg md:text-2xl xl:text-3xl leading-snug',
+  hero: 'text-3xl md:text-5xl xl:text-6xl leading-tight',
+  sandbox: 'text-lg md:text-2xl xl:text-3xl leading-snug',
 };
 
 const MAX_HEIGHT_BY_VARIANT: Record<NonNullable<TvDedicationTranscriptProps['variant']>, string> = {
-  stage: 'max-h-[clamp(8.5rem,25dvh,15.5rem)]',
-  youtube: 'max-h-[clamp(7rem,20dvh,12.5rem)]',
-  hero: 'max-h-[clamp(11rem,38dvh,24rem)]',
-  sandbox: 'max-h-[11rem]',
+  stage: 'max-h-36 md:max-h-44 xl:max-h-56',
+  youtube: 'max-h-28 md:max-h-36 xl:max-h-48',
+  hero: 'max-h-48 md:max-h-72 xl:max-h-96',
+  sandbox: 'max-h-44',
 };
 
 export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = React.memo(

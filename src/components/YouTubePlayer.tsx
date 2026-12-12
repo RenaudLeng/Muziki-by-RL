@@ -301,14 +301,19 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
 
   return (
     <div className={`relative overflow-hidden rounded-xl border border-white/10 bg-black ${className}`}>
-      <div ref={containerRef} className="h-full w-full" />
+      <div className="relative h-0 w-full" style={{paddingBottom: '56.25%'}}>
+        <div
+          ref={containerRef}
+          className="absolute top-0 right-0 bottom-0 left-0 h-full w-full"
+        />
+      </div>
 
       {needsUserUnmute && !embedError && (
         <div
-          className={`absolute inset-x-0 z-20 flex justify-center p-4 ${
+          className={`absolute left-0 right-0 z-20 flex justify-center p-4 ${
             mutedFallbackPlaying
               ? 'bottom-3 bg-gradient-to-t from-black/80 via-black/35 to-transparent'
-              : 'inset-y-0 items-center bg-black/70 backdrop-blur-sm'
+              : 'top-0 bottom-0 items-center bg-black/70 backdrop-blur-sm'
           }`}
         >
           <button
@@ -327,7 +332,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
       )}
 
       {embedError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0A0A0C]/95 p-6 text-center">
+        <div className="absolute top-0 right-0 bottom-0 left-0 flex flex-col items-center justify-center gap-3 bg-[#0A0A0C]/95 p-6 text-center">
           <AlertCircle className="h-8 w-8 text-red-500" />
           <p className="text-sm font-medium text-white">{embedError}</p>
           <a

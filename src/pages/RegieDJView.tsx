@@ -83,6 +83,7 @@ import {
   playDjNewRequestBeep,
   saveBarLogo,
   saveBarTvTheme,
+  sendDjHeartbeat,
   setDjBeepEnabled,
   setTvShowDedications,
 } from '../services/venueExtensionsService';
@@ -151,6 +152,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     barLogoUrl,
     setBarLogoUrl,
     priorityPasses,
+    menu,
+    setRelayMenu,
+    quiz,
+    setRelayQuiz,
+    social,
+    setRelaySocial,
+    tvBackup,
+    setRelayTvBackup,
     syncConnected,
   } = useBarRegieSync(
     barId,
@@ -357,6 +366,16 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       presenceChannel.removeEventListener('message', onPresenceMsg);
       presenceChannel.close();
     };
+  }, [barId, hasBarAccess, hasTabConflict]);
+
+  // Send lightweight DJ heartbeat to live relay + BroadcastChannel (zero Firestore writes)
+  useEffect(() => {
+    if (!barId || !hasBarAccess || hasTabConflict) return;
+    void sendDjHeartbeat(barId);
+    const id = window.setInterval(() => {
+      void sendDjHeartbeat(barId);
+    }, 15_000);
+    return () => window.clearInterval(id);
   }, [barId, hasBarAccess, hasTabConflict]);
 
   useEffect(() => {
@@ -2072,6 +2091,14 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               tvTheme={tvTheme}
               onChangeTvTheme={handleChangeTvTheme}
               priorityPasses={priorityPasses}
+              menu={menu}
+              onMenuUpdated={(nextMenu) => setRelayMenu(nextMenu)}
+              quiz={quiz}
+              onQuizUpdated={(nextQuiz) => setRelayQuiz(nextQuiz)}
+              social={social}
+              onSocialUpdated={(nextSocial) => setRelaySocial(nextSocial)}
+              tvBackup={tvBackup}
+              onTvBackupUpdated={(nextTvBackup) => setRelayTvBackup(nextTvBackup)}
             />
           )}
 
@@ -2148,7 +2175,12 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       </nav>
 
       {showQR && bar && (
-        <QRCodeModal barId={barId} barName={bar.name} onClose={() => setShowQR(false)} />
+        <QRCodeModal
+          barId={barId}
+          barName={bar.name}
+          barLogoUrl={barLogoUrl}
+          onClose={() => setShowQR(false)}
+        />
       )}
 
       {showTvModal && bar && (

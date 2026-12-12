@@ -757,7 +757,7 @@
         },
         "extType": {
           "type": "string",
-          "enum": ["promos", "duel", "schedule", "spotlight", "branding"]
+          "enum": ["promos", "duel", "schedule", "spotlight", "branding", "menu", "quiz", "social", "tv_backup"]
         },
         "enabled": {
           "type": "boolean"
@@ -766,12 +766,41 @@
           "type": "string",
           "maxLength": 80
         },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "happyHourLabel": {
+          "type": "string",
+          "maxLength": 64
+        },
         "items": {
           "type": "array"
         },
         "roundId": {
           "type": "string",
           "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["quiz", "poll"]
+        },
+        "options": {
+          "type": "array"
+        },
+        "correctIndex": {
+          "type": "number"
+        },
+        "revealed": {
+          "type": "boolean"
+        },
+        "rewardLabel": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "winnerTable": {
+          "type": "string",
+          "maxLength": 40
         },
         "spotlightId": {
           "type": "string",
@@ -794,7 +823,7 @@
         },
         "question": {
           "type": "string",
-          "maxLength": 80
+          "maxLength": 120
         },
         "optionA": {
           "type": "object"
@@ -820,6 +849,28 @@
         "logoUrl": {
           "type": "string",
           "maxLength": 65536
+        },
+        "googleReviewUrl": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "instagramUrl": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "tiktokUrl": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "facebookUrl": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "inactivitySec": {
+          "type": "number"
+        },
+        "playlist": {
+          "type": "array"
         },
         "updatedAt": {
           "type": "string",
@@ -858,6 +909,44 @@
         }
       },
       "required": ["barId", "roundId", "uid", "choice", "createdAt"]
+    },
+    "QuizVote": {
+      "title": "QuizVote",
+      "description": "Single vote record per user per active TV quiz or poll round.",
+      "type": "object",
+      "properties": {
+        "barId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roundId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionIndex": {
+          "type": "number"
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tableLabel": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["barId", "roundId", "uid", "optionIndex", "createdAt"]
     },
     "PriorityPass": {
       "title": "PriorityPass",
@@ -1007,11 +1096,15 @@
     },
     "/bars/{barId}/extensions/{extId}": {
       "schema": { "$ref": "#/entities/BarExtension" },
-      "description": "Extensible venue configuration modules (promos, duel, schedule)."
+      "description": "Extensible venue configuration modules (promos, duel, schedule, spotlight, branding, menu, quiz, social, tv_backup)."
     },
     "/bars/{barId}/duelVotes/{voteId}": {
       "schema": { "$ref": "#/entities/DuelVote" },
       "description": "Atomic per-user vote record for active song duels."
+    },
+    "/bars/{barId}/quizVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/QuizVote" },
+      "description": "Atomic per-user vote record for active TV quiz or poll rounds."
     },
     "/bars/{barId}/priorityPasses/{passId}": {
       "schema": { "$ref": "#/entities/PriorityPass" },

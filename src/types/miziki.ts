@@ -392,3 +392,96 @@ export interface TvPairingDocument {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type BarMenuCategory = 'Boissons' | 'Cocktails' | 'Chichas' | 'Tapas & Grill' | 'Happy Hour';
+
+export interface BarMenuItem {
+  id: string;
+  category: BarMenuCategory;
+  title: string;
+  priceLabel: string;
+  priceNum: number;
+  note?: string;
+  available: boolean;
+}
+
+export interface BarMenuExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'menu';
+  enabled: boolean;
+  headline: string;
+  currency: string;
+  happyHourLabel?: string;
+  items: BarMenuItem[];
+  updatedAt?: unknown;
+}
+
+export type QuizMode = 'quiz' | 'poll';
+
+export interface BarQuizOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface BarQuizExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'quiz';
+  roundId: string;
+  active: boolean;
+  mode: QuizMode;
+  question: string;
+  options: BarQuizOption[];
+  correctIndex?: number | null;
+  revealed: boolean;
+  rewardLabel?: string;
+  winnerTable?: string;
+  endsAtMs: number;
+  updatedAt?: unknown;
+}
+
+export interface QuizVoteDocument {
+  id: string;
+  barId: string;
+  roundId: string;
+  uid: string;
+  optionIndex: number;
+  clientName?: string;
+  tableLabel?: string;
+  createdAt?: unknown;
+}
+
+export interface BarSocialExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'social';
+  enabled: boolean;
+  headline: string;
+  googleReviewUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
+  updatedAt?: unknown;
+}
+
+export interface TvBackupPlaylistItem {
+  id: string;
+  title: string;
+  artist: string;
+  youtubeVideoId: string;
+  durationSec?: number;
+}
+
+export interface BarTvBackupExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'tv_backup';
+  enabled: boolean;
+  inactivitySec: number;
+  message: string;
+  playlist: TvBackupPlaylistItem[];
+  updatedAt?: unknown;
+}
+

@@ -19,7 +19,7 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
 }) => {
   const nameClass =
     size === 'tv'
-      ? 'font-script text-[clamp(1.65rem,2.7vw,2.85rem)] leading-none tracking-wide text-sky-400 drop-shadow-[0_0_14px_rgba(56,189,248,0.5)]'
+      ? 'font-script text-2xl leading-none tracking-wide text-sky-400 drop-shadow-[0_0_14px_rgba(56,189,248,0.5)] md:text-3xl xl:text-4xl'
       : size === 'md'
       ? 'font-script text-2xl leading-none tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl'
       : 'font-script text-xl leading-none tracking-wide text-sky-400 drop-shadow-[0_0_10px_rgba(56,189,248,0.45)] sm:text-2xl';
@@ -30,7 +30,7 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
     <div className={`flex min-w-0 items-center ${className}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-          <span className={`truncate font-normal ${nameClass}`}>{barName}</span>
+          <span className={`max-w-full truncate font-normal ${nameClass}`}>{barName}</span>
 
           {isLive ? (
             <span

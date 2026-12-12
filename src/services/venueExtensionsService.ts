@@ -12,11 +12,18 @@ import {
   BarBrandingExtension,
   BarConfiguration,
   BarDuelExtension,
+  BarMenuCategory,
+  BarMenuExtension,
+  BarMenuItem,
   BarPromoItem,
   BarPromosExtension,
+  BarQuizExtension,
+  BarQuizOption,
   BarScheduleExtension,
+  BarSocialExtension,
   BarSpotlightExtension,
   BarStatisticsDocument,
+  BarTvBackupExtension,
   CurrentTrackState,
   DuelTrackOption,
   EveningSummaryReport,
@@ -24,7 +31,9 @@ import {
   LiveReactionKind,
   PriorityPassDocument,
   QueueItemDocument,
+  QuizMode,
   SpotlightKind,
+  TvBackupPlaylistItem,
   TvThemeId,
 } from '../types/miziki';
 
@@ -893,6 +902,11 @@ export async function fetchVenueLiveState(barId: string): Promise<{
   tvTheme?: TvThemeId;
   barLogoUrl?: string;
   spotlight?: BarSpotlightExtension | null;
+  menu?: BarMenuExtension | null;
+  quiz?: BarQuizExtension | null;
+  social?: BarSocialExtension | null;
+  tvBackup?: BarTvBackupExtension | null;
+  djHeartbeatMs?: number;
 } | null> {
   try {
     const resp = await fetch(`/api/venue-live/${encodeURIComponent(barId)}`);
@@ -901,10 +915,623 @@ export async function fetchVenueLiveState(barId: string): Promise<{
       tvTheme?: TvThemeId;
       barLogoUrl?: string;
       spotlight?: BarSpotlightExtension | null;
+      menu?: BarMenuExtension | null;
+      quiz?: BarQuizExtension | null;
+      social?: BarSocialExtension | null;
+      tvBackup?: BarTvBackupExtension | null;
+      djHeartbeatMs?: number;
     };
     return data;
   } catch {
     return null;
+  }
+}
+
+export const MENU_CATEGORIES: BarMenuCategory[] = [
+  'Boissons',
+  'Cocktails',
+  'Chichas',
+  'Tapas & Grill',
+  'Happy Hour',
+];
+
+export const DEFAULT_MENU_ITEMS: BarMenuItem[] = [
+  {
+    id: 'menu_1',
+    category: 'Boissons',
+    title: 'Bière fraîche locale (33cl)',
+    priceLabel: '1 500 FCFA',
+    priceNum: 1500,
+    note: 'Servie glacée',
+    available: true,
+  },
+  {
+    id: 'menu_2',
+    category: 'Cocktails',
+    title: 'Mojito Passion Maison',
+    priceLabel: '4 500 FCFA',
+    priceNum: 4500,
+    note: 'Rhum, menthe fraîche, fruit de la passion',
+    available: true,
+  },
+  {
+    id: 'menu_3',
+    category: 'Chichas',
+    title: 'Chicha Pomme / Menthe',
+    priceLabel: '6 000 FCFA',
+    priceNum: 6000,
+    note: 'Charbon naturel inclus',
+    available: true,
+  },
+  {
+    id: 'menu_4',
+    category: 'Tapas & Grill',
+    title: 'Assiette Brochettes & Alloco',
+    priceLabel: '5 000 FCFA',
+    priceNum: 5000,
+    note: 'Sauce piment maison',
+    available: true,
+  },
+  {
+    id: 'menu_5',
+    category: 'Happy Hour',
+    title: 'Seau de 5 bières + Cacahuètes',
+    priceLabel: '6 500 FCFA',
+    priceNum: 6500,
+    note: 'Idéal à partager en table',
+    available: true,
+  },
+];
+
+const MENU_STORAGE_PREFIX = 'rl_miziki_menu_';
+const QUIZ_STORAGE_PREFIX = 'rl_miziki_quiz_';
+const MY_QUIZ_VOTE_PREFIX = 'rl_miziki_my_quiz_vote_';
+const SOCIAL_STORAGE_PREFIX = 'rl_miziki_social_';
+const TV_BACKUP_STORAGE_PREFIX = 'rl_miziki_tv_backup_';
+
+export function normalizeVenueExternalUrl(raw: string | undefined | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return '';
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString().slice(0, 320);
+  } catch {
+    return '';
+  }
+}
+
+export function extractYouTubeVideoId(raw: string | undefined | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    if (parsed.hostname.includes('youtu.be')) {
+      const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      if (/^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+    }
+    const vParam = parsed.searchParams.get('v');
+    if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts' || p === 'live');
+    if (embedIdx >= 0 && parts[embedIdx + 1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[embedIdx + 1])) {
+      return parts[embedIdx + 1];
+    }
+  } catch {
+    // Fallback regex
+  }
+  const match = trimmed.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([a-zA-Z0-9_-]{11})/);
+  return match ? match[1] : '';
+}
+
+export function loadLocalBarMenu(barId: string): BarMenuExtension | null {
+  if (!barId) return null;
+  try {
+    const raw = localStorage.getItem(`${MENU_STORAGE_PREFIX}${barId}`);
+    return raw ? (JSON.parse(raw) as BarMenuExtension) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBarMenu(params: {
+  barId: string;
+  ownerUid: string;
+  enabled: boolean;
+  headline: string;
+  currency: string;
+  happyHourLabel?: string;
+  items: BarMenuItem[];
+}): Promise<{menu: BarMenuExtension; syncedRemote: boolean}> {
+  const cleanCurrency = (params.currency || 'FCFA').trim().slice(0, 12) || 'FCFA';
+  const cleanItems: BarMenuItem[] = params.items
+    .filter((item) => item.title.trim())
+    .slice(0, 30)
+    .map((item, idx) => {
+      const numericPrice = Math.max(0, Math.round(Number(item.priceNum) || 0));
+      const formattedPrice =
+        numericPrice > 0
+          ? `${numericPrice.toLocaleString('fr-FR')} ${cleanCurrency}`
+          : (item.priceLabel || 'Offert').trim().slice(0, 32);
+      const category = MENU_CATEGORIES.includes(item.category) ? item.category : 'Boissons';
+      const cleanNote = (item.note || '').trim().slice(0, 80);
+      return {
+        id: (item.id || `item_${idx + 1}`).slice(0, 32),
+        category,
+        title: item.title.trim().slice(0, 56),
+        priceNum: numericPrice,
+        priceLabel: (item.priceLabel || formattedPrice).trim().slice(0, 32),
+        ...(cleanNote ? {note: cleanNote} : {}),
+        available: item.available !== false,
+      };
+    });
+
+  const cleanHappyHour = (params.happyHourLabel || '').trim().slice(0, 64);
+  const relayPayload: BarMenuExtension = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    extType: 'menu',
+    enabled: Boolean(params.enabled),
+    headline: params.headline.trim().slice(0, 80) || 'Mini-carte du bar',
+    currency: cleanCurrency,
+    ...(cleanHappyHour ? {happyHourLabel: cleanHappyHour} : {}),
+    items: cleanItems,
+  };
+
+  try {
+    localStorage.setItem(`${MENU_STORAGE_PREFIX}${params.barId}`, JSON.stringify(relayPayload));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  broadcastVenueLive(params.barId, {type: 'menu', menu: relayPayload});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({menu: relayPayload}),
+    });
+  } catch {
+    // Non-blocking relay fallback
+  }
+
+  let syncedRemote = false;
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'menu'), {
+      ...relayPayload,
+      updatedAt: serverTimestamp(),
+    });
+    syncedRemote = true;
+  } catch {
+    // Non-blocking until Firestore rules are redeployed
+  }
+
+  return {menu: relayPayload, syncedRemote};
+}
+
+export function loadLocalBarQuiz(barId: string): BarQuizExtension | null {
+  if (!barId) return null;
+  try {
+    const raw = localStorage.getItem(`${QUIZ_STORAGE_PREFIX}${barId}`);
+    return raw ? (JSON.parse(raw) as BarQuizExtension) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getLocalMyQuizVote(barId: string, roundId: string): number | null {
+  if (!barId || !roundId) return null;
+  try {
+    const raw = localStorage.getItem(`${MY_QUIZ_VOTE_PREFIX}${barId}_${roundId}`);
+    if (raw === null) return null;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 3 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalMyQuizVote(barId: string, roundId: string, optionIndex: number): void {
+  if (!barId || !roundId) return;
+  try {
+    localStorage.setItem(`${MY_QUIZ_VOTE_PREFIX}${barId}_${roundId}`, String(optionIndex));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export async function launchBarQuiz(params: {
+  barId: string;
+  ownerUid: string;
+  mode: QuizMode;
+  question: string;
+  options: string[];
+  correctIndex?: number | null;
+  rewardLabel?: string;
+  durationSec?: number;
+}): Promise<{quiz: BarQuizExtension; syncedRemote: boolean}> {
+  const roundId = `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const duration = Math.max(30, Math.min(300, Math.round(params.durationSec || 75)));
+  const cleanOptions: BarQuizOption[] = params.options
+    .map((label) => label.trim().slice(0, 48))
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((label, idx) => ({
+      id: `opt_${idx}`,
+      label,
+      votes: 0,
+    }));
+
+  if (cleanOptions.length < 2) {
+    throw new Error('Ajoutez au moins 2 choix de réponse pour lancer le jeu.');
+  }
+
+  const validCorrectIndex =
+    params.mode === 'quiz' &&
+    typeof params.correctIndex === 'number' &&
+    params.correctIndex >= 0 &&
+    params.correctIndex < cleanOptions.length
+      ? params.correctIndex
+      : null;
+
+  const cleanReward = (params.rewardLabel || '').trim().slice(0, 64);
+
+  const relayPayload: BarQuizExtension = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    extType: 'quiz',
+    roundId,
+    active: true,
+    mode: params.mode,
+    question:
+      params.question.trim().slice(0, 120) ||
+      (params.mode === 'quiz' ? 'Blind Test express !' : 'Sondage de la salle'),
+    options: cleanOptions,
+    correctIndex: validCorrectIndex,
+    revealed: false,
+    ...(cleanReward ? {rewardLabel: cleanReward} : {}),
+    endsAtMs: Date.now() + duration * 1000,
+  };
+
+  try {
+    localStorage.setItem(`${QUIZ_STORAGE_PREFIX}${params.barId}`, JSON.stringify(relayPayload));
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(params.barId, {type: 'quiz', quiz: relayPayload});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({quiz: relayPayload}),
+    });
+  } catch {
+    // Non-blocking relay fallback
+  }
+
+  let syncedRemote = false;
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'quiz'), {
+      ...relayPayload,
+      updatedAt: serverTimestamp(),
+    });
+    syncedRemote = true;
+  } catch {
+    // Non-blocking until Firestore rules are redeployed
+  }
+
+  return {quiz: relayPayload, syncedRemote};
+}
+
+export async function voteInBarQuiz(params: {
+  barId: string;
+  quiz: BarQuizExtension;
+  uid: string;
+  optionIndex: number;
+  clientName?: string;
+  tableLabel?: string;
+}): Promise<BarQuizExtension> {
+  if (params.optionIndex < 0 || params.optionIndex >= params.quiz.options.length) {
+    throw new Error('Option de vote invalide.');
+  }
+
+  setLocalMyQuizVote(params.barId, params.quiz.roundId, params.optionIndex);
+
+  let nextQuiz: BarQuizExtension = {
+    ...params.quiz,
+    options: params.quiz.options.map((opt, idx) =>
+      idx === params.optionIndex ? {...opt, votes: (opt.votes || 0) + 1} : opt
+    ),
+  };
+
+  try {
+    const resp = await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}/quiz-vote`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        roundId: params.quiz.roundId,
+        uid: params.uid,
+        optionIndex: params.optionIndex,
+        clientName: (params.clientName || '').trim().slice(0, 40),
+        tableLabel: (params.tableLabel || '').trim().slice(0, 24),
+      }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as {quiz?: BarQuizExtension};
+      if (data.quiz) {
+        nextQuiz = data.quiz;
+      }
+    }
+  } catch {
+    // Non-blocking relay fallback
+  }
+
+  try {
+    localStorage.setItem(`${QUIZ_STORAGE_PREFIX}${params.barId}`, JSON.stringify(nextQuiz));
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(params.barId, {type: 'quiz', quiz: nextQuiz});
+
+  try {
+    const voteId = `${params.quiz.roundId}_${params.uid}`;
+    const voteRef = doc(db, 'bars', params.barId, 'quizVotes', voteId);
+    const quizRef = doc(db, 'bars', params.barId, 'extensions', 'quiz');
+    const batch = writeBatch(db);
+    const cleanName = (params.clientName || '').trim().slice(0, 40);
+    const cleanTable = (params.tableLabel || '').trim().slice(0, 24);
+    batch.set(voteRef, {
+      barId: params.barId,
+      roundId: params.quiz.roundId,
+      uid: params.uid,
+      optionIndex: params.optionIndex,
+      ...(cleanName ? {clientName: cleanName} : {}),
+      ...(cleanTable ? {tableLabel: cleanTable} : {}),
+      createdAt: serverTimestamp(),
+    });
+    batch.update(quizRef, {
+      options: params.quiz.options.map((opt, idx) =>
+        idx === params.optionIndex ? {...opt, votes: (opt.votes || 0) + 1} : opt
+      ),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch {
+    // Non-blocking fallback when rules haven't been redeployed yet
+  }
+
+  return nextQuiz;
+}
+
+export async function revealBarQuiz(params: {
+  barId: string;
+  quiz: BarQuizExtension;
+  winnerTable?: string;
+  closeVoting?: boolean;
+}): Promise<BarQuizExtension> {
+  const cleanWinnerTable = (params.winnerTable || '').trim().slice(0, 40);
+  const nextQuiz: BarQuizExtension = {
+    ...params.quiz,
+    active: params.closeVoting ? false : params.quiz.active,
+    revealed: true,
+    ...(cleanWinnerTable ? {winnerTable: cleanWinnerTable} : {}),
+  };
+
+  try {
+    localStorage.setItem(`${QUIZ_STORAGE_PREFIX}${params.barId}`, JSON.stringify(nextQuiz));
+  } catch {
+    // Ignore
+  }
+  broadcastVenueLive(params.barId, {type: 'quiz', quiz: nextQuiz});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({quiz: nextQuiz}),
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'quiz'), {
+      ...nextQuiz,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  return nextQuiz;
+}
+
+export async function clearBarQuiz(barId: string): Promise<void> {
+  try {
+    localStorage.removeItem(`${QUIZ_STORAGE_PREFIX}${barId}`);
+  } catch {
+    // Ignore
+  }
+  broadcastVenueLive(barId, {type: 'quiz', quiz: null});
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({quiz: null}),
+    });
+  } catch {
+    // Non-blocking
+  }
+  try {
+    await deleteDoc(doc(db, 'bars', barId, 'extensions', 'quiz'));
+  } catch {
+    // Non-blocking
+  }
+}
+
+export function loadLocalBarSocial(barId: string): BarSocialExtension | null {
+  if (!barId) return null;
+  try {
+    const raw = localStorage.getItem(`${SOCIAL_STORAGE_PREFIX}${barId}`);
+    return raw ? (JSON.parse(raw) as BarSocialExtension) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBarSocial(params: {
+  barId: string;
+  ownerUid: string;
+  enabled: boolean;
+  headline: string;
+  googleReviewUrl?: string;
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
+}): Promise<{social: BarSocialExtension; syncedRemote: boolean}> {
+  const googleReviewUrl = normalizeVenueExternalUrl(params.googleReviewUrl);
+  const instagramUrl = normalizeVenueExternalUrl(params.instagramUrl);
+  const tiktokUrl = normalizeVenueExternalUrl(params.tiktokUrl);
+  const facebookUrl = normalizeVenueExternalUrl(params.facebookUrl);
+
+  const relayPayload: BarSocialExtension = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    extType: 'social',
+    enabled: Boolean(params.enabled),
+    headline: params.headline.trim().slice(0, 80) || 'Vous passez une bonne soirée ?',
+    ...(googleReviewUrl ? {googleReviewUrl} : {}),
+    ...(instagramUrl ? {instagramUrl} : {}),
+    ...(tiktokUrl ? {tiktokUrl} : {}),
+    ...(facebookUrl ? {facebookUrl} : {}),
+  };
+
+  try {
+    localStorage.setItem(`${SOCIAL_STORAGE_PREFIX}${params.barId}`, JSON.stringify(relayPayload));
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(params.barId, {type: 'social', social: relayPayload});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({social: relayPayload}),
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  let syncedRemote = false;
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'social'), {
+      ...relayPayload,
+      updatedAt: serverTimestamp(),
+    });
+    syncedRemote = true;
+  } catch {
+    // Non-blocking until Firestore rules are redeployed
+  }
+
+  return {social: relayPayload, syncedRemote};
+}
+
+export function loadLocalBarTvBackup(barId: string): BarTvBackupExtension | null {
+  if (!barId) return null;
+  try {
+    const raw = localStorage.getItem(`${TV_BACKUP_STORAGE_PREFIX}${barId}`);
+    return raw ? (JSON.parse(raw) as BarTvBackupExtension) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBarTvBackup(params: {
+  barId: string;
+  ownerUid: string;
+  enabled: boolean;
+  inactivitySec: number;
+  message: string;
+  playlist: TvBackupPlaylistItem[];
+}): Promise<{tvBackup: BarTvBackupExtension; syncedRemote: boolean}> {
+  const cleanPlaylist: TvBackupPlaylistItem[] = params.playlist
+    .map((item, idx) => {
+      const videoId = extractYouTubeVideoId(item.youtubeVideoId);
+      if (!videoId) return null;
+      return {
+        id: (item.id || `bk_${idx + 1}`).slice(0, 32),
+        title: item.title.trim().slice(0, 120) || 'Sélection secours',
+        artist: item.artist.trim().slice(0, 80) || 'Ambiance continue',
+        youtubeVideoId: videoId,
+        ...(item.durationSec && item.durationSec > 0
+          ? {durationSec: Math.min(7200, Math.round(item.durationSec))}
+          : {}),
+      };
+    })
+    .filter((item): item is TvBackupPlaylistItem => Boolean(item))
+    .slice(0, 12);
+
+  const relayPayload: BarTvBackupExtension = {
+    barId: params.barId,
+    ownerUid: params.ownerUid,
+    extType: 'tv_backup',
+    enabled: Boolean(params.enabled),
+    inactivitySec: Math.max(20, Math.min(300, Math.round(params.inactivitySec || 45))),
+    message:
+      params.message.trim().slice(0, 160) ||
+      'Mode Secours TV actif · La sélection continue automatiquement',
+    playlist: cleanPlaylist,
+  };
+
+  try {
+    localStorage.setItem(`${TV_BACKUP_STORAGE_PREFIX}${params.barId}`, JSON.stringify(relayPayload));
+  } catch {
+    // Ignore storage error
+  }
+  broadcastVenueLive(params.barId, {type: 'tvBackup', tvBackup: relayPayload});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tvBackup: relayPayload}),
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  let syncedRemote = false;
+  try {
+    await setDoc(doc(db, 'bars', params.barId, 'extensions', 'tv_backup'), {
+      ...relayPayload,
+      updatedAt: serverTimestamp(),
+    });
+    syncedRemote = true;
+  } catch {
+    // Non-blocking until Firestore rules are redeployed
+  }
+
+  return {tvBackup: relayPayload, syncedRemote};
+}
+
+export async function sendDjHeartbeat(barId: string): Promise<void> {
+  if (!barId) return;
+  const now = Date.now();
+  broadcastVenueLive(barId, {type: 'djHeartbeat', djHeartbeatMs: now});
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({djHeartbeatMs: now}),
+    });
+  } catch {
+    // Non-blocking heartbeat relay
   }
 }
 

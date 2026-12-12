@@ -138,6 +138,12 @@ interface VenueLiveStateEntry {
   tvTheme?: ServerTvThemeId;
   barLogoUrl?: string;
   spotlight?: VenueSpotlightPayload | null;
+  menu?: Record<string, unknown> | null;
+  quiz?: Record<string, unknown> | null;
+  social?: Record<string, unknown> | null;
+  tvBackup?: Record<string, unknown> | null;
+  djHeartbeatMs?: number;
+  quizVoters?: Map<string, {optionIndex: number; tableLabel?: string; clientName?: string}>;
   updatedAtMs: number;
 }
 
@@ -369,7 +375,17 @@ async function startServer() {
     }
     const existing = venueLiveStateStore.get(barId);
     if (!existing) {
-      res.json({tvTheme: 'crimson', barLogoUrl: '', spotlight: null, updatedAtMs: Date.now()});
+      res.json({
+        tvTheme: 'crimson',
+        barLogoUrl: '',
+        spotlight: null,
+        menu: null,
+        quiz: null,
+        social: null,
+        tvBackup: null,
+        djHeartbeatMs: 0,
+        updatedAtMs: Date.now(),
+      });
       return;
     }
     const now = Date.now();
@@ -381,6 +397,11 @@ async function startServer() {
       tvTheme: existing.tvTheme || 'crimson',
       barLogoUrl: existing.barLogoUrl || '',
       spotlight: existing.spotlight || null,
+      menu: existing.menu ?? null,
+      quiz: existing.quiz ?? null,
+      social: existing.social ?? null,
+      tvBackup: existing.tvBackup ?? null,
+      djHeartbeatMs: existing.djHeartbeatMs || 0,
       updatedAtMs: existing.updatedAtMs,
     });
   });
@@ -395,6 +416,11 @@ async function startServer() {
       tvTheme?: unknown;
       barLogoUrl?: unknown;
       spotlight?: unknown;
+      menu?: unknown;
+      quiz?: unknown;
+      social?: unknown;
+      tvBackup?: unknown;
+      djHeartbeatMs?: unknown;
     };
     const prev = venueLiveStateStore.get(barId) || {updatedAtMs: Date.now()};
     const next: VenueLiveStateEntry = {
@@ -446,6 +472,42 @@ async function startServer() {
       }
     }
 
+    if (body.menu === null) {
+      next.menu = null;
+    } else if (body.menu && typeof body.menu === 'object') {
+      next.menu = body.menu as Record<string, unknown>;
+    }
+
+    if (body.quiz === null) {
+      next.quiz = null;
+      next.quizVoters = new Map();
+    } else if (body.quiz && typeof body.quiz === 'object') {
+      const q = body.quiz as Record<string, unknown>;
+      const prevRoundId =
+        prev.quiz && typeof prev.quiz.roundId === 'string' ? prev.quiz.roundId : '';
+      const nextRoundId = typeof q.roundId === 'string' ? q.roundId : '';
+      if (nextRoundId && nextRoundId !== prevRoundId) {
+        next.quizVoters = new Map();
+      }
+      next.quiz = q;
+    }
+
+    if (body.social === null) {
+      next.social = null;
+    } else if (body.social && typeof body.social === 'object') {
+      next.social = body.social as Record<string, unknown>;
+    }
+
+    if (body.tvBackup === null) {
+      next.tvBackup = null;
+    } else if (body.tvBackup && typeof body.tvBackup === 'object') {
+      next.tvBackup = body.tvBackup as Record<string, unknown>;
+    }
+
+    if (typeof body.djHeartbeatMs === 'number' && Number.isFinite(body.djHeartbeatMs)) {
+      next.djHeartbeatMs = Date.now();
+    }
+
     if (venueLiveStateStore.size >= 2000 && !venueLiveStateStore.has(barId)) {
       const oldest = venueLiveStateStore.keys().next().value;
       if (oldest) venueLiveStateStore.delete(oldest);
@@ -455,8 +517,69 @@ async function startServer() {
       tvTheme: next.tvTheme || 'crimson',
       barLogoUrl: next.barLogoUrl || '',
       spotlight: next.spotlight || null,
+      menu: next.menu ?? null,
+      quiz: next.quiz ?? null,
+      social: next.social ?? null,
+      tvBackup: next.tvBackup ?? null,
+      djHeartbeatMs: next.djHeartbeatMs || 0,
       updatedAtMs: next.updatedAtMs,
     });
+  });
+
+  app.post('/api/venue-live/:barId/quiz-vote', (req, res) => {
+    const barId = (req.params.barId || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,64}$/.test(barId)) {
+      res.status(400).json({error: 'INVALID_BAR_ID'});
+      return;
+    }
+    const body = (req.body || {}) as {
+      roundId?: unknown;
+      uid?: unknown;
+      optionIndex?: unknown;
+      tableLabel?: unknown;
+      clientName?: unknown;
+    };
+    const roundId = typeof body.roundId === 'string' ? body.roundId.trim() : '';
+    const uid = typeof body.uid === 'string' ? body.uid.trim().slice(0, 128) : '';
+    const optionIndex = typeof body.optionIndex === 'number' ? Math.floor(body.optionIndex) : -1;
+    const tableLabel = typeof body.tableLabel === 'string' ? body.tableLabel.trim().slice(0, 24) : '';
+    const clientName = typeof body.clientName === 'string' ? body.clientName.trim().slice(0, 40) : '';
+
+    const entry = venueLiveStateStore.get(barId);
+    if (!entry?.quiz || entry.quiz.active !== true || entry.quiz.roundId !== roundId) {
+      res.status(409).json({error: 'QUIZ_INACTIVE'});
+      return;
+    }
+    const options = Array.isArray(entry.quiz.options)
+      ? (entry.quiz.options as Array<{id: string; label: string; votes: number}>)
+      : [];
+    if (optionIndex < 0 || optionIndex >= options.length || !uid) {
+      res.status(400).json({error: 'INVALID_OPTION'});
+      return;
+    }
+    if (!entry.quizVoters) {
+      entry.quizVoters = new Map();
+    }
+    const voteKey = `${roundId}:${uid}`;
+    if (entry.quizVoters.has(voteKey)) {
+      res.json({quiz: entry.quiz, alreadyVoted: true});
+      return;
+    }
+    entry.quizVoters.set(voteKey, {
+      optionIndex,
+      ...(tableLabel ? {tableLabel} : {}),
+      ...(clientName ? {clientName} : {}),
+    });
+    const nextOptions = options.map((opt, idx) =>
+      idx === optionIndex ? {...opt, votes: (Number(opt.votes) || 0) + 1} : opt
+    );
+    entry.quiz = {
+      ...entry.quiz,
+      options: nextOptions,
+    };
+    entry.updatedAtMs = Date.now();
+    venueLiveStateStore.set(barId, entry);
+    res.json({quiz: entry.quiz, alreadyVoted: false});
   });
 
   app.get('/api/health', (_req, res) => {

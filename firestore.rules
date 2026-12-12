@@ -433,6 +433,50 @@ service cloud.firestore {
             && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
             && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
             && data.logoUrl is string && data.logoUrl.size() <= 65536
+          ) || (
+            data.extType == 'menu'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'currency', 'items', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'currency', 'happyHourLabel', 'items', 'updatedAt'])
+            && data.enabled is bool
+            && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 80
+            && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12
+            && isValidOptionalString(data, 'happyHourLabel', 64)
+            && data.items is list && data.items.size() <= 30
+            && (data.items.size() == 0 || (data.items[0] is map && data.items[0].keys().hasOnly(['id', 'category', 'title', 'priceLabel', 'priceNum', 'note', 'available'])))
+          ) || (
+            data.extType == 'quiz'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'roundId', 'active', 'mode', 'question', 'options', 'revealed', 'endsAtMs', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'roundId', 'active', 'mode', 'question', 'options', 'correctIndex', 'revealed', 'rewardLabel', 'winnerTable', 'endsAtMs', 'updatedAt'])
+            && isValidId(data.roundId)
+            && data.active is bool
+            && data.mode in ['quiz', 'poll']
+            && data.question is string && data.question.size() >= 1 && data.question.size() <= 120
+            && data.options is list && data.options.size() >= 2 && data.options.size() <= 4
+            && data.options[0] is map && data.options[0].keys().hasOnly(['id', 'label', 'votes'])
+            && (!('correctIndex' in data) || data.correctIndex == null || (data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3))
+            && data.revealed is bool
+            && isValidOptionalString(data, 'rewardLabel', 64)
+            && isValidOptionalString(data, 'winnerTable', 40)
+            && data.endsAtMs is number && data.endsAtMs >= 0
+          ) || (
+            data.extType == 'social'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'googleReviewUrl', 'instagramUrl', 'tiktokUrl', 'facebookUrl', 'updatedAt'])
+            && data.enabled is bool
+            && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 80
+            && isValidOptionalString(data, 'googleReviewUrl', 320)
+            && isValidOptionalString(data, 'instagramUrl', 320)
+            && isValidOptionalString(data, 'tiktokUrl', 320)
+            && isValidOptionalString(data, 'facebookUrl', 320)
+          ) || (
+            data.extType == 'tv_backup'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'inactivitySec', 'message', 'playlist', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'inactivitySec', 'message', 'playlist', 'updatedAt'])
+            && data.enabled is bool
+            && data.inactivitySec is number && data.inactivitySec >= 20 && data.inactivitySec <= 300
+            && data.message is string && data.message.size() <= 160
+            && data.playlist is list && data.playlist.size() <= 12
+            && (data.playlist.size() == 0 || (data.playlist[0] is map && data.playlist[0].keys().hasOnly(['id', 'title', 'artist', 'youtubeVideoId', 'durationSec'])))
           )
         );
     }
@@ -444,6 +488,18 @@ service cloud.firestore {
         && isValidId(data.roundId)
         && isValidId(data.uid)
         && data.choice in ['A', 'B']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuizVote(data) {
+      return data.keys().hasAll(['barId', 'roundId', 'uid', 'optionIndex', 'createdAt'])
+        && data.keys().hasOnly(['barId', 'roundId', 'uid', 'optionIndex', 'clientName', 'tableLabel', 'createdAt'])
+        && isValidId(data.barId)
+        && isValidId(data.roundId)
+        && isValidId(data.uid)
+        && data.optionIndex is int && data.optionIndex >= 0 && data.optionIndex <= 3
+        && isValidOptionalString(data, 'clientName', 40)
+        && isValidOptionalString(data, 'tableLabel', 24)
         && data.createdAt is timestamp;
     }
 
@@ -941,16 +997,16 @@ service cloud.firestore {
       }
 
       match /extensions/{extId} {
-        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding'] && barExists(barId);
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding', 'menu', 'quiz', 'social', 'tv_backup'] && barExists(barId);
         allow list: if isSignedIn() && resource.data.barId == barId;
-        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding']
+        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding', 'menu', 'quiz', 'social', 'tv_backup']
           && isBarOwner(barId)
           && isValidBarExtension(incoming())
           && incoming().barId == barId
           && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().extType == extId
           && incoming().updatedAt == request.time;
-        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding']
+        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding', 'menu', 'quiz', 'social', 'tv_backup']
           && isValidBarExtension(incoming())
           && incoming().barId == existing().barId
           && incoming().ownerUid == existing().ownerUid
@@ -970,6 +1026,15 @@ service cloud.firestore {
                 (incoming().votesA == existing().votesA + 1 && incoming().votesB == existing().votesB) ||
                 (incoming().votesB == existing().votesB + 1 && incoming().votesA == existing().votesA)
               )
+            ) || (
+              isSignedIn()
+              && extId == 'quiz'
+              && existing().active == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['options', 'updatedAt'])
+              && incoming().roundId == existing().roundId
+              && incoming().options.size() == existing().options.size()
+              && existsAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid))
+              && !exists(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid))
             )
           );
         allow delete: if isValidId(barId) && isValidId(extId) && (isBarOwner(barId) || isSuperAdmin());
@@ -988,6 +1053,23 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/bars/$(barId)/extensions/duel)
           && get(/databases/$(database)/documents/bars/$(barId)/extensions/duel).data.active == true
           && get(/databases/$(database)/documents/bars/$(barId)/extensions/duel).data.roundId == incoming().roundId;
+        allow update: if false;
+        allow delete: if isValidId(barId) && isValidId(voteId) && (isBarOwner(barId) || isSuperAdmin());
+      }
+
+      match /quizVotes/{voteId} {
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(voteId) && (resource == null || resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow list: if isSignedIn() && resource.data.barId == barId && (resource.data.uid == request.auth.uid || isBarOwner(barId) || isSuperAdmin());
+        allow create: if isSignedIn()
+          && isValidId(barId) && isValidId(voteId)
+          && isValidQuizVote(incoming())
+          && incoming().barId == barId
+          && incoming().uid == request.auth.uid
+          && voteId == incoming().roundId + '_' + request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/bars/$(barId)/extensions/quiz)
+          && get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.active == true
+          && get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.roundId == incoming().roundId;
         allow update: if false;
         allow delete: if isValidId(barId) && isValidId(voteId) && (isBarOwner(barId) || isSuperAdmin());
       }

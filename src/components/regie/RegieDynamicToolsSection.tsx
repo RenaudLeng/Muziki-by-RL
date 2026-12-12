@@ -35,15 +35,22 @@ import {
   AmbientScheduleSlot,
   BarDocument,
   BarDuelExtension,
+  BarMenuExtension,
   BarPromosExtension,
+  BarQuizExtension,
   BarScheduleExtension,
+  BarSocialExtension,
   BarSpotlightExtension,
+  BarTvBackupExtension,
   LocalTrackMetaDocument,
   PriorityPassDocument,
   QueueItemDocument,
   SpotlightKind,
   TvThemeId,
 } from '../../types/miziki';
+import {RegieBarMenuCard} from './RegieBarMenuCard';
+import {RegieQuizCard} from './RegieQuizCard';
+import {RegieSocialCard, RegieTvBackupCard} from './RegieSocialBackupCards';
 
 interface RegieDynamicToolsSectionProps {
   barId: string;
@@ -57,6 +64,14 @@ interface RegieDynamicToolsSectionProps {
   tvTheme: TvThemeId;
   onChangeTvTheme: (theme: TvThemeId) => Promise<void> | void;
   priorityPasses: PriorityPassDocument[];
+  menu: BarMenuExtension | null;
+  onMenuUpdated: (menu: BarMenuExtension) => void;
+  quiz: BarQuizExtension | null;
+  onQuizUpdated: (quiz: BarQuizExtension | null) => void;
+  social: BarSocialExtension | null;
+  onSocialUpdated: (social: BarSocialExtension) => void;
+  tvBackup: BarTvBackupExtension | null;
+  onTvBackupUpdated: (tvBackup: BarTvBackupExtension) => void;
 }
 
 export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> = ({
@@ -71,6 +86,14 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
   tvTheme,
   onChangeTvTheme,
   priorityPasses,
+  menu,
+  onMenuUpdated,
+  quiz,
+  onQuizUpdated,
+  social,
+  onSocialUpdated,
+  tvBackup,
+  onTvBackupUpdated,
 }) => {
   const availableTracks = useMemo(
     () => localLibrary.filter((t) => t.available),
@@ -1041,6 +1064,44 @@ export const RegieDynamicToolsSection: React.FC<RegieDynamicToolsSectionProps> =
             </div>
           </form>
         </section>
+
+        {/* 5. Jeux d'ambiance TV (Blind Test / Sondages) */}
+        <RegieQuizCard
+          barId={barId}
+          ownerUid={bar.ownerUid}
+          quiz={quiz}
+          nowMs={nowMs}
+          onQuizUpdated={onQuizUpdated}
+          onError={(msg) => setExtError(msg)}
+        />
+
+        {/* 6. Fidélisation & Avis Google */}
+        <RegieSocialCard
+          barId={barId}
+          ownerUid={bar.ownerUid}
+          social={social}
+          onSocialSaved={onSocialUpdated}
+          onError={(msg) => setExtError(msg)}
+        />
+
+        {/* 7. Mini-carte du bar & Commande à table */}
+        <RegieBarMenuCard
+          barId={barId}
+          ownerUid={bar.ownerUid}
+          menu={menu}
+          hasWhatsappPhone={Boolean(bar.configuration.whatsappOrderPhone?.trim())}
+          onMenuSaved={onMenuUpdated}
+          onError={(msg) => setExtError(msg)}
+        />
+
+        {/* 8. Mode Secours TV anti-coupure Régie */}
+        <RegieTvBackupCard
+          barId={barId}
+          ownerUid={bar.ownerUid}
+          tvBackup={tvBackup}
+          onTvBackupSaved={onTvBackupUpdated}
+          onError={(msg) => setExtError(msg)}
+        />
       </div>
     </div>
   );

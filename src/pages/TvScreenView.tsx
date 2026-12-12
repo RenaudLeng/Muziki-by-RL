@@ -11,6 +11,8 @@ import {
   Monitor,
   Music2,
   RefreshCw,
+  ShieldAlert,
+  SkipForward,
   Tag,
   Ticket,
   Trophy,
@@ -28,6 +30,7 @@ import {LiveBarBadge} from '../components/LiveBarBadge';
 import {LiveVisualizer} from '../components/LiveVisualizer';
 import {TrackArtwork} from '../components/TrackArtwork';
 import {TvDedicationTranscript} from '../components/tv/TvDedicationTranscript';
+import {TvQuizOverlay} from '../components/tv/TvQuizOverlay';
 import {TvSpotlightOverlay} from '../components/tv/TvSpotlightOverlay';
 import {UnexpectedStateScreen} from '../components/UnexpectedStateScreen';
 import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
@@ -189,6 +192,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     recentHistory,
     promos,
     duel,
+    quiz,
+    tvBackup,
+    djHeartbeatMs,
     reactions,
     tvTheme,
     barLogoUrl,
@@ -204,6 +210,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const [duckVolumeFactor, setDuckVolumeFactor] = useState(1);
   const [sameBrowserRegieActive, setSameBrowserRegieActive] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [manualBackupMode, setManualBackupMode] = useState(false);
+  const [autoBackupMode, setAutoBackupMode] = useState(false);
+  const [backupClipIdx, setBackupClipIdx] = useState(0);
+  const tvMountAtRef = useRef(Date.now());
+  const lastDjSignalAtRef = useRef(Date.now());
+  const lastTrackSnapshotRef = useRef('');
   const userTouchedMuteRef = useRef(false);
   const tvAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastSpotlightIdRef = useRef<string | null>(null);
@@ -265,6 +277,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     lastSpotlightIdRef.current = null;
     tvLoadedTrackKeyRef.current = null;
     tvRetryAttemptRef.current = 0;
+    tvMountAtRef.current = Date.now();
+    lastDjSignalAtRef.current = Date.now();
+    lastTrackSnapshotRef.current = '';
+    setManualBackupMode(false);
+    setAutoBackupMode(false);
+    setBackupClipIdx(0);
     setAudioRetryNonce(0);
     setNeedsLocalAudioUnlock(false);
     setShowDedications(getTvShowDedications(barId));
@@ -652,6 +670,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const isTvPlaying = Boolean(
     currentTrack && currentTrack.status === 'playing' && !bar?.configuration.globalPaused
   );
+  const backupModeActive = Boolean(
+    !pairingMode && bar && !bar.suspended && (manualBackupMode || autoBackupMode)
+  );
+  const backupPlaylist = tvBackup?.playlist || [];
+  const activeBackupClip =
+    backupPlaylist.length > 0 ? backupPlaylist[backupClipIdx % backupPlaylist.length] : null;
+  const visibleQuiz =
+    quiz && (quiz.active || quiz.revealed || quiz.endsAtMs + 45_000 > nowMs)
+      ? quiz
+      : null;
   const hasVisiblePromos = Boolean(promos?.enabled && promos.items.length > 0);
   const hasActiveDedication = Boolean(showDedications && currentTrack?.dedication);
   const hasLeaderboardSlide = leaderboard.length >= 2;
@@ -688,6 +716,84 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     setLocalSlideIdx(0);
   }, [barId]);
 
+  // Track DJ activity signals and auto-engage/exit Mode « Secours TV »
+  const trackActivitySnapshot = `${currentTrack?.id || ''}|${currentTrack?.startedAtMs || 0}|${currentTrack?.status || ''}|${currentTrack?.elapsedBeforePauseMs || 0}|${bar?.configuration.globalPaused ? '1' : '0'}`;
+
+  useEffect(() => {
+    if (!trackActivitySnapshot) return;
+    if (lastTrackSnapshotRef.current !== trackActivitySnapshot) {
+      lastTrackSnapshotRef.current = trackActivitySnapshot;
+      lastDjSignalAtRef.current = Date.now();
+      if (autoBackupMode && currentTrack) {
+        setAutoBackupMode(false);
+      }
+    }
+  }, [trackActivitySnapshot, autoBackupMode, currentTrack]);
+
+  useEffect(() => {
+    if (djHeartbeatMs <= 0) return;
+    lastDjSignalAtRef.current = Math.max(lastDjSignalAtRef.current, djHeartbeatMs);
+    if (
+      autoBackupMode &&
+      Date.now() - djHeartbeatMs < 25_000 &&
+      (!currentTrack || rawElapsedSec <= maxDurationSec + 10)
+    ) {
+      setAutoBackupMode(false);
+    }
+  }, [djHeartbeatMs, autoBackupMode, currentTrack, rawElapsedSec, maxDurationSec]);
+
+  useEffect(() => {
+    const backupEnabled = Boolean(tvBackup?.enabled);
+    if (
+      !backupEnabled ||
+      pairingMode ||
+      !bar ||
+      bar.suspended ||
+      bar.configuration.globalPaused ||
+      sameBrowserRegieActive
+    ) {
+      if (autoBackupMode) setAutoBackupMode(false);
+      return;
+    }
+
+    const delayMs = Math.max(20, Math.min(300, tvBackup?.inactivitySec || 45)) * 1000;
+    const sinceMountMs = nowMs - tvMountAtRef.current;
+    if (sinceMountMs < delayMs) return;
+
+    const lastBeatMs =
+      djHeartbeatMs > 0
+        ? Math.max(djHeartbeatMs, lastDjSignalAtRef.current)
+        : lastDjSignalAtRef.current;
+    const sinceSignalMs = nowMs - lastBeatMs;
+
+    const trackEndedUnattended =
+      Boolean(
+        currentTrack &&
+          currentTrack.status === 'playing' &&
+          rawElapsedSec > maxDurationSec + Math.max(20, tvBackup?.inactivitySec || 45)
+      ) && sinceSignalMs >= delayMs;
+
+    const idleWithoutDj =
+      Boolean(!currentTrack && djHeartbeatMs > 0 && nowMs - djHeartbeatMs >= delayMs);
+
+    if (!autoBackupMode && (trackEndedUnattended || idleWithoutDj)) {
+      setBackupClipIdx(0);
+      setAutoBackupMode(true);
+    }
+  }, [
+    tvBackup?.enabled,
+    tvBackup?.inactivitySec,
+    pairingMode,
+    bar,
+    sameBrowserRegieActive,
+    nowMs,
+    djHeartbeatMs,
+    currentTrack,
+    rawElapsedSec,
+    maxDurationSec,
+    autoBackupMode,
+  ]);
+
   // Reset retry state when active track changes
   useEffect(() => {
     tvRetryAttemptRef.current = 0;
@@ -718,7 +824,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       tvLoadedTrackKeyRef.current = null;
     };
 
-    if (!currentTrack || !isLocalAudioStage || !currentTrack.localTrackId || pairingMode) {
+    if (
+      backupModeActive ||
+      !currentTrack ||
+      !isLocalAudioStage ||
+      !currentTrack.localTrackId ||
+      pairingMode
+    ) {
       clearAudio();
       setLocalAudioSourceStatus('none');
       setNeedsLocalAudioUnlock(false);
@@ -801,11 +913,11 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         tvRetryTimerRef.current = null;
       }
     };
-  }, [barId, currentTrack, isLocalAudioStage, pairingMode, audioRetryNonce]);
+  }, [barId, currentTrack, isLocalAudioStage, pairingMode, audioRetryNonce, backupModeActive]);
 
   useEffect(() => {
     const audio = tvAudioRef.current;
-    if (!audio || !isLocalAudioStage || localAudioSourceStatus !== 'ready') return;
+    if (!audio || backupModeActive || !isLocalAudioStage || localAudioSourceStatus !== 'ready') return;
 
     const baseVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
     audio.volume = Math.max(0, Math.min(1, baseVol * duckVolumeFactor));
@@ -835,11 +947,55 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       if (tvMuted) setNeedsLocalAudioUnlock(false);
     }
   }, [
+    backupModeActive,
     isLocalAudioStage,
     localAudioSourceStatus,
     isTvPlaying,
     tvMuted,
     bar?.configuration.volume,
+    duckVolumeFactor,
+  ]);
+
+  // Built-in lounge audio fallback when Mode « Secours TV » has no custom YouTube playlist
+  useEffect(() => {
+    const audio = tvAudioRef.current;
+    const useSynthBackupAudio = Boolean(backupModeActive && !activeBackupClip);
+    if (!audio || !useSynthBackupAudio) return;
+
+    const demoUrl = getDemoAudioObjectUrl('demo-lounge-acoustic');
+    if (!demoUrl) return;
+
+    if (audio.getAttribute('src') !== demoUrl) {
+      audio.loop = true;
+      audio.src = demoUrl;
+      audio.load();
+    }
+
+    const baseVol = Math.max(0, Math.min(1, (bar?.configuration.volume ?? 80) / 100));
+    audio.volume = Math.max(0, Math.min(1, baseVol * duckVolumeFactor * 0.85));
+    audio.muted = tvMuted;
+
+    if (!bar?.configuration.globalPaused && !tvMuted) {
+      if (audio.paused) {
+        audio.play().then(
+          () => setNeedsLocalAudioUnlock(false),
+          () => setNeedsLocalAudioUnlock(true)
+        );
+      }
+    } else if (!audio.paused) {
+      audio.pause();
+      if (tvMuted) setNeedsLocalAudioUnlock(false);
+    }
+
+    return () => {
+      audio.pause();
+    };
+  }, [
+    backupModeActive,
+    activeBackupClip,
+    tvMuted,
+    bar?.configuration.volume,
+    bar?.configuration.globalPaused,
     duckVolumeFactor,
   ]);
 
@@ -860,7 +1016,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     userTouchedMuteRef.current = true;
     setTvMuted((prev) => {
       const next = !prev;
-      if (!next && isLocalAudioStage && tvAudioRef.current && localAudioSourceStatus === 'ready') {
+      const canResumeBackupAudio = Boolean(backupModeActive && !activeBackupClip);
+      if (
+        !next &&
+        tvAudioRef.current &&
+        ((isLocalAudioStage && localAudioSourceStatus === 'ready') || canResumeBackupAudio)
+      ) {
         tvAudioRef.current.muted = false;
         void tvAudioRef.current.play().then(
           () => setNeedsLocalAudioUnlock(false),
@@ -871,7 +1032,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       }
       return next;
     });
-  }, [isLocalAudioStage, localAudioSourceStatus]);
+  }, [isLocalAudioStage, localAudioSourceStatus, backupModeActive, activeBackupClip]);
 
   const handleUnlockTvAudio = useCallback(() => {
     userTouchedMuteRef.current = true;
@@ -915,7 +1076,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       : '--- ---';
     const cancelTargetBarId = previousBarIdRef.current || bar?.slug || null;
     return (
-      <div className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-[#000000] p-4 text-zinc-100 sm:p-6 md:p-8">
+      <div className="tv-viewport-shell relative flex flex-col justify-between overflow-x-hidden bg-[#000000] px-5 py-4 text-zinc-100 sm:px-7 sm:py-5 md:px-8 md:py-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-4">
             <BrandMark size="lg" lite />
@@ -969,7 +1130,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               <span>Code TV temporaire</span>
             </div>
 
-            <h1 className="mt-4 font-display text-[clamp(1.5rem,2.8vw,2.5rem)] font-extrabold text-white">
+            <h1 className="mt-4 font-display text-2xl font-extrabold text-white md:text-3xl xl:text-4xl">
               Associer cet écran TV à une salle
             </h1>
             <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">
@@ -977,7 +1138,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             </p>
 
             <div className="mt-5 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-7">
-              <p className="font-mono text-[clamp(2.75rem,7vw,5.75rem)] font-black leading-none tracking-[0.2em] text-amber-300 tabular-nums">
+              <p className="font-mono text-4xl font-black leading-none tracking-[0.2em] text-amber-300 tabular-nums sm:text-5xl md:text-6xl xl:text-7xl">
                 {pairingBusy ? '··· ···' : formattedCode}
               </p>
               <p className="mt-3 text-sm text-zinc-400">
@@ -1118,7 +1279,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       onMouseMove={bumpControls}
       onTouchStart={bumpControls}
       onClick={bumpControls}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#000000] p-3 text-zinc-100 sm:p-4 md:p-5 xl:p-6"
+      className="tv-viewport-shell relative flex flex-col justify-between overflow-x-hidden bg-[#000000] px-5 py-4 text-zinc-100 sm:px-6 sm:py-4 md:px-7 md:py-5 xl:px-9 xl:py-6"
     >
       {/* Hidden audio element for synced local/ambient playback on TV */}
       <audio
@@ -1160,7 +1321,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         }}
       />
       {/* Subtle lounge backdrop */}
-      <div className="pointer-events-none absolute inset-0 opacity-20">
+      <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 opacity-20">
         <img
           src={loungeBackdrop}
           alt=""
@@ -1170,7 +1331,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           }}
           className="h-full w-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#000000] via-[#000000]/85 to-[#000000]" />
+        <div className="absolute top-0 right-0 bottom-0 left-0 bg-gradient-to-b from-[#000000] via-[#000000]/85 to-[#000000]" />
       </div>
 
       {/* Live Floating Reactions & Crowd Hype Overlay */}
@@ -1240,32 +1401,33 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         </div>
       )}
 
-      {/* Top TV Header */}
-      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 md:pb-4">
-        <div className="flex min-w-0 items-center gap-3 md:gap-4">
-          <BrandMark size="md" lite />
-          <div className="hidden h-10 w-px bg-white/15 sm:block" aria-hidden="true" />
+      {/* Top TV Header — strictly single-row with zero layout shift when floating controls fade */}
+      <header className="relative z-30 flex items-center justify-between gap-3 border-b border-white/10 pb-2.5 md:pb-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 md:gap-3.5">
+          <BrandMark size="sm" lite />
+          <div className="hidden h-8 w-px shrink-0 bg-white/15 sm:block" aria-hidden="true" />
           <LiveBarBadge
             barName={bar.name}
             isLive={syncConnected}
             offlineLabel="Connexion..."
             liveDetail="File synchronisée"
             size="tv"
+            className="min-w-0 flex-1"
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
-          <div className="hidden items-center gap-2 font-mono text-sm text-zinc-300 tabular-nums md:flex">
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden items-center gap-1.5 font-mono text-xs text-zinc-300 tabular-nums lg:flex xl:text-sm">
             <Users className="h-4 w-4 text-red-400" />
             <span>{bar.publicState.connectedClientsCount} connectés</span>
           </div>
 
           {/* Always-visible TV Audio control pill so the user never loses the unmute control */}
-          {currentTrack && (
+          {(currentTrack || backupModeActive) && (
             <button
               type="button"
               onClick={handleToggleTvMute}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 tvMuted || needsLocalAudioUnlock
                   ? 'border-amber-400/55 bg-amber-950/50 text-amber-100 hover:bg-amber-900/60'
                   : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/45'
@@ -1278,13 +1440,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               )}
               <span>
                 {needsLocalAudioUnlock
-                  ? 'Cliquer pour activer le son TV'
+                  ? 'Activer le son TV'
                   : tvMuted
                   ? sameBrowserRegieActive
-                    ? 'Son Régie · Activer sur TV'
-                    : 'Son TV coupé · Activer'
-                  : isLocalAudioStage && localAudioSourceStatus === 'unavailable'
-                  ? 'Son via Régie DJ'
+                    ? 'Son Régie · TV'
+                    : 'Son coupé'
+                  : isLocalAudioStage && localAudioSourceStatus === 'unavailable' && !backupModeActive
+                  ? 'Son Régie DJ'
                   : 'Son TV actif'}
               </span>
             </button>
@@ -1295,89 +1457,17 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-red-500/50 bg-red-600/20 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-600/35 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-500/50 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-600/35 whitespace-nowrap cursor-pointer"
             >
               <Maximize2 className="h-4 w-4 text-red-400" />
-              <span>Plein écran TV</span>
+              <span>Plein écran</span>
             </button>
           )}
-
-          <div
-            className={`flex flex-wrap items-center gap-2.5 transition-opacity duration-300 ${
-              showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={toggleCinemaMode}
-              title="Basculer entre l’affichage TV complet et le mode Cinéma grand écran"
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                cinemaMode
-                  ? 'border-red-500/55 bg-red-600/25 text-white'
-                  : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
-              }`}
-            >
-              <Monitor className="h-4 w-4 text-red-400" />
-              <span>{cinemaMode ? 'Vue standard' : 'Mode Cinéma'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleTvEcoMode}
-              title="Réduit les animations lourdes pour éviter les ralentissements sur Smart TV"
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
-                tvEcoMode
-                  ? 'border-emerald-500/50 bg-emerald-950/35 text-emerald-200'
-                  : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
-              }`}
-            >
-              <Zap className="h-4 w-4 text-emerald-400" />
-              <span>{tvEcoMode ? 'Éco TV : ON' : 'Éco TV : OFF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showDedications;
-                setShowDedications(next);
-                setTvShowDedications(barId, next);
-              }}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
-            >
-              <MessageSquareQuote className="h-4 w-4 text-red-400" />
-              <span>{showDedications ? 'Dédicaces : ON' : 'Dédicaces : OFF'}</span>
-            </button>
-            {isFullscreen && (
-              <button
-                type="button"
-                onClick={() => void toggleFullscreen()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/15 bg-[#0A0A0C] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
-              >
-                <Minimize2 className="h-4 w-4 text-red-400" />
-                <span>Réduire</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleResetTv}
-              title="Dissocier cette TV, réinitialiser l’affichage ou passer à un autre bar"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
-            >
-              <Link2 className="h-4 w-4 text-amber-300" />
-              <span>Changer de salle / Réinitialiser TV</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExit}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
-            >
-              {resolvedExitMode !== 'hub' && <ArrowLeft className="h-3.5 w-3.5 text-red-400" />}
-              <span>{exitButtonLabel}</span>
-            </button>
-          </div>
 
           {/* Persistent Bar Logo Corner Branding (always visible even when controls fade) */}
           {barLogoUrl && !logoImgFailed && (
             <div
-              className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-sky-400/35 bg-[#0A0A0C]/95 px-2.5 py-1.5 shadow-lg"
+              className="flex shrink-0 items-center gap-2 rounded-xl border border-sky-400/35 bg-[#0A0A0C]/95 px-2 py-1 shadow-lg"
               title={`Logo · ${bar.name}`}
             >
               <img
@@ -1385,25 +1475,119 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                 alt={`Logo ${bar.name}`}
                 referrerPolicy="no-referrer"
                 onError={() => setLogoImgFailed(true)}
-                className="h-10 w-10 rounded-xl bg-black/75 object-contain p-0.5 sm:h-11 sm:w-11"
+                className="h-9 w-9 rounded-lg bg-black/75 object-contain p-0.5 sm:h-10 sm:w-10"
               />
-              <span className="hidden max-w-[140px] truncate font-script text-lg tracking-wide text-sky-300 xl:inline">
+              <span className="hidden max-w-[130px] truncate font-script text-base tracking-wide text-sky-300 xl:inline">
                 {bar.name}
               </span>
             </div>
           )}
         </div>
+
+        {/* Floating TV Remote Controls Dock — positioned out of flow so header never wraps or shifts main */}
+        <div
+          className={`absolute right-0 top-full z-40 mt-2 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/15 bg-black/95 p-2 shadow-2xl transition-opacity duration-300 ${
+            showControls ? 'opacity-100 pointer-events-auto' : 'pointer-events-none opacity-0'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={toggleCinemaMode}
+            title="Basculer entre l’affichage TV complet et le mode Cinéma grand écran"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+              cinemaMode
+                ? 'border-red-500/55 bg-red-600/25 text-white'
+                : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5 text-red-400" />
+            <span>{cinemaMode ? 'Vue standard' : 'Cinéma'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTvEcoMode}
+            title="Réduit les animations lourdes pour éviter les ralentissements sur Smart TV"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+              tvEcoMode
+                ? 'border-emerald-500/50 bg-emerald-950/35 text-emerald-200'
+                : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            <Zap className="h-3.5 w-3.5 text-emerald-400" />
+            <span>{tvEcoMode ? 'Éco TV : ON' : 'Éco TV : OFF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showDedications;
+              setShowDedications(next);
+              setTvShowDedications(barId, next);
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0A0A0C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+          >
+            <MessageSquareQuote className="h-3.5 w-3.5 text-red-400" />
+            <span>{showDedications ? 'Dédicaces : ON' : 'Dédicaces : OFF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (backupModeActive) {
+                setManualBackupMode(false);
+                setAutoBackupMode(false);
+              } else {
+                setBackupClipIdx(0);
+                setManualBackupMode(true);
+              }
+            }}
+            title="Basculer manuellement le Mode Secours TV en cas d’absence de la Régie"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+              backupModeActive
+                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            <ShieldAlert className="h-3.5 w-3.5 text-amber-300" />
+            <span>{backupModeActive ? 'Secours : ACTIF' : 'Secours TV'}</span>
+          </button>
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0A0A0C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap cursor-pointer"
+            >
+              <Minimize2 className="h-3.5 w-3.5 text-red-400" />
+              <span>Réduire</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleResetTv}
+            title="Dissocier cette TV, réinitialiser l’affichage ou passer à un autre bar"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3 py-1.5 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
+          >
+            <Link2 className="h-3.5 w-3.5 text-amber-300" />
+            <span>Changer de salle</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExit}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-red-500/40 hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
+          >
+            {resolvedExitMode !== 'hub' && <ArrowLeft className="h-3.5 w-3.5 text-red-400" />}
+            <span>{exitButtonLabel}</span>
+          </button>
+        </div>
       </header>
 
       {announcement && (
-        <div className="relative z-10 mt-3 flex items-center gap-3 rounded-2xl border border-red-500/40 bg-red-950/35 px-4 py-2.5 text-sm font-medium text-white shadow-lg md:text-base">
+        <div className="relative z-10 mt-2.5 flex items-center gap-3 rounded-2xl border border-red-500/40 bg-red-950/35 px-4 py-2 text-sm font-medium text-white shadow-lg md:text-base">
           <Megaphone className="h-5 w-5 shrink-0 text-red-400" />
           <p className="leading-snug">{announcement}</p>
         </div>
       )}
 
       {anonymousBlocked && !user && (
-        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-[#0A0A0C]/90 px-5 py-3 text-sm text-red-200">
+        <div className="relative z-10 mt-2.5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-[#0A0A0C]/90 px-5 py-2.5 text-sm text-red-200">
           <span>
             Activez l’authentification anonyme dans Firebase Console pour afficher la file automatiquement sur TV, ou connectez un compte Google.
           </span>
@@ -1417,11 +1601,11 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
         </div>
       )}
 
-      {/* Main TV Grid — uses md: (768px) so LG webOS 960x540 and 1280x720 TVs always stay widescreen */}
-      <main className="relative z-10 my-3 grid flex-1 min-h-0 items-stretch gap-4 md:grid-cols-12 xl:my-4 xl:gap-6">
+      {/* Main TV Grid — uses md: (768px) and min-w-0 so LG webOS 960x540 and 1280x720 TVs stay cleanly aligned */}
+      <main className="relative z-10 my-2.5 grid flex-1 min-h-0 items-stretch gap-4 md:grid-cols-12 xl:my-3.5 xl:gap-6">
         {/* Now Playing Stage */}
         <section
-          className={`relative flex min-h-0 flex-col justify-between overflow-hidden rounded-3xl border bg-[#0A0A0C]/90 p-5 shadow-2xl xl:p-7 ${theme.cardAccentBorder} ${
+          className={`relative flex min-h-0 min-w-0 flex-col justify-between overflow-hidden rounded-3xl border bg-[#0A0A0C]/90 p-4 shadow-2xl md:p-5 xl:p-7 ${theme.cardAccentBorder} ${
             cinemaMode ? 'md:col-span-12' : 'md:col-span-8'
           }`}
         >
@@ -1435,7 +1619,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             )}
           </AnimatePresence>
 
-          {isLocalAudioStage && currentTrack && !tvEcoMode && (
+          {!backupModeActive && isLocalAudioStage && currentTrack && !tvEcoMode && (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               <div
                 className={`absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-50 bg-[radial-gradient(circle,rgba(220,38,38,0.22),transparent_70%)]`}
@@ -1445,7 +1629,129 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               />
             </div>
           )}
-          {currentTrack ? (
+          {backupModeActive ? (
+            <div className="relative z-10 flex flex-1 min-h-0 flex-col justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/45 bg-amber-950/35 px-4 py-2.5 text-xs md:text-sm">
+                <div className="flex items-center gap-2 font-bold text-amber-200">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span>
+                    MODE SECOURS TV ·{' '}
+                    {autoBackupMode
+                      ? 'Reprise automatique (Régie DJ inactive)'
+                      : 'Sélection secours active'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {backupPlaylist.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBackupClipIdx((idx) => (idx + 1) % backupPlaylist.length)
+                      }
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-black/60 px-3 py-1 text-xs font-semibold text-amber-100 hover:bg-black cursor-pointer"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                      <span>Titre suivant</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualBackupMode(false);
+                      setAutoBackupMode(false);
+                    }}
+                    className="inline-flex min-h-[34px] items-center rounded-lg border border-white/15 bg-black/60 px-3 py-1 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer"
+                  >
+                    Quitter le secours
+                  </button>
+                </div>
+              </div>
+
+              {activeBackupClip ? (
+                <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-5 md:flex-row xl:gap-8">
+                  <YouTubePlayer
+                    key={activeBackupClip.id}
+                    videoId={activeBackupClip.youtubeVideoId}
+                    isPlaying={!bar.configuration.globalPaused}
+                    volume={bar.configuration.volume}
+                    muted={tvMuted}
+                    startAtSec={0}
+                    onEnded={() =>
+                      setBackupClipIdx((idx) => (idx + 1) % backupPlaylist.length)
+                    }
+                    onErrorFallback={() =>
+                      setBackupClipIdx((idx) => (idx + 1) % backupPlaylist.length)
+                    }
+                    onRequestUnmute={handleUnlockTvAudio}
+                    className={`w-full shrink-0 shadow-2xl ${
+                      cinemaMode ? 'md:w-[64%] xl:w-[66%]' : 'md:w-[58%] xl:w-[60%]'
+                    }`}
+                  />
+
+                  <div className="min-w-0 flex-1 text-center md:text-left">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 font-mono text-xs font-bold text-amber-200">
+                      Sélection Secours {(backupClipIdx % backupPlaylist.length) + 1}/
+                      {backupPlaylist.length}
+                    </span>
+                    <h1 className="mt-3 text-2xl font-display font-bold leading-tight text-white md:text-3xl lg:text-4xl xl:text-5xl">
+                      {activeBackupClip.title}
+                    </h1>
+                    <p className="mt-2 text-base text-zinc-300 md:text-xl lg:text-2xl">
+                      {activeBackupClip.artist}
+                    </p>
+                    <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
+                      <LiveVisualizer
+                        isPlaying={!bar.configuration.globalPaused}
+                        barCount={tvEcoMode ? 10 : 14}
+                        variant="stage"
+                        themeId={tvTheme}
+                      />
+                    </div>
+                    <p className="mt-5 rounded-2xl border border-white/10 bg-black/70 px-4 py-3 text-xs text-zinc-300 md:text-sm">
+                      {tvBackup?.message ||
+                        'Mode Secours TV actif · La sélection continue automatiquement'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+                  <div className="relative flex h-28 w-28 items-center justify-center rounded-full border border-amber-400/45 bg-black/80 xl:h-36 xl:w-36">
+                    <Disc3
+                      className={`h-16 w-16 text-amber-300 xl:h-20 xl:w-20 ${
+                        liteVisualMode ? '' : 'animate-spin'
+                      }`}
+                      style={liteVisualMode ? undefined : {animationDuration: '12s'}}
+                    />
+                  </div>
+                  <div className="mt-5 flex justify-center">
+                    <LiveVisualizer
+                      isPlaying={!bar.configuration.globalPaused}
+                      barCount={tvEcoMode ? 8 : 12}
+                      variant="stage"
+                      themeId={tvTheme}
+                    />
+                  </div>
+                  <h1 className="mt-5 font-display text-2xl font-bold text-white md:text-3xl lg:text-4xl xl:text-5xl">
+                    Ambiance de secours continue
+                  </h1>
+                  <p className="mt-2.5 max-w-2xl text-base text-zinc-300 md:text-lg xl:text-xl">
+                    {tvBackup?.message ||
+                      'Mode Secours TV actif · La sélection continue automatiquement en attendant la Régie DJ.'}
+                  </p>
+                  {needsLocalAudioUnlock && (
+                    <button
+                      type="button"
+                      onClick={handleUnlockTvAudio}
+                      className="mt-5 inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-bold text-black hover:bg-amber-300 cursor-pointer"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                      <span>Activer le son de secours sur la TV</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : currentTrack ? (
             <>
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-300 md:text-sm">
                 <div className="flex items-center gap-3">
@@ -1501,7 +1807,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       muted={tvMuted}
                       startAtSec={safeStartAtSec}
                       onRequestUnmute={handleUnlockTvAudio}
-                      className={`aspect-video w-full shrink-0 shadow-2xl ${
+                      className={`w-full shrink-0 shadow-2xl ${
                         cinemaMode
                           ? 'md:w-[64%] xl:w-[66%]'
                           : 'md:w-[58%] xl:w-[60%]'
@@ -1509,10 +1815,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                     />
 
                     <div className="min-w-0 flex-1 text-center md:text-left">
-                      <h1 className="font-display text-[clamp(1.65rem,3.1vw,3.75rem)] font-bold leading-[1.08] text-white">
+                      <h1 className="font-display text-2xl font-bold leading-tight text-white md:text-3xl lg:text-4xl xl:text-5xl">
                         {currentTrack.title}
                       </h1>
-                      <p className="mt-2.5 text-[clamp(1.05rem,1.8vw,2rem)] text-zinc-300">
+                      <p className="mt-2 text-base text-zinc-300 md:text-xl lg:text-2xl">
                         {currentTrack.artist}
                       </p>
 
@@ -1537,16 +1843,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                         />
                       )}
 
-                      <div className="mt-5 xl:mt-7">
+                      <div className="mt-4 xl:mt-6">
                         <div className="flex items-baseline justify-between font-mono tabular-nums">
-                          <span className="text-[clamp(2rem,3.5vw,4.25rem)] font-bold text-red-400">
+                          <span className="text-3xl font-bold text-red-400 md:text-4xl lg:text-5xl xl:text-6xl">
                             {formatDuration(remainingSec)}
                           </span>
                           <span className="text-xs text-zinc-400 md:text-sm xl:text-base">
                             {formatDuration(elapsedSec)} / {formatDuration(maxDurationSec)}
                           </span>
                         </div>
-                        <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-white/10">
+                        <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-white/10">
                           <div
                             className="h-full rounded-full bg-red-600 transition-all duration-500"
                             style={{width: `${progressPct}%`}}
@@ -1624,10 +1930,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           </div>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
-                            <h1 className="font-display text-[clamp(1.75rem,3.3vw,4.1rem)] font-bold leading-[1.06] text-white">
+                            <h1 className="font-display text-2xl font-bold leading-tight text-white md:text-3xl lg:text-4xl xl:text-5xl">
                               {currentTrack.title}
                             </h1>
-                            <p className="mt-2.5 text-[clamp(1.1rem,1.85vw,2.1rem)] text-zinc-300">
+                            <p className="mt-2 text-base text-zinc-300 md:text-xl lg:text-2xl">
                               {currentTrack.artist}
                             </p>
 
@@ -1673,7 +1979,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                 <p className="text-xs font-bold uppercase tracking-wider text-red-400">
                                   À la carte ce soir · {bar.name}
                                 </p>
-                                <h2 className="font-display text-[clamp(1.5rem,2.6vw,2.75rem)] font-bold text-white">
+                                <h2 className="font-display text-2xl font-bold text-white md:text-3xl xl:text-4xl">
                                   {promos.headline}
                                 </h2>
                               </div>
@@ -1732,7 +2038,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                 <Megaphone className="h-4 w-4" />
                                 <span>Message de la salle · {bar.name}</span>
                               </div>
-                              <p className="mt-2 font-display text-[clamp(1.35rem,2.4vw,2.45rem)] font-bold text-white">
+                              <p className="mt-2 font-display text-xl font-bold text-white md:text-3xl xl:text-4xl">
                                 {announcement}
                               </p>
                             </div>
@@ -1759,7 +2065,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               <p className={`text-xs font-bold uppercase tracking-wider ${theme.accentText}`}>
                                 Ambianceurs de la soirée · {bar.name}
                               </p>
-                              <h2 className="font-display text-[clamp(1.5rem,2.6vw,2.75rem)] font-bold text-white">
+                              <h2 className="font-display text-2xl font-bold text-white md:text-3xl xl:text-4xl">
                                 Top Tables & Contributeurs
                               </h2>
                             </div>
@@ -1842,7 +2148,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
 
                       <div className="flex items-baseline justify-between font-mono tabular-nums">
                         <div className="flex items-center gap-3">
-                          <span className={`text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold ${theme.accentText}`}>
+                          <span className={`text-3xl font-bold md:text-4xl lg:text-5xl ${theme.accentText}`}>
                             {formatDuration(remainingSec)}
                           </span>
                           {activeLocalSlide === 'artwork' && !tvEcoMode && (
@@ -1995,10 +2301,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                   variant="idle"
                 />
               </div>
-              <h1 className="mt-5 font-display text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold text-white">
+              <h1 className="mt-5 font-display text-2xl font-bold text-white md:text-3xl lg:text-4xl xl:text-5xl">
                 Prêt pour votre sélection musicale
               </h1>
-              <p className="mt-3 max-w-xl text-[clamp(1rem,1.4vw,1.35rem)] text-zinc-300">
+              <p className="mt-3 max-w-xl text-base text-zinc-300 md:text-lg xl:text-xl">
                 Scannez le QR Code {cinemaMode ? 'ci-dessous' : 'à droite'} avec votre téléphone pour ajouter votre morceau à la file d’attente, ou lancez la lecture depuis la Régie DJ.
               </p>
               {cinemaMode && (
@@ -2018,37 +2324,41 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               )}
             </div>
           )}
+
+          {visibleQuiz && (
+            <TvQuizOverlay quiz={visibleQuiz} nowMs={nowMs} lite={liteVisualMode} />
+          )}
         </section>
 
         {/* Right Panel: Up Next 3 + Permanent QR */}
         {!cinemaMode && (
-          <aside className="flex min-h-0 flex-col justify-between gap-4 md:col-span-4 xl:gap-5">
-            <div className="flex-1 min-h-0 rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-5 xl:p-6">
+          <aside className="flex min-h-0 min-w-0 flex-col justify-between gap-3.5 md:col-span-4 xl:gap-5">
+            <div className="flex-1 min-h-0 rounded-3xl border border-white/10 bg-[#0A0A0C]/90 p-4 lg:p-5 xl:p-6">
               <div className="flex items-baseline justify-between gap-2">
-                <h2 className="font-display text-[clamp(1.05rem,1.45vw,1.5rem)] font-semibold text-white">
+                <h2 className="font-display text-base font-semibold text-white lg:text-lg xl:text-2xl">
                   3 prochains passages
                 </h2>
                 {nextThree.length > 0 && currentTrack?.status === 'playing' && (
-                  <span className="font-mono text-xs font-semibold text-red-400 tabular-nums xl:text-sm">
+                  <span className="shrink-0 font-mono text-xs font-semibold text-red-400 tabular-nums xl:text-sm">
                     À suivre dans {formatDuration(remainingSec)}
                   </span>
                 )}
               </div>
               {nextThree.length === 0 ? (
-                <div className="mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 py-8 text-center text-sm text-zinc-400 xl:py-12">
+                <div className="mt-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 py-6 text-center text-sm text-zinc-400 xl:py-10">
                   <Music2 className="h-7 w-7 text-zinc-500" />
                   <p className="mt-2">Aucun passage en attente. À vous de jouer.</p>
                 </div>
               ) : (
-                <div className="mt-3 divide-y divide-white/10">
+                <div className="mt-2.5 divide-y divide-white/10">
                   {nextThree.map((item, idx) => (
-                    <div key={item.id} className="flex items-center gap-3.5 py-3.5 xl:gap-4 xl:py-4">
-                      <span className="font-mono text-[clamp(1.35rem,2vw,2.25rem)] font-bold text-red-400 tabular-nums">
+                    <div key={item.id} className="flex items-center gap-3 py-2.5 lg:py-3 xl:gap-4 xl:py-3.5">
+                      <span className="font-mono text-xl font-bold text-red-400 tabular-nums lg:text-2xl xl:text-3xl">
                         0{idx + 1}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <p className="truncate font-display text-[clamp(0.95rem,1.3vw,1.35rem)] font-semibold text-white">
+                          <p className="truncate font-display text-sm font-semibold text-white lg:text-base xl:text-xl">
                             {item.title}
                           </p>
                           {item.isPriority && (
@@ -2075,19 +2385,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             </div>
 
             {/* Permanent QR Code */}
-            <div className="flex items-center gap-4 rounded-3xl border border-red-600/35 bg-black p-4 xl:gap-5 xl:p-6">
-              <div className="h-[clamp(6rem,10vw,10.5rem)] w-[clamp(6rem,10vw,10.5rem)] shrink-0 rounded-2xl bg-white p-2.5 xl:p-3">
+            <div className="flex items-center gap-3.5 rounded-3xl border border-red-600/35 bg-black p-4 xl:gap-5 xl:p-5">
+              <div className="h-24 w-24 shrink-0 rounded-2xl bg-white p-2 lg:h-28 lg:w-28 xl:h-36 xl:w-36 xl:p-2.5">
                 <MemoQrCard value={clientUrl} size={220} />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <BrandMark size="sm" lite className="mb-1.5" />
-                <h3 className="font-display text-[clamp(1.05rem,1.5vw,1.6rem)] font-bold leading-snug text-white">
+                <h3 className="font-display text-base font-bold leading-snug text-white lg:text-lg xl:text-2xl">
                   Scannez · Choisissez · Dédicacez
                 </h3>
                 <p className="mt-1 text-xs leading-snug text-zinc-300 xl:text-sm">
                   1 morceau à la fois · {Math.round(bar.configuration.maxTrackDurationSec / 60)} min max par passage
                 </p>
-                <p className="mt-1.5 text-[11px] text-zinc-500">
+                <p className="mt-1 text-[11px] text-zinc-500">
                   Propulsé par RL-Services Inc
                 </p>
               </div>

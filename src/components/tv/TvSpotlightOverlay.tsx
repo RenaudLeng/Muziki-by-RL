@@ -93,11 +93,11 @@ export const TvSpotlightOverlay: React.FC<TvSpotlightOverlayProps> = ({
       transition={{duration: 0.35}}
       role="status"
       aria-live="polite"
-      className={`absolute inset-0 z-30 flex flex-col items-center justify-center overflow-hidden rounded-3xl border-2 ${meta.borderClass} ${meta.glowClass} p-6 text-center backdrop-blur-md xl:p-12`}
+      className={`absolute top-0 right-0 bottom-0 left-0 z-30 flex flex-col items-center justify-center overflow-hidden rounded-3xl border-2 ${meta.borderClass} ${meta.glowClass} p-6 text-center backdrop-blur-md xl:p-12`}
     >
       {/* Animated GPU confetti for celebratory spotlights */}
       {!prefersReducedMotion && (spotlight.kind === 'birthday' || spotlight.kind === 'vip') && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute top-0 right-0 bottom-0 left-0 overflow-hidden">
           {CONFETTI_PIECES.map((piece, idx) => (
             <span
               key={idx}
@@ -122,12 +122,12 @@ export const TvSpotlightOverlay: React.FC<TvSpotlightOverlayProps> = ({
           )}
         </div>
 
-        <h2 className="mt-5 font-display text-[clamp(2.2rem,5.2vw,5.4rem)] font-extrabold leading-[1.04] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
+        <h2 className="mt-5 font-display text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] md:text-5xl lg:text-6xl xl:text-7xl">
           {spotlight.headline}
         </h2>
 
         {spotlight.message && (
-          <p className="mt-4 max-w-3xl font-display text-[clamp(1.25rem,2.5vw,2.6rem)] font-semibold leading-snug text-zinc-100">
+          <p className="mt-4 max-w-3xl font-display text-xl font-semibold leading-snug text-zinc-100 md:text-3xl xl:text-4xl">
             {spotlight.message}
           </p>
         )}
