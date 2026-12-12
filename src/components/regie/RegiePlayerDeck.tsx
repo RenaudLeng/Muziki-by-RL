@@ -122,15 +122,22 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
         audioError.toLowerCase().includes('fichier audio'))
   );
 
+  const isYouTubeDeck = Boolean(
+    currentTrack?.source === 'youtube' && currentTrack.youtubeVideoId
+  );
+  const isDeckPlaying = Boolean(
+    currentTrack?.status === 'playing' && !bar.configuration.globalPaused
+  );
+
   return (
     <section className="mb-5 rounded-2xl border border-white/10 bg-[#0A0A0C] p-4 sm:p-5">
       <div className="grid items-center gap-5 lg:grid-cols-12">
         {/* Media Preview / YouTube Official Player */}
-        <div className="lg:col-span-4">
-          {currentTrack?.source === 'youtube' && currentTrack.youtubeVideoId ? (
+        <div className={isYouTubeDeck ? 'lg:col-span-4' : 'lg:col-span-5'}>
+          {isYouTubeDeck && currentTrack?.youtubeVideoId ? (
             <YouTubePlayer
               videoId={currentTrack.youtubeVideoId}
-              isPlaying={currentTrack.status === 'playing' && !bar.configuration.globalPaused}
+              isPlaying={isDeckPlaying}
               volume={bar.configuration.volume}
               startAtSec={elapsedSec >= Math.max(0, maxDurationSec - 5) ? 0 : elapsedSec}
               onEnded={() => void onAdvance(false)}
@@ -138,28 +145,40 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
               className="aspect-video w-full"
             />
           ) : (
-            <div className="flex items-center gap-4">
-              <TrackArtwork
-                title={currentTrack?.title}
-                artist={currentTrack?.artist}
-                size="lg"
-                isPlaying={
-                  currentTrack?.status === 'playing' && !bar.configuration.globalPaused
-                }
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-red-400">
+            <div className="flex items-center gap-4 sm:gap-5">
+              <div className="relative shrink-0 pr-3 sm:pr-4">
+                <div
+                  aria-hidden="true"
+                  className={`rlm-disc-spin pointer-events-none absolute right-0 top-1/2 h-20 w-20 -translate-y-1/2 rounded-full border border-white/15 bg-[radial-gradient(circle,#27272a_0%,#09090b_55%,#18181b_76%,#000000_100%)] shadow-xl ${
+                    isDeckPlaying ? '' : 'rlm-disc-paused opacity-75'
+                  }`}
+                >
+                  <div className="absolute inset-3 rounded-full border border-white/10" />
+                  <div className="absolute inset-6 rounded-full border border-red-500/35" />
+                </div>
+                <TrackArtwork
+                  title={currentTrack?.title}
+                  artist={currentTrack?.artist}
+                  size="lg"
+                  isPlaying={isDeckPlaying}
+                  className="relative shadow-[0_10px_28px_rgba(0,0,0,0.85)]"
+                />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold tracking-wide text-red-400">
                   {currentTrack
                     ? currentTrack.source === 'ambient'
                       ? 'Ambiance auto'
                       : 'Musique de l’appareil'
                     : 'Lecteur prêt'}
                 </p>
-                <h2 className="mt-1 truncate font-display text-xl font-bold text-white">
+                <h2 className="mt-1 line-clamp-2 font-display text-lg font-bold leading-snug text-white sm:text-xl">
                   {currentTrack?.title || 'Aucun titre en lecture'}
                 </h2>
-                <p className="truncate text-sm text-zinc-300">
-                  {currentTrack?.artist || 'Lancez la file ou la musique d’ambiance'}
+                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400 sm:text-sm">
+                  {currentTrack?.artist ||
+                    'Lancez la file d’attente ou l’ambiance du bar.'}
                 </p>
               </div>
             </div>
@@ -167,7 +186,7 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
         </div>
 
         {/* Track Info + Progress + Transport Controls */}
-        <div className="space-y-4 lg:col-span-8">
+        <div className={`space-y-4 ${isYouTubeDeck ? 'lg:col-span-8' : 'lg:col-span-7'}`}>
           {currentTrack?.source === 'youtube' && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">

@@ -108,31 +108,40 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
     );
   }
 
+  const hasTrackMetadata = Boolean(title.trim() || artist.trim());
   const palette = getPalette(genre, `${title}:${artist}`);
-  const monogram = getMonogram(title, artist);
+  const monogram = hasTrackMetadata ? getMonogram(title, artist) : 'RL';
   const isLarge = size === 'lg' || size === 'xl' || size === 'tv';
 
   return (
     <div
       aria-hidden="true"
-      className={`relative flex shrink-0 select-none flex-col items-center justify-center overflow-hidden border bg-gradient-to-br ${palette.bg} ${palette.ring} ${sizeClass} ${className}`}
+      className={`relative flex shrink-0 select-none flex-col items-center justify-center overflow-hidden border bg-gradient-to-br ${
+        hasTrackMetadata
+          ? `${palette.bg} ${palette.ring}`
+          : 'from-zinc-900 via-neutral-950 to-black border-white/15'
+      } ${sizeClass} ${className}`}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(239,68,68,0.24),transparent_65%)]" />
+      <div
+        className={`pointer-events-none absolute inset-0 ${
+          hasTrackMetadata
+            ? 'bg-[radial-gradient(circle_at_25%_20%,rgba(239,68,68,0.24),transparent_65%)]'
+            : 'bg-[radial-gradient(circle_at_30%_20%,rgba(239,68,68,0.2),rgba(255,255,255,0.03)_45%,transparent_75%)]'
+        }`}
+      />
       {isLarge && (
         <>
           <div
-            className={`rlm-disc-spin pointer-events-none absolute inset-2 rounded-full border border-white/10 bg-[repeating-radial-gradient(circle_at_center,rgba(255,255,255,0.06)_0px,rgba(255,255,255,0.06)_1px,transparent_1px,transparent_7px)] opacity-60 ${
-              isPlaying ? '' : 'rlm-disc-paused opacity-35'
+            className={`rlm-disc-spin pointer-events-none absolute inset-2 rounded-full border border-white/12 bg-[repeating-radial-gradient(circle_at_center,rgba(255,255,255,0.07)_0px,rgba(255,255,255,0.07)_1px,transparent_1px,transparent_6px)] ${
+              isPlaying ? 'opacity-75' : 'rlm-disc-paused opacity-45'
             }`}
           />
           <div
-            className={`pointer-events-none absolute inset-0 bg-[conic-gradient(from_45deg_at_50%_50%,transparent_0deg,rgba(255,255,255,0.09)_32deg,transparent_68deg,rgba(239,68,68,0.12)_210deg,transparent_255deg)] transition-opacity duration-500 ${
-              isPlaying ? 'opacity-100' : 'opacity-40'
+            className={`pointer-events-none absolute inset-0 bg-[conic-gradient(from_45deg_at_50%_50%,transparent_0deg,rgba(255,255,255,0.1)_28deg,transparent_64deg,rgba(239,68,68,0.14)_210deg,transparent_255deg)] transition-opacity duration-500 ${
+              isPlaying ? 'opacity-100' : 'opacity-45'
             }`}
           />
-          <div
-            className={`pointer-events-none absolute h-[58%] w-[58%] rounded-full border border-red-500/30 bg-black/80 shadow-[0_0_28px_rgba(0,0,0,0.9)]`}
-          />
+          <div className="pointer-events-none absolute h-[54%] w-[54%] rounded-full border border-red-500/35 bg-black/90 shadow-[0_0_24px_rgba(0,0,0,0.95)]" />
         </>
       )}
       {size === 'sm' ? (
@@ -150,21 +159,32 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
             </span>
           )}
         </div>
+      ) : !hasTrackMetadata ? (
+        <div className="relative z-10 flex flex-col items-center justify-center">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-red-500/45 bg-gradient-to-br from-red-600/30 to-black shadow-inner">
+            <div className="h-2.5 w-2.5 rounded-full bg-zinc-200 ring-2 ring-black/80" />
+          </div>
+          {size !== 'lg' && (
+            <span className="mt-2 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-400">
+              Deck
+            </span>
+          )}
+        </div>
       ) : (
         <div className="relative z-10 flex flex-col items-center justify-center px-3 text-center">
           <Disc3
-            className={`${size === 'tv' ? 'h-12 w-12 md:h-14 md:w-14' : 'h-11 w-11'} ${palette.accent} ${
+            className={`${size === 'tv' ? 'h-12 w-12 md:h-14 md:w-14' : 'h-7 w-7'} ${palette.accent} ${
               isPlaying ? 'animate-spin' : ''
             }`}
             style={isPlaying ? {animationDuration: '6s'} : undefined}
           />
           <span
-            className={`mt-2 font-display font-extrabold tracking-wider text-white ${
+            className={`mt-1 font-display font-extrabold tracking-wider text-white ${
               size === 'tv'
                 ? 'text-3xl md:text-4xl lg:text-5xl xl:text-6xl'
                 : size === 'xl'
                 ? 'text-3xl lg:text-4xl'
-                : 'text-lg'
+                : 'text-sm'
             }`}
           >
             {monogram}
