@@ -642,11 +642,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({onNavigate, onExit}
             )}
 
             {/* Primary Launch Card */}
-            <section className="rlm-neon-fiber-card relative overflow-hidden rounded-2xl border border-sky-400/25 bg-[#0A0A0C] p-6 sm:p-8">
-              <div
-                aria-hidden="true"
-                className="rlm-neon-fiber-line pointer-events-none absolute inset-x-0 top-0"
-              />
+            <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8">
               <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-3">

@@ -910,7 +910,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
                 <span>{compactReturnBadge}</span>
               </span>
             ) : (
-              <BrandMark size="sm" className="!h-9 !w-9 sm:!h-11 sm:!w-11" />
+              <BrandMark size="sm" className="!h-11 !w-11 sm:!h-13 sm:!w-13" />
             )}
             <span className="h-5 w-px shrink-0 bg-white/15" aria-hidden="true" />
             <LiveBarBadge

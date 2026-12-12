@@ -50,51 +50,9 @@
   background: rgba(239, 68, 68, 0.6);
 }
 
-.rlm-arch-glow {
-  animation: rlmArchPulse 2.8s ease-in-out infinite;
-}
-
-.rlm-grooves {
-  transform-origin: 256px 236px;
-  animation: rlmVinylTurn 18s linear infinite;
-}
-
-.rlm-play-btn {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: rlmPlayBeat 1.8s ease-in-out infinite;
-}
-
-.rlm-eq-bar {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: rlmEqDance 1.05s ease-in-out infinite;
-}
-
-.rlm-eq-1 { animation-delay: 0.05s; }
-.rlm-eq-2 { animation-delay: 0.25s; }
-.rlm-eq-3 { animation-delay: 0.1s; }
-.rlm-eq-4 { animation-delay: 0.35s; }
-.rlm-eq-5 { animation-delay: 0.18s; }
-
-@keyframes rlmArchPulse {
-  0%, 100% { opacity: 0.84; }
-  50% { opacity: 1; }
-}
-
 @keyframes rlmVinylTurn {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
-}
-
-@keyframes rlmPlayBeat {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.07); }
-}
-
-@keyframes rlmEqDance {
-  0%, 100% { transform: scaleY(0.55); }
-  50% { transform: scaleY(1.12); }
 }
 
 .rlm-disc-spin {
@@ -196,48 +154,6 @@
   will-change: transform, opacity;
 }
 
-.rlm-neon-fiber-card {
-  box-shadow:
-    inset 0 1px 0 rgba(56, 189, 248, 0.3),
-    0 0 28px -12px rgba(56, 189, 248, 0.28);
-}
-
-.rlm-neon-fiber-line {
-  position: relative;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: linear-gradient(
-    90deg,
-    rgba(56, 189, 248, 0.12) 0%,
-    rgba(56, 189, 248, 0.85) 35%,
-    rgba(244, 63, 94, 0.85) 70%,
-    rgba(56, 189, 248, 0.12) 100%
-  );
-  box-shadow:
-    0 0 10px rgba(56, 189, 248, 0.55),
-    0 0 18px rgba(239, 68, 68, 0.35);
-}
-
-.rlm-neon-fiber-line::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 42%;
-  background: linear-gradient(90deg, transparent, rgba(224, 242, 254, 0.95), transparent);
-  animation: rlmNeonFiberPulse 3.4s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes rlmNeonFiberPulse {
-  0% {
-    transform: translate3d(-110%, 0, 0);
-  }
-  100% {
-    transform: translate3d(260%, 0, 0);
-  }
-}
-
 .rlm-live-dot {
   animation: rlmLiveDotPulse 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   will-change: transform, opacity;
@@ -299,17 +215,12 @@
     scroll-behavior: auto;
   }
 
-  .rlm-arch-glow,
-  .rlm-grooves,
-  .rlm-play-btn,
-  .rlm-eq-bar,
   .rlm-disc-spin,
   .rlm-stage-aurora,
   .rlm-beat-halo,
   .rlm-beat-halo-delayed,
   .rlm-transcript-shimmer,
   .rlm-spotlight-confetti,
-  .rlm-neon-fiber-line::after,
   .rlm-live-dot,
   .rlm-live-text,
   .rlm-live-wave-1,

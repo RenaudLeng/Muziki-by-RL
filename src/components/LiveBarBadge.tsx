@@ -6,7 +6,6 @@ interface LiveBarBadgeProps {
   offlineLabel?: string;
   liveDetail?: string;
   size?: 'sm' | 'md' | 'tv';
-  showFiberLine?: boolean;
   className?: string;
 }
 
@@ -16,7 +15,6 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
   offlineLabel = 'Reconnexion...',
   liveDetail,
   size = 'sm',
-  showFiberLine = true,
   className = '',
 }) => {
   const nameClass =
@@ -64,13 +62,6 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
             </span>
           )}
         </div>
-
-        {showFiberLine && (
-          <div
-            className={`rlm-neon-fiber-line mt-1 ${size === 'tv' ? 'max-w-[300px]' : 'max-w-[210px]'}`}
-            aria-hidden="true"
-          />
-        )}
       </div>
     </div>
   );

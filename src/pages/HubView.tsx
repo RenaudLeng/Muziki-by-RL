@@ -249,11 +249,7 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
 
         {/* Section 1: Hero + Direct Access */}
         <section className="grid items-stretch gap-6 lg:grid-cols-12 lg:gap-8">
-          <div className="rlm-neon-fiber-card relative flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-400/25 bg-[#0A0A0C] p-6 sm:p-8 lg:col-span-7">
-            <div
-              aria-hidden="true"
-              className="rlm-neon-fiber-line pointer-events-none absolute inset-x-0 top-0"
-            />
+          <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0C] p-6 sm:p-8 lg:col-span-7">
             <div>
               <div className="min-w-0">
                 <p className="flex flex-wrap items-baseline gap-x-2.5 text-xs font-semibold">
@@ -279,7 +275,6 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
                     <span className="text-red-500">Jukebox partagé · Sans application</span>
                   )}
                 </p>
-                <div className="rlm-neon-fiber-line mt-1.5 max-w-[260px]" aria-hidden="true" />
               </div>
               <h1 className="mt-3.5 max-w-xl font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl lg:text-[1.75rem] text-balance">
                 Chacun choisit sa musique, à tour de rôle.
