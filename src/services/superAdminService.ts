@@ -223,6 +223,50 @@ export async function deleteStaffAccountRecord(params: {
   }
 }
 
+export async function replaceStaffAccountAccess(params: {
+  previousAccount: StaffAccountRecord;
+  newUsername: string;
+  newPassword: string;
+  deactivatePrevious?: boolean;
+  actorUid: string;
+  actorEmail: string;
+}): Promise<StaffAccountRecord> {
+  const cleanNext = params.newUsername
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .slice(0, 64);
+
+  if (cleanNext.length < 2) {
+    throw new Error('Le nouvel identifiant doit contenir au moins 2 caractères.');
+  }
+  if (identifierToAuthEmail(cleanNext) === params.previousAccount.authEmail) {
+    throw new Error(
+      `Choisissez un nouvel identifiant différent de « ${params.previousAccount.username} » (ex : ${params.previousAccount.username}-2) ou une adresse e-mail.`
+    );
+  }
+
+  const created = await createStaffAccount({
+    username: cleanNext,
+    password: params.newPassword,
+    displayName: params.previousAccount.displayName,
+    role: params.previousAccount.role,
+    assignedBarSlug: params.previousAccount.assignedBarSlug,
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+  });
+
+  if (params.deactivatePrevious !== false && params.previousAccount.active) {
+    await toggleStaffAccountActive({
+      account: params.previousAccount,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+    });
+  }
+
+  return created;
+}
+
 async function writeAdminLog(params: {
   actorUid: string;
   actorEmail: string;

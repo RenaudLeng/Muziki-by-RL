@@ -113,8 +113,18 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   const handleExit = () => onExit(resolvedExitMode);
 
   const isOnline = useOnlineStatus();
-  const {user, authReady, anonymousBlocked, authError, firebaseOnline, signInGoogle} =
-    useAuthSession(true);
+  const {
+    user,
+    authReady,
+    authBusy,
+    anonymousBlocked,
+    authError,
+    firebaseOnline,
+    linkOrSignInGoogle,
+    signInGoogle,
+  } = useAuthSession(true);
+  const isGoogleLinked = Boolean(user && !user.isAnonymous);
+  const linkedEmail = user?.email || null;
   const [activeTab, setActiveTab] = useState<ClientTab>('local');
   const {
     bar,
@@ -719,6 +729,15 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
     } else {
       await handleRequestYouTube(target.item);
     }
+  };
+
+  const handleLinkGoogleLoyalty = async () => {
+    const res = await linkOrSignInGoogle();
+    setActionFeedback({
+      type: res.ok ? 'ok' : 'err',
+      text: res.message,
+    });
+    return res;
   };
 
   const handleSendReaction = async (kind: LiveReactionKind) => {
@@ -1471,6 +1490,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               reactionCooldown={reactionCooldown}
               loyalty={loyalty || undefined}
               useLoyaltyPriority={useLoyaltyPriority}
+              isGoogleLinked={isGoogleLinked}
+              linkedEmail={linkedEmail}
+              googleBusy={authBusy}
+              onLinkGoogle={handleLinkGoogleLoyalty}
               onNicknameChange={setNickname}
               onTableLabelChange={setTableLabel}
               onDedicationChange={setDedication}
@@ -1819,6 +1842,10 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           loyalty={loyalty}
           social={social}
           useLoyaltyPriority={useLoyaltyPriority}
+          isGoogleLinked={isGoogleLinked}
+          linkedEmail={linkedEmail}
+          googleBusy={authBusy}
+          onLinkGoogle={handleLinkGoogleLoyalty}
           onToggleUseLoyaltyPriority={setUseLoyaltyPriority}
           onClose={() => setShowLoyaltyModal(false)}
         />

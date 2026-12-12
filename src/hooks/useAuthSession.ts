@@ -1,10 +1,14 @@
+import {FirebaseError} from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
   getRedirectResult,
+  GoogleAuthProvider,
+  linkWithPopup,
   onAuthStateChanged,
   reauthenticateWithCredential,
   signInAnonymously,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -17,9 +21,18 @@ import {
   auth,
   googleProvider,
   identifierToAuthEmail,
+  PasswordResetResult,
+  sendPasswordResetForIdentifier,
   testFirestoreConnection,
   translateFirebaseAuthError,
 } from '../lib/firebase';
+
+export interface LinkGoogleResult {
+  ok: boolean;
+  mode?: 'linked' | 'restored' | 'switched';
+  email?: string | null;
+  message: string;
+}
 
 export function useAuthSession(autoAnonymous: boolean) {
   const [user, setUser] = useState<User | null>(null);
@@ -192,6 +205,91 @@ export function useAuthSession(autoAnonymous: boolean) {
     setAuthError(null);
   }, []);
 
+  const sendPasswordReset = useCallback(
+    async (identifierOrEmail: string): Promise<PasswordResetResult> => {
+      return sendPasswordResetForIdentifier(identifierOrEmail);
+    },
+    []
+  );
+
+  const linkOrSignInGoogle = useCallback(async (): Promise<LinkGoogleResult> => {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const current = auth.currentUser;
+      if (current && current.isAnonymous) {
+        try {
+          const linked = await linkWithPopup(current, googleProvider);
+          setUser(linked.user);
+          setAnonymousBlocked(false);
+          return {
+            ok: true,
+            mode: 'linked',
+            email: linked.user.email,
+            message: 'Pass Habitué sauvegardé sur votre compte Google ! Vos points sont conservés.',
+          };
+        } catch (linkErr: unknown) {
+          const code = (linkErr as {code?: string})?.code || '';
+          if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
+            const pendingCred =
+              linkErr instanceof FirebaseError
+                ? GoogleAuthProvider.credentialFromError(linkErr)
+                : null;
+            if (pendingCred) {
+              const signed = await signInWithCredential(auth, pendingCred);
+              setUser(signed.user);
+              setAnonymousBlocked(false);
+              return {
+                ok: true,
+                mode: 'restored',
+                email: signed.user.email,
+                message: 'Compte Google reconnu : votre Pass Habitué a été restauré !',
+              };
+            }
+            const signed = await signInWithPopup(auth, googleProvider);
+            setUser(signed.user);
+            setAnonymousBlocked(false);
+            return {
+              ok: true,
+              mode: 'restored',
+              email: signed.user.email,
+              message: 'Compte Google reconnu : votre Pass Habitué a été restauré !',
+            };
+          }
+          if (code === 'auth/provider-already-linked') {
+            return {
+              ok: true,
+              mode: 'linked',
+              email: current.email,
+              message: 'Votre Pass est déjà relié à votre compte Google.',
+            };
+          }
+          const msg = translateFirebaseAuthError(linkErr);
+          setAuthError(msg);
+          return {ok: false, message: msg};
+        }
+      }
+
+      const selectProvider = new GoogleAuthProvider();
+      selectProvider.setCustomParameters({prompt: 'select_account'});
+      const cred = await signInWithPopup(auth, current ? selectProvider : googleProvider);
+      setUser(cred.user);
+      setAnonymousBlocked(false);
+      return {
+        ok: true,
+        mode: 'switched',
+        email: cred.user.email,
+        message: `Connecté avec ${cred.user.email || 'Google'}.`,
+      };
+    } catch (err: unknown) {
+      const msg = translateFirebaseAuthError(err);
+      setAuthError(msg);
+      return {ok: false, message: msg};
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
   const isPasswordUser = Boolean(
     user?.providerData?.some((provider) => provider.providerId === 'password')
   );
@@ -207,6 +305,8 @@ export function useAuthSession(autoAnonymous: boolean) {
     signInWithCredentials,
     registerWithCredentials,
     changeOwnPassword,
+    sendPasswordReset,
+    linkOrSignInGoogle,
     signInGoogle,
     signOutUser,
     clearAuthError,

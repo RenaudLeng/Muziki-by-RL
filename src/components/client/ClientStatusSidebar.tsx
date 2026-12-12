@@ -1,5 +1,6 @@
-import {Award, CheckCircle2, Disc3, MapPin, MessageSquareQuote, QrCode, Ticket, Timer, User, Users} from 'lucide-react';
+import {Award, CheckCircle2, Disc3, MapPin, MessageSquareQuote, QrCode, ShieldCheck, Ticket, Timer, User, Users} from 'lucide-react';
 import React from 'react';
+import {LinkGoogleResult} from '../../hooks/useAuthSession';
 import {ClientLoyaltySummary} from '../../services/clientRequestService';
 import {formatDuration} from '../../services/mizikiEngine';
 import {REACTION_META} from '../../services/venueExtensionsService';
@@ -30,6 +31,10 @@ interface ClientStatusSidebarProps {
   reactionCooldown?: boolean;
   loyalty?: ClientLoyaltySummary;
   useLoyaltyPriority?: boolean;
+  isGoogleLinked?: boolean;
+  linkedEmail?: string | null;
+  googleBusy?: boolean;
+  onLinkGoogle?: () => Promise<LinkGoogleResult>;
   onNicknameChange: (val: string) => void;
   onTableLabelChange?: (val: string) => void;
   onDedicationChange: (val: string) => void;
@@ -61,6 +66,10 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
   reactionCooldown = false,
   loyalty,
   useLoyaltyPriority = true,
+  isGoogleLinked = false,
+  linkedEmail = null,
+  googleBusy = false,
+  onLinkGoogle,
   onNicknameChange,
   onTableLabelChange,
   onDedicationChange,
@@ -296,6 +305,33 @@ export const ClientStatusSidebar: React.FC<ClientStatusSidebarProps> = ({
                       className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer"
                     >
                       Détails
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {onLinkGoogle && (
+                <div className="mt-3 border-t border-white/10 pt-2.5">
+                  {isGoogleLinked ? (
+                    <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        Pass protégé · {linkedEmail || 'Google'}
+                      </span>
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={googleBusy}
+                      onClick={() => void onLinkGoogle()}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-medium text-zinc-200 hover:border-white/30 hover:bg-white/10 hover:text-white disabled:opacity-60 cursor-pointer"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <span>
+                        {googleBusy
+                          ? 'Connexion Google...'
+                          : 'Sauvegarder / Retrouver (Google)'}
+                      </span>
                     </button>
                   )}
                 </div>

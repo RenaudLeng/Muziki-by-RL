@@ -1,5 +1,5 @@
 import {getApp, getApps, initializeApp} from 'firebase/app';
-import {Auth, getAuth, GoogleAuthProvider} from 'firebase/auth';
+import {Auth, getAuth, GoogleAuthProvider, sendPasswordResetEmail} from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -37,6 +37,74 @@ export function identifierToAuthEmail(rawIdentifier: string): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return cleanHandle ? `${cleanHandle}@rl-miziki.app` : '';
+}
+
+export function isSyntheticAuthEmail(emailOrHandle: string | null | undefined): boolean {
+  const normalized = (emailOrHandle || '').trim().toLowerCase();
+  return normalized.endsWith('@rl-miziki.app') || (normalized.length > 0 && !normalized.includes('@'));
+}
+
+export function isValidRealEmail(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed.endsWith('@rl-miziki.app')) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+export interface PasswordResetResult {
+  ok: boolean;
+  kind: 'sent' | 'synthetic' | 'invalid' | 'error';
+  message: string;
+}
+
+export async function sendPasswordResetForIdentifier(
+  rawIdentifierOrEmail: string
+): Promise<PasswordResetResult> {
+  const trimmed = rawIdentifierOrEmail.trim().toLowerCase();
+  if (!trimmed) {
+    return {
+      ok: false,
+      kind: 'invalid',
+      message: 'Saisissez votre adresse e-mail ou votre identifiant ci-dessus.',
+    };
+  }
+  if (!trimmed.includes('@') || trimmed.endsWith('@rl-miziki.app')) {
+    return {
+      ok: false,
+      kind: 'synthetic',
+      message:
+        'Cet identifiant court n’est pas relié à une boîte e-mail. Demandez au SuperAdmin de recréer un nouvel accès depuis sa console (vos données de salle sont conservées), ou utilisez « Continuer avec Google » si le bar est lié à votre compte Google.',
+    };
+  }
+  if (!isValidRealEmail(trimmed)) {
+    return {
+      ok: false,
+      kind: 'invalid',
+      message: 'Adresse e-mail invalide. Vérifiez le format (ex : nom@domaine.com).',
+    };
+  }
+  try {
+    auth.languageCode = 'fr';
+    await sendPasswordResetEmail(auth, trimmed);
+    return {
+      ok: true,
+      kind: 'sent',
+      message: `Si un compte existe pour ${trimmed}, un lien de réinitialisation vient d’être envoyé. Vérifiez aussi vos spams.`,
+    };
+  } catch (err: unknown) {
+    const code = (err as {code?: string})?.code || '';
+    if (code === 'auth/user-not-found') {
+      return {
+        ok: false,
+        kind: 'error',
+        message: `Aucun compte e-mail trouvé pour ${trimmed}. Essayez Google si vous vous êtes connecté avec Google.`,
+      };
+    }
+    return {
+      ok: false,
+      kind: 'error',
+      message: translateFirebaseAuthError(err),
+    };
+  }
 }
 
 export function formatAccountLabel(
@@ -85,6 +153,10 @@ export function translateFirebaseAuthError(err: unknown): string {
       return 'Erreur réseau lors de la connexion. Vérifiez votre connexion internet et réessayez.';
     case 'auth/requires-recent-login':
       return 'Par sécurité, vérifiez votre mot de passe actuel pour effectuer cette modification.';
+    case 'auth/credential-already-in-use':
+      return 'Ce compte Google possède déjà un Pass Habitué enregistré. Restauration en cours...';
+    case 'auth/provider-already-linked':
+      return 'Ce Pass est déjà relié à votre compte Google.';
     default:
       return err instanceof Error ? err.message : 'Erreur de connexion.';
   }

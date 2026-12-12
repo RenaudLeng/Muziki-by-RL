@@ -1,5 +1,15 @@
-import {Award, CalendarCheck2, CheckCircle2, Disc3, Lock, Ticket, X} from 'lucide-react';
-import React, {useEffect} from 'react';
+import {
+  Award,
+  CalendarCheck2,
+  CheckCircle2,
+  Disc3,
+  Lock,
+  ShieldCheck,
+  Ticket,
+  X,
+} from 'lucide-react';
+import React, {useEffect, useState} from 'react';
+import {LinkGoogleResult} from '../../hooks/useAuthSession';
 import {ClientLoyaltySummary} from '../../services/clientRequestService';
 import {BarSocialExtension} from '../../types/miziki';
 import {ClientSocialLoyaltyCard} from './ClientSocialLoyaltyCard';
@@ -9,18 +19,49 @@ interface LoyaltyVipModalProps {
   loyalty: ClientLoyaltySummary;
   social?: BarSocialExtension | null;
   useLoyaltyPriority: boolean;
+  isGoogleLinked?: boolean;
+  linkedEmail?: string | null;
+  googleBusy?: boolean;
+  onLinkGoogle?: () => Promise<LinkGoogleResult>;
   onToggleUseLoyaltyPriority: (next: boolean) => void;
   onClose: () => void;
 }
+
+const GoogleMark: React.FC<{className?: string}> = ({className = 'h-4 w-4'}) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path
+      fill="#EA4335"
+      d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"
+    />
+    <path
+      fill="#34A853"
+      d="M3.5 7.4l3.2 2.3C7.6 7.9 9.6 6.6 12 6.6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4c-3.7 0-6.9 2.1-8.5 5z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M12 21.6c2.5 0 4.6-.8 6.2-2.2l-2.9-2.4c-.8.6-1.8 1-3.3 1-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.6 3.1 4.9 5.1 8.7 5.1z"
+    />
+    <path
+      fill="#4285F4"
+      d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.5c-.3 1.4-1.1 2.4-2.2 3.1l2.9 2.4c1.7-1.6 3-4 3-7.8z"
+    />
+  </svg>
+);
 
 export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
   barName,
   loyalty,
   social,
   useLoyaltyPriority,
+  isGoogleLinked = false,
+  linkedEmail = null,
+  googleBusy = false,
+  onLinkGoogle,
   onToggleUseLoyaltyPriority,
   onClose,
 }) => {
+  const [linkFeedback, setLinkFeedback] = useState<LinkGoogleResult | null>(null);
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -28,6 +69,13 @@ export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
+
+  const handleGoogleAction = async () => {
+    if (!onLinkGoogle) return;
+    setLinkFeedback(null);
+    const res = await onLinkGoogle();
+    setLinkFeedback(res);
+  };
 
   return (
     <div
@@ -180,6 +228,69 @@ export const LoyaltyVipModal: React.FC<LoyaltyVipModalProps> = ({
             <p className="leading-relaxed">
               Chaque soirée où vous ouvrez la salle (+1) et chaque morceau diffusé par le DJ (+1) rapprochent votre badge du niveau Habitué.
             </p>
+          </div>
+        )}
+
+        {/* Option A: Save / Restore Loyalty Pass with 1-Click Google Link */}
+        {onLinkGoogle && (
+          <div className="mt-4 rounded-xl border border-white/10 bg-black p-3.5">
+            {isGoogleLinked ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white">
+                      Pass sauvegardé avec Google
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-400">
+                      {linkedEmail || 'Compte Google connecté'} · Valable sur tout appareil
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={() => void handleGoogleAction()}
+                  className="min-h-[40px] shrink-0 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+                >
+                  {googleBusy ? 'Patientez...' : 'Changer'}
+                </button>
+              </div>
+            ) : (
+              <div>
+                <p className="text-xs font-semibold text-white">
+                  Ne perdez jamais vos points
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+                  En 1 clic avec Google, gardez votre fidélité si vous changez de téléphone ou videz votre navigateur.
+                </p>
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={() => void handleGoogleAction()}
+                  className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-white/30 hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+                >
+                  <GoogleMark className="h-4 w-4 shrink-0" />
+                  <span>
+                    {googleBusy
+                      ? 'Connexion à Google...'
+                      : 'Sauvegarder ou retrouver avec Google'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {linkFeedback && (
+              <div
+                className={`mt-2.5 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                  linkFeedback.ok
+                    ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-200'
+                    : 'border-red-500/35 bg-red-950/30 text-red-200'
+                }`}
+              >
+                {linkFeedback.message}
+              </div>
+            )}
           </div>
         )}
 

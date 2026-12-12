@@ -23,7 +23,11 @@ import {BarFilter, SuperAdminBarsTab} from '../components/superadmin/SuperAdminB
 import {SuperAdminPlatformTab} from '../components/superadmin/SuperAdminPlatformTab';
 import {SuperAdminStaffTab} from '../components/superadmin/SuperAdminStaffTab';
 import {useAuthSession} from '../hooks/useAuthSession';
-import {formatAccountLabel, identifierToAuthEmail} from '../lib/firebase';
+import {
+  formatAccountLabel,
+  identifierToAuthEmail,
+  sendPasswordResetForIdentifier,
+} from '../lib/firebase';
 import {DEFAULT_PLATFORM_CONFIG, fetchPlatformConfig} from '../services/mizikiEngine';
 import {
   addSuperAdminRecord,
@@ -39,6 +43,7 @@ import {
   listSuperAdmins,
   PRIMARY_SUPERADMIN_EMAIL,
   removeSuperAdminRecord,
+  replaceStaffAccountAccess,
   savePlatformConfigBySuperAdmin,
   setBarSuspendedBySuperAdmin,
   toggleBarQueueBySuperAdmin,
@@ -449,6 +454,57 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
     }
   };
 
+  const handleSendStaffResetEmail = async (account: StaffAccountRecord) => {
+    setBusyStaffUid(account.uid);
+    setFeedback(null);
+    try {
+      const res = await sendPasswordResetForIdentifier(account.authEmail);
+      setFeedback({
+        type: res.ok ? 'ok' : 'err',
+        text: res.message,
+      });
+    } finally {
+      setBusyStaffUid(null);
+    }
+  };
+
+  const handleReplaceStaffAccount = async (params: {
+    previousAccount: StaffAccountRecord;
+    newUsername: string;
+    newPassword: string;
+    deactivatePrevious: boolean;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    setBusyStaffUid(params.previousAccount.uid);
+    setFeedback(null);
+    try {
+      const created = await replaceStaffAccountAccess({
+        previousAccount: params.previousAccount,
+        newUsername: params.newUsername,
+        newPassword: params.newPassword,
+        deactivatePrevious: params.deactivatePrevious,
+        actorUid: user.uid,
+        actorEmail: user.email || PRIMARY_SUPERADMIN_EMAIL,
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Nouvel accès « ${created.username} » créé pour ${created.assignedBarSlug}${
+          params.deactivatePrevious ? ` (ancien accès « ${params.previousAccount.username} » désactivé)` : ''
+        }.`,
+      });
+      await loadAll();
+      return true;
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Remplacement impossible.',
+      });
+      return false;
+    } finally {
+      setBusyStaffUid(null);
+    }
+  };
+
   const handleFirstSuperAdminSetup = async (identifier: string, password: string) => {
     setSetupError(null);
     setSetupBusy(true);
@@ -560,6 +616,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
                   passwordPlaceholder="Choisissez un mot de passe (min. 6)"
                   busy={authBusy || setupBusy}
                   error={setupError || authError}
+                  allowRecovery={false}
                   onSubmit={handleFirstSuperAdminSetup}
                   onOptionalGoogle={signInGoogle}
                   googleLabel="Ou activer directement avec Google"
@@ -931,6 +988,8 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({onNavigate, onExi
             onCreateAccount={handleCreateStaff}
             onToggleActive={handleToggleStaff}
             onDeleteAccount={handleDeleteStaff}
+            onSendResetEmail={handleSendStaffResetEmail}
+            onReplaceAccount={handleReplaceStaffAccount}
           />
         )}
 
