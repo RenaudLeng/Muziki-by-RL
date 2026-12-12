@@ -36,12 +36,27 @@ function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
     .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    });
 }
 
 export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
+  if (res.setHeader) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  }
   if (req.method && req.method !== 'GET') {
     res.status(405).json({error: 'METHOD_NOT_ALLOWED'});
     return;

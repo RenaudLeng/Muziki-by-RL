@@ -75,8 +75,17 @@ export const HeroGabonShowcase: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [videoReady, setVideoReady] = useState(false);
 
-  const configuredVideoUrl =
-    (import.meta.env.VITE_HERO_VIDEO_URL as string | undefined)?.trim() || '';
+  const configuredVideoUrl = (() => {
+    const raw = (import.meta.env.VITE_HERO_VIDEO_URL as string | undefined)?.trim() || '';
+    if (!raw) return '';
+    if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  })();
 
   useEffect(() => {
     if (videoReady || prefersReducedMotion) return;

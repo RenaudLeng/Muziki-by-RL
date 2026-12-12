@@ -1,5 +1,6 @@
 import {doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch} from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {sanitizeThumbnailUrl} from './mizikiEngine';
 import {
   BarDocument,
   BarUserDocument,
@@ -252,8 +253,9 @@ export async function submitClientRequest(params: {
       if (params.localTrackId) {
         requestPayload.localTrackId = params.localTrackId.slice(0, 128);
       }
-      if (params.thumbnailUrl) {
-        requestPayload.thumbnailUrl = params.thumbnailUrl.slice(0, 512);
+      const cleanThumb = sanitizeThumbnailUrl(params.thumbnailUrl);
+      if (cleanThumb) {
+        requestPayload.thumbnailUrl = cleanThumb;
       }
       if (cleanTable) {
         requestPayload.tableLabel = cleanTable;

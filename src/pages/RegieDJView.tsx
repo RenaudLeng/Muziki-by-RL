@@ -34,7 +34,7 @@ import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarRegieSync} from '../hooks/useBarSync';
 import {useWakeLock} from '../hooks/useWakeLock';
-import {formatAccountLabel} from '../lib/firebase';
+import {formatAccountLabel, getFirebaseAuthHeaders} from '../lib/firebase';
 import {
   ensureAudioNormalizerActive,
   tryAttachAudioNormalizer,
@@ -577,7 +577,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
           if (cancelled || !rec || rec.blob.size > 24 * 1024 * 1024) return;
           const putResp = await fetch(url, {
             method: 'PUT',
-            headers: {'Content-Type': rec.mimeType || 'audio/mpeg'},
+            headers: await getFirebaseAuthHeaders({'Content-Type': rec.mimeType || 'audio/mpeg'}),
             body: rec.blob,
           });
           if (!cancelled && putResp.ok) {

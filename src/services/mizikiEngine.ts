@@ -13,7 +13,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {
+  db,
+  getFirebaseAuthHeaders,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import {
   AmbientTrackDocument,
   BarConfiguration,
@@ -44,12 +49,32 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
 export function normalizeExternalUrl(raw: string | undefined): string {
   const trimmed = (raw || '').trim().slice(0, 240);
   if (!trimmed) return '';
-  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)) {
-    return `https://${trimmed}`;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return '';
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)
+    ? `https://${trimmed}`
+    : '';
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString().slice(0, 240);
+  } catch {
+    return '';
   }
-  return '';
+}
+
+export function sanitizeThumbnailUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString().slice(0, 512);
+  } catch {
+    return '';
+  }
 }
 
 const PUBLIC_APP_ORIGIN_STORAGE_KEY = 'rl_miziki_public_origin';
@@ -712,8 +737,8 @@ export async function advancePlayback(params: {
         if (cleanYt) nextCurrent.youtubeVideoId = cleanYt;
         const cleanLocal = (nextItem.localTrackId || '').trim().slice(0, 128);
         if (cleanLocal) nextCurrent.localTrackId = cleanLocal;
-        const cleanThumb = (nextItem.thumbnailUrl || '').trim();
-        if (cleanThumb && cleanThumb.length <= 512) nextCurrent.thumbnailUrl = cleanThumb;
+        const cleanThumb = sanitizeThumbnailUrl(nextItem.thumbnailUrl);
+        if (cleanThumb) nextCurrent.thumbnailUrl = cleanThumb;
         const cleanTable = (nextItem.tableLabel || '').trim().slice(0, 24);
         if (cleanTable) nextCurrent.tableLabel = cleanTable;
         const cleanDedication = (nextItem.dedication || '').trim().slice(0, 140);
@@ -775,8 +800,9 @@ function sanitizeCurrentTrackPatch(track: CurrentTrackState): CurrentTrackState 
   };
   if (track.youtubeVideoId) clean.youtubeVideoId = track.youtubeVideoId.trim().slice(0, 32);
   if (track.localTrackId) clean.localTrackId = track.localTrackId.trim().slice(0, 128);
-  if (track.thumbnailUrl && track.thumbnailUrl.trim().length <= 512) {
-    clean.thumbnailUrl = track.thumbnailUrl.trim();
+  const cleanThumb = sanitizeThumbnailUrl(track.thumbnailUrl);
+  if (cleanThumb) {
+    clean.thumbnailUrl = cleanThumb;
   }
   if (track.clientUid) clean.clientUid = track.clientUid.trim().slice(0, 128);
   if (track.tableLabel) clean.tableLabel = track.tableLabel.trim().slice(0, 24);
@@ -1222,6 +1248,7 @@ function generateSixDigitTvCode(): string {
 }
 
 const tvPairingTransportByCode = new Map<string, 'firestore' | 'server'>();
+const tvPairingServerSecrets = new Map<string, string>();
 
 async function createServerTvPairingSession(): Promise<TvPairingDocument> {
   const resp = await fetch('/api/tv-pairing/create', {method: 'POST'});
@@ -1230,10 +1257,14 @@ async function createServerTvPairingSession(): Promise<TvPairingDocument> {
   }
   const data = (await resp.json()) as {
     code: string;
+    tvSecret?: string;
     status: 'waiting' | 'paired';
     expiresAtMs: number;
   };
   tvPairingTransportByCode.set(data.code, 'server');
+  if (data.tvSecret) {
+    tvPairingServerSecrets.set(data.code, data.tvSecret);
+  }
   return {
     code: data.code,
     tvUid: 'tv-browser',
@@ -1353,11 +1384,17 @@ export async function deleteTvPairingSession(code: string): Promise<void> {
   const cleanCode = code.replace(/\D/g, '').slice(0, 6);
   if (cleanCode.length !== 6) return;
   const transport = tvPairingTransportByCode.get(cleanCode);
+  const tvSecret = tvPairingServerSecrets.get(cleanCode);
   tvPairingTransportByCode.delete(cleanCode);
+  tvPairingServerSecrets.delete(cleanCode);
 
   if (transport === 'server') {
     try {
-      await fetch(`/api/tv-pairing/${encodeURIComponent(cleanCode)}`, {method: 'DELETE'});
+      const headers = await getFirebaseAuthHeaders(tvSecret ? {'X-Tv-Secret': tvSecret} : {});
+      await fetch(`/api/tv-pairing/${encodeURIComponent(cleanCode)}`, {
+        method: 'DELETE',
+        headers,
+      });
     } catch {
       // Best-effort cleanup
     }
@@ -1387,12 +1424,11 @@ async function pairTvViaServerFallback(params: {
   code: string;
   barId: string;
   barName: string;
-  operatorUid: string;
 }): Promise<{barId: string; barName: string} | null> {
   try {
     const resp = await fetch('/api/tv-pairing/pair', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify(params),
     });
     const payload = (await resp.json().catch(() => ({}))) as {
@@ -1408,12 +1444,18 @@ async function pairTvViaServerFallback(params: {
         barName: payload.barName || params.barName,
       };
     }
-    if (resp.status === 409 || resp.status === 410) {
+    if (resp.status === 401 || resp.status === 403 || resp.status === 409 || resp.status === 410) {
       throw new Error(payload.message || 'Code TV invalide ou expiré.');
     }
     return null;
   } catch (err) {
-    if (err instanceof Error && (err.message.includes('expiré') || err.message.includes('utilisé'))) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('expiré') ||
+        err.message.includes('utilisé') ||
+        err.message.includes('Session') ||
+        err.message.includes('Autorisation'))
+    ) {
       throw err;
     }
     return null;
@@ -1447,7 +1489,6 @@ export async function pairTvWithCode(params: {
       code: cleanCode,
       barId: params.barId,
       barName: cleanBarName,
-      operatorUid: params.operatorUid,
     });
     if (serverPaired) {
       return serverPaired;

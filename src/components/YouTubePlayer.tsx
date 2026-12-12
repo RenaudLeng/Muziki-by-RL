@@ -130,8 +130,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
 
       const targetDiv = document.createElement('div');
       targetDiv.className = 'w-full h-full';
-      containerRef.current.innerHTML = '';
-      containerRef.current.appendChild(targetDiv);
+      containerRef.current.replaceChildren(targetDiv);
 
       const initialStart = Math.max(0, Math.floor(startAtSecRef.current));
       loadedVideoRef.current = videoId;

@@ -97,10 +97,21 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
 }) => {
   const sizeClass = SIZE_CLASSES[size];
 
-  if (thumbnailUrl) {
+  const safeThumbnailUrl = (() => {
+    const trimmed = (thumbnailUrl || '').trim();
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch {
+      return '';
+    }
+  })();
+
+  if (safeThumbnailUrl) {
     return (
       <img
-        src={thumbnailUrl}
+        src={safeThumbnailUrl}
         alt={title || 'Pochette'}
         referrerPolicy="no-referrer"
         className={`shrink-0 border border-white/10 object-cover ${sizeClass} ${className}`}

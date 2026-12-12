@@ -1,5 +1,6 @@
 import {doc, getDoc, serverTimestamp, writeBatch} from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {sanitizeThumbnailUrl} from './mizikiEngine';
 import {QueueItemDocument, TrackRequestDocument} from '../types/miziki';
 
 function isTrackRequestDocId(id: string | undefined): boolean {
@@ -110,8 +111,8 @@ export async function acceptRequestToQueue(params: {
         queueItem.localTrackId = cleanLocal;
       }
     }
-    if (params.request.thumbnailUrl && params.request.thumbnailUrl.trim().length <= 512) {
-      const cleanThumb = params.request.thumbnailUrl.trim();
+    const cleanThumb = sanitizeThumbnailUrl(params.request.thumbnailUrl);
+    if (cleanThumb) {
       queuePayload.thumbnailUrl = cleanThumb;
       queueItem.thumbnailUrl = cleanThumb;
     }
@@ -374,8 +375,9 @@ export async function acceptAllPendingRequests(params: {
       const cleanLocal = req.localTrackId.trim().slice(0, 128);
       if (cleanLocal) queuePayload.localTrackId = cleanLocal;
     }
-    if (req.thumbnailUrl && req.thumbnailUrl.trim().length <= 512) {
-      queuePayload.thumbnailUrl = req.thumbnailUrl.trim();
+    const cleanThumb = sanitizeThumbnailUrl(req.thumbnailUrl);
+    if (cleanThumb) {
+      queuePayload.thumbnailUrl = cleanThumb;
     }
     if (req.dedication) {
       const cleanDed = req.dedication.trim().slice(0, 140);

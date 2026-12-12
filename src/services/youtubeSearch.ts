@@ -29,9 +29,37 @@ function parseIsoDuration(iso: string | undefined): number {
 }
 
 function decodeEntities(text: string): string {
-  const el = document.createElement('textarea');
-  el.innerHTML = text;
-  return el.value;
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    });
+}
+
+function sanitizeYouTubeThumbnail(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString().slice(0, 512);
+  } catch {
+    return '';
+  }
 }
 
 async function searchDirectWithBrowserKey(query: string, apiKey: string): Promise<YouTubeSearchResponse> {
@@ -104,8 +132,9 @@ async function searchDirectWithBrowserKey(query: string, apiKey: string): Promis
       videoId,
       title: decodeEntities(item.snippet?.title || 'Sans titre'),
       channelTitle: decodeEntities(item.snippet?.channelTitle || 'YouTube'),
-      thumbnailUrl:
-        item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
+      thumbnailUrl: sanitizeYouTubeThumbnail(
+        item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url
+      ),
       durationSec: details?.durationSec || 0,
       embeddable: details ? details.embeddable : true,
     };

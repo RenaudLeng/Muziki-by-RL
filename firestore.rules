@@ -102,6 +102,33 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isValidOptionalHttpUrl(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && (data[key] == '' || (data[key].size() <= maxLen && data[key].matches('^https?://.*'))));
+    }
+
+    function isValidBrandingLogoUrl(val) {
+      return val is string && val.size() <= 65536 && (
+        val == '' ||
+        val.matches('^https?://.*') ||
+        val.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$')
+      );
+    }
+
+    function isValidQuizOption(opt) {
+      return opt is map
+        && opt.keys().hasAll(['id', 'label', 'votes'])
+        && opt.keys().hasOnly(['id', 'label', 'votes'])
+        && opt.id is string && opt.id.size() >= 1 && opt.id.size() <= 32
+        && opt.label is string && opt.label.size() >= 1 && opt.label.size() <= 48
+        && opt.votes is int && opt.votes >= 0 && opt.votes <= 10000;
+    }
+
+    function isQuizOptionVoteStepValid(oldOpt, newOpt, isTarget) {
+      return newOpt.id == oldOpt.id
+        && newOpt.label == oldOpt.label
+        && newOpt.votes == (isTarget ? oldOpt.votes + 1 : oldOpt.votes);
+    }
+
     // --- Validation Blueprints ---
     function isValidBar(data) {
       return data.keys().hasAll(['slug', 'name', 'ownerUid', 'configuration', 'publicState', 'createdAt', 'updatedAt'])
@@ -154,7 +181,7 @@ service cloud.firestore {
           && data.currentTrack.elapsedBeforePauseMs is number && data.currentTrack.elapsedBeforePauseMs >= 0
           && isValidOptionalString(data.currentTrack, 'youtubeVideoId', 32)
           && isValidOptionalString(data.currentTrack, 'localTrackId', 128)
-          && isValidOptionalString(data.currentTrack, 'thumbnailUrl', 512)
+          && isValidOptionalHttpUrl(data.currentTrack, 'thumbnailUrl', 512)
           && isValidOptionalString(data.currentTrack, 'clientUid', 128)
           && isValidOptionalString(data.currentTrack, 'tableLabel', 24)
           && isValidOptionalString(data.currentTrack, 'dedication', 140)
@@ -200,7 +227,7 @@ service cloud.firestore {
         && data.source in ['local', 'youtube']
         && isValidOptionalString(data, 'youtubeVideoId', 32)
         && isValidOptionalString(data, 'localTrackId', 128)
-        && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && isValidOptionalHttpUrl(data, 'thumbnailUrl', 512)
         && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.status in ['pending', 'queued', 'playing', 'completed', 'rejected', 'cancelled']
@@ -223,7 +250,7 @@ service cloud.firestore {
         && data.source in ['local', 'youtube']
         && isValidOptionalString(data, 'youtubeVideoId', 32)
         && isValidOptionalString(data, 'localTrackId', 128)
-        && isValidOptionalString(data, 'thumbnailUrl', 512)
+        && isValidOptionalHttpUrl(data, 'thumbnailUrl', 512)
         && isValidOptionalString(data, 'dedication', 140)
         && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
         && data.order is number && data.order >= 0
@@ -345,9 +372,9 @@ service cloud.firestore {
         && data.defaultMaxTrackDurationSec is int && data.defaultMaxTrackDurationSec >= 30 && data.defaultMaxTrackDurationSec <= 600
         && data.defaultCooldownSec is int && data.defaultCooldownSec >= 0 && data.defaultCooldownSec <= 3600
         && data.defaultMaxQueueLength is int && data.defaultMaxQueueLength >= 1 && data.defaultMaxQueueLength <= 50
-        && isValidOptionalString(data, 'facebookUrl', 240)
-        && isValidOptionalString(data, 'tiktokUrl', 240)
-        && isValidOptionalString(data, 'youtubeUrl', 240)
+        && isValidOptionalHttpUrl(data, 'facebookUrl', 240)
+        && isValidOptionalHttpUrl(data, 'tiktokUrl', 240)
+        && isValidOptionalHttpUrl(data, 'youtubeUrl', 240)
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -434,7 +461,7 @@ service cloud.firestore {
             data.extType == 'branding'
             && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
             && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
-            && data.logoUrl is string && data.logoUrl.size() <= 65536
+            && isValidBrandingLogoUrl(data.logoUrl)
           ) || (
             data.extType == 'menu'
             && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'currency', 'items', 'updatedAt'])
@@ -454,7 +481,10 @@ service cloud.firestore {
             && data.mode in ['quiz', 'poll']
             && data.question is string && data.question.size() >= 1 && data.question.size() <= 120
             && data.options is list && data.options.size() >= 2 && data.options.size() <= 4
-            && data.options[0] is map && data.options[0].keys().hasOnly(['id', 'label', 'votes'])
+            && isValidQuizOption(data.options[0])
+            && isValidQuizOption(data.options[1])
+            && (data.options.size() < 3 || isValidQuizOption(data.options[2]))
+            && (data.options.size() < 4 || isValidQuizOption(data.options[3]))
             && (!('correctIndex' in data) || data.correctIndex == null || (data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3))
             && data.revealed is bool
             && isValidOptionalString(data, 'rewardLabel', 64)
@@ -466,10 +496,10 @@ service cloud.firestore {
             && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'enabled', 'headline', 'googleReviewUrl', 'instagramUrl', 'tiktokUrl', 'facebookUrl', 'updatedAt'])
             && data.enabled is bool
             && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 80
-            && isValidOptionalString(data, 'googleReviewUrl', 320)
-            && isValidOptionalString(data, 'instagramUrl', 320)
-            && isValidOptionalString(data, 'tiktokUrl', 320)
-            && isValidOptionalString(data, 'facebookUrl', 320)
+            && isValidOptionalHttpUrl(data, 'googleReviewUrl', 320)
+            && isValidOptionalHttpUrl(data, 'instagramUrl', 320)
+            && isValidOptionalHttpUrl(data, 'tiktokUrl', 320)
+            && isValidOptionalHttpUrl(data, 'facebookUrl', 320)
           ) || (
             data.extType == 'tv_backup'
             && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'enabled', 'inactivitySec', 'message', 'playlist', 'updatedAt'])
@@ -1037,6 +1067,11 @@ service cloud.firestore {
               && incoming().options.size() == existing().options.size()
               && existsAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid))
               && !exists(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid))
+              && getAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid)).data.optionIndex < existing().options.size()
+              && isQuizOptionVoteStepValid(existing().options[0], incoming().options[0], getAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid)).data.optionIndex == 0)
+              && isQuizOptionVoteStepValid(existing().options[1], incoming().options[1], getAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid)).data.optionIndex == 1)
+              && (existing().options.size() < 3 || isQuizOptionVoteStepValid(existing().options[2], incoming().options[2], getAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid)).data.optionIndex == 2))
+              && (existing().options.size() < 4 || isQuizOptionVoteStepValid(existing().options[3], incoming().options[3], getAfter(/databases/$(database)/documents/bars/$(barId)/quizVotes/$(existing().roundId + '_' + request.auth.uid)).data.optionIndex == 3))
             )
           );
         allow delete: if isValidId(barId) && isValidId(extId) && (isBarOwner(barId) || isSuperAdmin());
@@ -1071,7 +1106,8 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/bars/$(barId)/extensions/quiz)
           && get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.active == true
-          && get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.roundId == incoming().roundId;
+          && get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.roundId == incoming().roundId
+          && incoming().optionIndex < get(/databases/$(database)/documents/bars/$(barId)/extensions/quiz).data.options.size();
         allow update: if false;
         allow delete: if isValidId(barId) && isValidId(voteId) && (isBarOwner(barId) || isSuperAdmin());
       }

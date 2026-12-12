@@ -59,6 +59,7 @@ import {
   setPairedTvBarSlug,
   subscribeTvPairing,
 } from '../services/mizikiEngine';
+import {checkIsSuperAdmin, fetchStaffAccount} from '../services/superAdminService';
 import {getTvTheme} from '../services/tvThemes';
 import {
   computeEveningLeaderboard,
@@ -345,19 +346,37 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       return;
     }
     let active = true;
-    void listOwnerBars(user.uid)
-      .then((bars) => {
-        if (active) {
-          setOwnerBars(bars.filter((b) => !b.suspended));
+    void (async () => {
+      const [account, superAdminOk] = await Promise.all([
+        fetchStaffAccount(user.uid),
+        checkIsSuperAdmin(user),
+      ]);
+      if (!active) return;
+      if (!superAdminOk && !account?.active && !user.emailVerified) {
+        setOwnerBars([]);
+        return;
+      }
+      const list: BarDocument[] = [];
+      if (account?.active && account.assignedBarSlug) {
+        const assigned = await fetchBarBySlug(account.assignedBarSlug);
+        if (assigned && !assigned.suspended) list.push(assigned);
+      }
+      const owned = await listOwnerBars(user.uid);
+      owned.forEach((b) => {
+        if (!b.suspended && !list.some((x) => x.slug === b.slug)) {
+          list.push(b);
         }
-      })
-      .catch(() => {
-        if (active) setOwnerBars([]);
       });
+      if (active) {
+        setOwnerBars(list);
+      }
+    })().catch(() => {
+      if (active) setOwnerBars([]);
+    });
     return () => {
       active = false;
     };
-  }, [pairingMode, isOperator, user?.uid]);
+  }, [pairingMode, isOperator, user]);
 
   const handleResetTv = useCallback(() => {
     if (bar?.slug) {

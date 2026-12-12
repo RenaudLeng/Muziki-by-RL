@@ -1,6 +1,6 @@
 import {Search, Send, X, Youtube} from 'lucide-react';
 import React from 'react';
-import {formatDuration} from '../../services/mizikiEngine';
+import {formatDuration, sanitizeThumbnailUrl} from '../../services/mizikiEngine';
 import {YouTubeSearchResult} from '../../types/miziki';
 
 interface ClientYouTubeTabProps {
@@ -85,15 +85,16 @@ export const ClientYouTubeTab: React.FC<ClientYouTubeTabProps> = ({
             <div className="mt-4 divide-y divide-white/10">
               {ytResults.map((item) => {
                 const dup = getDuplicateStatus ? getDuplicateStatus(item) : null;
+                const safeThumb = sanitizeThumbnailUrl(item.thumbnailUrl);
                 return (
                   <div
                     key={item.videoId}
                     className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
-                      {item.thumbnailUrl ? (
+                      {safeThumb ? (
                         <img
-                          src={item.thumbnailUrl}
+                          src={safeThumb}
                           alt={item.title}
                           referrerPolicy="no-referrer"
                           className="h-14 w-24 shrink-0 rounded-xl border border-white/10 object-cover sm:h-12 sm:w-20 sm:rounded-lg"

@@ -230,3 +230,20 @@ export function testFirestoreConnection(): Promise<{ok: boolean; offline: boolea
   }
   return cachedConnectionTest;
 }
+
+export async function getFirebaseAuthHeaders(
+  extraHeaders: Record<string, string> = {}
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {...extraHeaders};
+  const currentUser = auth.currentUser;
+  if (!currentUser) return headers;
+  try {
+    const token = await currentUser.getIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Ignore token retrieval error; backend will reject unauthorized mutation cleanly
+  }
+  return headers;
+}

@@ -6,7 +6,12 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import {db, handleFirestoreError, OperationType} from '../lib/firebase';
+import {
+  db,
+  getFirebaseAuthHeaders,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import {
   AmbientScheduleSlot,
   BarBrandingExtension,
@@ -631,8 +636,10 @@ export function sanitizeBarLogoUrl(raw: string | undefined | null): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
   if (trimmed.length > 65536) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 512);
-  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+  if (/^https?:\/\//i.test(trimmed)) {
+    return normalizeVenueExternalUrl(trimmed).slice(0, 512);
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
     return trimmed;
   }
   return '';
@@ -653,17 +660,6 @@ export async function compressBarLogoFile(file: File): Promise<string> {
   }
   if (file.size > 8 * 1024 * 1024) {
     throw new Error('L’image est trop lourde (maximum 8 Mo).');
-  }
-
-  if (file.type === 'image/svg+xml' && file.size <= 32_000) {
-    const svgDataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Impossible de lire ce fichier SVG.'));
-      reader.readAsDataURL(file);
-    });
-    const cleanSvg = sanitizeBarLogoUrl(svgDataUrl);
-    if (cleanSvg) return cleanSvg;
   }
 
   const objectUrl = URL.createObjectURL(file);
@@ -730,7 +726,7 @@ export async function saveBarLogo(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({barLogoUrl: cleanLogo}),
     });
   } catch {
@@ -812,7 +808,7 @@ export async function saveBarTvTheme(barId: string, tvTheme: TvThemeId): Promise
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({tvTheme}),
     });
   } catch {
@@ -858,7 +854,7 @@ export async function triggerBarSpotlight(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({spotlight: payload}),
     });
   } catch {
@@ -885,7 +881,7 @@ export async function clearBarSpotlight(barId: string): Promise<void> {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({spotlight: null}),
     });
   } catch {
@@ -1092,7 +1088,7 @@ export async function saveBarMenu(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({menu: relayPayload}),
     });
   } catch {
@@ -1207,7 +1203,7 @@ export async function launchBarQuiz(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({quiz: relayPayload}),
     });
   } catch {
@@ -1252,10 +1248,9 @@ export async function voteInBarQuiz(params: {
   try {
     const resp = await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}/quiz-vote`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({
         roundId: params.quiz.roundId,
-        uid: params.uid,
         optionIndex: params.optionIndex,
         clientName: (params.clientName || '').trim().slice(0, 40),
         tableLabel: (params.tableLabel || '').trim().slice(0, 24),
@@ -1332,7 +1327,7 @@ export async function revealBarQuiz(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({quiz: nextQuiz}),
     });
   } catch {
@@ -1361,7 +1356,7 @@ export async function clearBarQuiz(barId: string): Promise<void> {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({quiz: null}),
     });
   } catch {
@@ -1421,7 +1416,7 @@ export async function saveBarSocial(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({social: relayPayload}),
     });
   } catch {
@@ -1499,7 +1494,7 @@ export async function saveBarTvBackup(params: {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({tvBackup: relayPayload}),
     });
   } catch {
@@ -1527,7 +1522,7 @@ export async function sendDjHeartbeat(barId: string): Promise<void> {
   try {
     await fetch(`/api/venue-live/${encodeURIComponent(barId)}`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
+      headers: await getFirebaseAuthHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({djHeartbeatMs: now}),
     });
   } catch {
