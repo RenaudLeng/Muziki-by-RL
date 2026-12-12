@@ -81,6 +81,7 @@ import {
   getDjBeepEnabled,
   getTvShowDedications,
   playDjNewRequestBeep,
+  saveBarLogo,
   saveBarTvTheme,
   setDjBeepEnabled,
   setTvShowDedications,
@@ -147,6 +148,8 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     spotlight,
     tvTheme,
     setTvTheme,
+    barLogoUrl,
+    setBarLogoUrl,
     priorityPasses,
     syncConnected,
   } = useBarRegieSync(
@@ -1190,6 +1193,20 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
     }
   };
 
+  const handleSaveBarLogo = useCallback(
+    async (logoUrl: string) => {
+      if (!bar) return {syncedRemote: false};
+      const result = await saveBarLogo({
+        barId,
+        ownerUid: bar.ownerUid,
+        logoUrl,
+      });
+      setBarLogoUrl(result.logoUrl);
+      return {syncedRemote: result.syncedRemote};
+    },
+    [bar, barId, setBarLogoUrl]
+  );
+
   const pendingRequests = useMemo(
     () => requests.filter((r) => r.status === 'pending'),
     [requests]
@@ -2063,6 +2080,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
             <RegieSettingsSection
               barId={barId}
               barNameDraft={barNameDraft}
+              barLogoUrl={barLogoUrl}
               configDraft={configDraft}
               savedNotice={savedNotice}
               saveError={settingsError}
@@ -2072,6 +2090,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               syncConnected={syncConnected}
               isPasswordUser={isPasswordUser}
               onBarNameChange={setBarNameDraft}
+              onSaveBarLogo={handleSaveBarLogo}
               onConfigChange={setConfigDraft}
               onSaveSettings={handleSaveSettings}
               onResetDefaults={() => setConfigDraft({...DEFAULT_BAR_CONFIG})}

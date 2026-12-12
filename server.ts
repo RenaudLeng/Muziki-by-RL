@@ -136,8 +136,21 @@ interface VenueSpotlightPayload {
 
 interface VenueLiveStateEntry {
   tvTheme?: ServerTvThemeId;
+  barLogoUrl?: string;
   spotlight?: VenueSpotlightPayload | null;
   updatedAtMs: number;
+}
+
+function sanitizeServerBarLogoUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 65536) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 512);
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
 }
 
 const venueLiveStateStore = new Map<string, VenueLiveStateEntry>();
@@ -356,7 +369,7 @@ async function startServer() {
     }
     const existing = venueLiveStateStore.get(barId);
     if (!existing) {
-      res.json({tvTheme: 'crimson', spotlight: null, updatedAtMs: Date.now()});
+      res.json({tvTheme: 'crimson', barLogoUrl: '', spotlight: null, updatedAtMs: Date.now()});
       return;
     }
     const now = Date.now();
@@ -366,6 +379,7 @@ async function startServer() {
     }
     res.json({
       tvTheme: existing.tvTheme || 'crimson',
+      barLogoUrl: existing.barLogoUrl || '',
       spotlight: existing.spotlight || null,
       updatedAtMs: existing.updatedAtMs,
     });
@@ -379,6 +393,7 @@ async function startServer() {
     }
     const body = (req.body || {}) as {
       tvTheme?: unknown;
+      barLogoUrl?: unknown;
       spotlight?: unknown;
     };
     const prev = venueLiveStateStore.get(barId) || {updatedAtMs: Date.now()};
@@ -389,6 +404,13 @@ async function startServer() {
 
     if (typeof body.tvTheme === 'string' && VALID_TV_THEMES.has(body.tvTheme as ServerTvThemeId)) {
       next.tvTheme = body.tvTheme as ServerTvThemeId;
+    }
+
+    if (body.barLogoUrl !== undefined) {
+      const cleanLogo = sanitizeServerBarLogoUrl(body.barLogoUrl);
+      if (cleanLogo !== null) {
+        next.barLogoUrl = cleanLogo;
+      }
     }
 
     if (body.spotlight === null) {
@@ -431,6 +453,7 @@ async function startServer() {
     venueLiveStateStore.set(barId, next);
     res.json({
       tvTheme: next.tvTheme || 'crimson',
+      barLogoUrl: next.barLogoUrl || '',
       spotlight: next.spotlight || null,
       updatedAtMs: next.updatedAtMs,
     });

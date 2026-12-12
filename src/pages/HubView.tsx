@@ -20,7 +20,6 @@ import {
 import React, {useEffect, useState} from 'react';
 import {BrandMark} from '../components/BrandMark';
 import {HeroGabonShowcase} from '../components/HeroGabonShowcase';
-import {NeonBarGlassIcon} from '../components/NeonBarGlassIcon';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {
   FacebookRoundLogo,
@@ -256,34 +255,31 @@ export const HubView: React.FC<HubViewProps> = ({initialBarId, onNavigate}) => {
               className="rlm-neon-fiber-line pointer-events-none absolute inset-x-0 top-0"
             />
             <div>
-              <div className="flex items-center gap-3.5">
-                <NeonBarGlassIcon size="md" />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-baseline gap-x-2.5 text-xs font-semibold">
-                    {loadingVenue ? (
-                      <span className="text-emerald-400">Jukebox connecté</span>
-                    ) : primaryBar ? (
-                      <>
-                        <span className="font-script text-2xl font-normal tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl">
-                          {primaryBar.name}
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-baseline gap-x-2.5 text-xs font-semibold">
+                  {loadingVenue ? (
+                    <span className="text-emerald-400">Jukebox connecté</span>
+                  ) : primaryBar ? (
+                    <>
+                      <span className="font-script text-2xl font-normal tracking-wide text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)] sm:text-3xl">
+                        {primaryBar.name}
+                      </span>
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                        <span className="relative inline-flex h-2.5 w-2.5 items-center justify-center" aria-hidden="true">
+                          <span className="rlm-live-wave-1 absolute inset-0 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
+                          <span className="rlm-live-wave-2 absolute inset-0 rounded-full border border-emerald-300/70" />
+                          <span className="rlm-live-dot relative h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
                         </span>
-                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                          <span className="relative inline-flex h-2.5 w-2.5 items-center justify-center" aria-hidden="true">
-                            <span className="rlm-live-wave-1 absolute inset-0 rounded-full border border-emerald-400/80 bg-emerald-400/20" />
-                            <span className="rlm-live-wave-2 absolute inset-0 rounded-full border border-emerald-300/70" />
-                            <span className="rlm-live-dot relative h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-                          </span>
-                          <span className="rlm-live-text tracking-wide drop-shadow-[0_0_8px_rgba(52,211,153,0.45)]">
-                            En direct
-                          </span>
+                        <span className="rlm-live-text tracking-wide drop-shadow-[0_0_8px_rgba(52,211,153,0.45)]">
+                          En direct
                         </span>
-                      </>
-                    ) : (
-                      <span className="text-red-500">Jukebox partagé · Sans application</span>
-                    )}
-                  </p>
-                  <div className="rlm-neon-fiber-line mt-1.5 max-w-[260px]" aria-hidden="true" />
-                </div>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-red-500">Jukebox partagé · Sans application</span>
+                  )}
+                </p>
+                <div className="rlm-neon-fiber-line mt-1.5 max-w-[260px]" aria-hidden="true" />
               </div>
               <h1 className="mt-3.5 max-w-xl font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl lg:text-[1.75rem] text-balance">
                 Chacun choisit sa musique, à tour de rôle.

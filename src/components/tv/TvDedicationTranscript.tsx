@@ -9,6 +9,7 @@ export interface TvDedicationTranscriptProps {
   tableLabel?: string;
   isPlaying: boolean;
   variant?: 'stage' | 'youtube' | 'hero' | 'sandbox';
+  lite?: boolean;
   className?: string;
 }
 
@@ -26,89 +27,83 @@ const MAX_HEIGHT_BY_VARIANT: Record<NonNullable<TvDedicationTranscriptProps['var
   sandbox: 'max-h-[11rem]',
 };
 
-export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
-  dedication,
-  clientName,
-  tableLabel,
-  isPlaying,
-  variant = 'stage',
-  className = '',
-}) => {
-  const prefersReducedMotion = useReducedMotion();
-  const words = useMemo(
-    () => dedication.trim().split(/\s+/).filter(Boolean),
-    [dedication]
-  );
+export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = React.memo(
+  ({
+    dedication,
+    clientName,
+    tableLabel,
+    isPlaying,
+    variant = 'stage',
+    lite = false,
+    className = '',
+  }) => {
+    const prefersReducedMotion = useReducedMotion();
+    const lowOverhead = Boolean(prefersReducedMotion || lite);
+    const words = useMemo(
+      () => dedication.trim().split(/\s+/).filter(Boolean),
+      [dedication]
+    );
 
-  const [activeWordIdx, setActiveWordIdx] = useState(0);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
+    const [activeWordIdx, setActiveWordIdx] = useState(0);
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
-  useEffect(() => {
-    setActiveWordIdx(0);
-  }, [dedication, clientName]);
+    useEffect(() => {
+      setActiveWordIdx(0);
+    }, [dedication, clientName]);
 
-  useEffect(() => {
-    if (prefersReducedMotion || words.length === 0 || !isPlaying) return;
+    useEffect(() => {
+      if (prefersReducedMotion || words.length === 0 || !isPlaying) return;
 
-    const currentWord = words[Math.min(activeWordIdx, words.length - 1)] || '';
-    const isEndHold = activeWordIdx >= words.length;
-    const stepMs = isEndHold
-      ? 2300
-      : Math.min(540, Math.max(250, 210 + currentWord.length * 32));
+      const currentWord = words[Math.min(activeWordIdx, words.length - 1)] || '';
+      const isEndHold = activeWordIdx >= words.length;
+      const stepMs = isEndHold
+        ? 2300
+        : Math.min(540, Math.max(lite ? 340 : 250, 210 + currentWord.length * 32));
 
-    const timer = window.setTimeout(() => {
-      setActiveWordIdx((prev) => (prev >= words.length ? 0 : prev + 1));
-    }, stepMs);
+      const timer = window.setTimeout(() => {
+        setActiveWordIdx((prev) => (prev >= words.length ? 0 : prev + 1));
+      }, stepMs);
 
-    return () => window.clearTimeout(timer);
-  }, [activeWordIdx, words, isPlaying, prefersReducedMotion]);
+      return () => window.clearTimeout(timer);
+    }, [activeWordIdx, words, isPlaying, prefersReducedMotion, lite]);
 
-  useEffect(() => {
-    if (prefersReducedMotion || !isPlaying) return;
-    const container = scrollContainerRef.current;
-    const targetWord =
-      wordRefs.current[Math.min(activeWordIdx, Math.max(0, words.length - 1))];
-    if (!container || !targetWord) return;
+    useEffect(() => {
+      if (prefersReducedMotion || !isPlaying) return;
+      const container = scrollContainerRef.current;
+      if (!container || container.scrollHeight <= container.clientHeight + 4) return;
+      const targetWord =
+        wordRefs.current[Math.min(activeWordIdx, Math.max(0, words.length - 1))];
+      if (!targetWord) return;
 
-    const wordTop = targetWord.offsetTop;
-    const wordBottom = wordTop + targetWord.offsetHeight;
-    const viewTop = container.scrollTop;
-    const viewBottom = viewTop + container.clientHeight;
+      const wordTop = targetWord.offsetTop;
+      const wordBottom = wordTop + targetWord.offsetHeight;
+      const viewTop = container.scrollTop;
+      const viewBottom = viewTop + container.clientHeight;
 
-    if (wordTop < viewTop + 6 || wordBottom > viewBottom - 6) {
-      container.scrollTo({
-        top: Math.max(0, wordTop - container.clientHeight * 0.35),
-        behavior: 'smooth',
-      });
-    }
-  }, [activeWordIdx, words.length, isPlaying, prefersReducedMotion]);
+      if (wordTop < viewTop + 6 || wordBottom > viewBottom - 6) {
+        container.scrollTo({
+          top: Math.max(0, wordTop - container.clientHeight * 0.35),
+          behavior: lite ? 'auto' : 'smooth',
+        });
+      }
+    }, [activeWordIdx, words.length, isPlaying, prefersReducedMotion, lite]);
 
-  if (words.length === 0) return null;
+    if (words.length === 0) return null;
 
-  const isHero = variant === 'hero';
-  const showStaticFull = Boolean(prefersReducedMotion || !isPlaying);
+    const isHero = variant === 'hero';
+    const showStaticFull = Boolean(prefersReducedMotion || !isPlaying);
 
-  return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={`${dedication}::${clientName}`}
-        initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12, scale: 0.98}}
-        animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0, scale: 1}}
-        exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -10, scale: 0.98}}
-        transition={{duration: 0.4}}
-        className={`relative overflow-hidden rounded-3xl border border-red-500/45 bg-gradient-to-br from-red-950/70 via-[#0d0709]/95 to-black/95 shadow-[0_14px_45px_rgba(220,38,38,0.22)] backdrop-blur-md ${
-          isHero ? 'px-7 py-7 md:px-10 md:py-8 text-center' : 'px-5 py-4 md:px-6 md:py-5'
-        } ${className}`}
-      >
-        {/* Ambient spotlight aura + subtle diagonal shimmer */}
+    const cardBody = (
+      <>
+        {/* Ambient spotlight aura without GPU blur filter */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -inset-x-10 -top-12 h-32 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(239,68,68,0.28),rgba(245,158,11,0.12),transparent_70%)] blur-2xl transition-opacity duration-500 ${
+          className={`pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_at_top,rgba(239,68,68,0.24),rgba(245,158,11,0.08)_48%,transparent_75%)] transition-opacity duration-500 ${
             isPlaying ? 'opacity-100' : 'opacity-40'
           }`}
         />
-        {isPlaying && !prefersReducedMotion && (
+        {isPlaying && !lowOverhead && (
           <div
             aria-hidden="true"
             className="rlm-transcript-shimmer pointer-events-none absolute inset-y-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-amber-200/12 to-transparent"
@@ -134,7 +129,7 @@ export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
               {tableLabel ? <span className="text-red-300"> · {tableLabel}</span> : ''}
             </p>
           </div>
-          {!isHero && (
+          {!isHero && !lite && (
             <div className="hidden sm:flex items-center gap-2">
               <LiveVisualizer isPlaying={isPlaying} barCount={5} variant="badge" />
             </div>
@@ -163,11 +158,15 @@ export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
                   ref={(el) => {
                     wordRefs.current[idx] = el;
                   }}
-                  className={`relative mr-[0.26em] inline-block transition-all duration-300 ${
+                  className={`relative mr-[0.26em] inline-block ${
+                    lowOverhead ? 'transition-colors duration-200' : 'transition-all duration-300'
+                  } ${
                     isActive
-                      ? 'scale-[1.06] -translate-y-0.5 text-amber-200 drop-shadow-[0_0_22px_rgba(251,191,36,0.75)]'
+                      ? lowOverhead
+                        ? 'text-amber-200'
+                        : 'scale-[1.06] -translate-y-0.5 text-amber-200 drop-shadow-[0_0_22px_rgba(251,191,36,0.75)]'
                       : isPassed
-                      ? 'text-white opacity-100 drop-shadow-[0_2px_10px_rgba(255,255,255,0.16)]'
+                      ? 'text-white opacity-100'
                       : 'text-zinc-400/50'
                   }`}
                 >
@@ -175,7 +174,7 @@ export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-0 -bottom-0.5 h-[3px] rounded-full bg-gradient-to-r from-red-500 via-amber-300 to-red-500 shadow-[0_0_12px_rgba(251,191,36,0.8)]"
+                      className="absolute inset-x-0 -bottom-0.5 h-[3px] rounded-full bg-gradient-to-r from-red-500 via-amber-300 to-red-500"
                     />
                   )}
                 </span>
@@ -184,7 +183,7 @@ export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
             {!showStaticFull && activeWordIdx < words.length && (
               <span
                 aria-hidden="true"
-                className="ml-0.5 inline-block h-[0.82em] w-[3px] translate-y-[0.08em] rounded-full bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.9)] animate-pulse"
+                className="ml-0.5 inline-block h-[0.82em] w-[3px] translate-y-[0.08em] rounded-full bg-amber-300"
               />
             )}
             <span aria-hidden="true" className="ml-1 text-amber-300/80">
@@ -192,7 +191,30 @@ export const TvDedicationTranscript: React.FC<TvDedicationTranscriptProps> = ({
             </span>
           </p>
         </div>
-      </motion.div>
-    </AnimatePresence>
-  );
-};
+      </>
+    );
+
+    const cardClasses = `relative overflow-hidden rounded-3xl border border-red-500/45 bg-gradient-to-br from-red-950/75 via-[#0d0709] to-black shadow-xl ${
+      isHero ? 'px-7 py-7 md:px-10 md:py-8 text-center' : 'px-5 py-4 md:px-6 md:py-5'
+    } ${className}`;
+
+    if (lowOverhead) {
+      return <div className={cardClasses}>{cardBody}</div>;
+    }
+
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={`${dedication}::${clientName}`}
+          initial={{opacity: 0, y: 12, scale: 0.98}}
+          animate={{opacity: 1, y: 0, scale: 1}}
+          exit={{opacity: 0, y: -10, scale: 0.98}}
+          transition={{duration: 0.4}}
+          className={cardClasses}
+        >
+          {cardBody}
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
+);

@@ -1,5 +1,4 @@
 import React from 'react';
-import {NeonBarGlassIcon} from './NeonBarGlassIcon';
 
 interface LiveBarBadgeProps {
   barName: string;
@@ -7,7 +6,6 @@ interface LiveBarBadgeProps {
   offlineLabel?: string;
   liveDetail?: string;
   size?: 'sm' | 'md' | 'tv';
-  showGlassIcon?: boolean;
   showFiberLine?: boolean;
   className?: string;
 }
@@ -18,11 +16,9 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
   offlineLabel = 'Reconnexion...',
   liveDetail,
   size = 'sm',
-  showGlassIcon = true,
   showFiberLine = true,
   className = '',
 }) => {
-  const glassSize = size === 'tv' ? 'md' : size === 'md' ? 'sm' : 'xs';
   const nameClass =
     size === 'tv'
       ? 'font-script text-[clamp(1.65rem,2.7vw,2.85rem)] leading-none tracking-wide text-sky-400 drop-shadow-[0_0_14px_rgba(56,189,248,0.5)]'
@@ -33,8 +29,7 @@ export const LiveBarBadge: React.FC<LiveBarBadgeProps> = ({
   const statusTextClass = size === 'tv' ? 'text-xs md:text-sm' : 'text-[11px] sm:text-xs';
 
   return (
-    <div className={`flex min-w-0 items-center gap-2.5 sm:gap-3 ${className}`}>
-      {showGlassIcon && <NeonBarGlassIcon size={glassSize} />}
+    <div className={`flex min-w-0 items-center ${className}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span className={`truncate font-normal ${nameClass}`}>{barName}</span>

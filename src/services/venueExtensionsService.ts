@@ -9,6 +9,7 @@ import {
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
 import {
   AmbientScheduleSlot,
+  BarBrandingExtension,
   BarConfiguration,
   BarDuelExtension,
   BarPromoItem,
@@ -615,6 +616,140 @@ export const SPOTLIGHT_META: Record<
 
 const TV_THEME_PREFIX = 'rl_miziki_tv_theme_';
 const SPOTLIGHT_STORAGE_PREFIX = 'rl_miziki_spotlight_';
+const BAR_LOGO_STORAGE_PREFIX = 'rl_miziki_bar_logo_';
+
+export function sanitizeBarLogoUrl(raw: string | undefined | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 65536) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 512);
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
+export function loadLocalBarLogo(barId: string): string {
+  if (!barId) return '';
+  try {
+    return sanitizeBarLogoUrl(localStorage.getItem(`${BAR_LOGO_STORAGE_PREFIX}${barId}`));
+  } catch {
+    return '';
+  }
+}
+
+export async function compressBarLogoFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Veuillez sélectionner un fichier image (PNG, JPG, WebP ou SVG).');
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('L’image est trop lourde (maximum 8 Mo).');
+  }
+
+  if (file.type === 'image/svg+xml' && file.size <= 32_000) {
+    const svgDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Impossible de lire ce fichier SVG.'));
+      reader.readAsDataURL(file);
+    });
+    const cleanSvg = sanitizeBarLogoUrl(svgDataUrl);
+    if (cleanSvg) return cleanSvg;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Format d’image non reconnu par le navigateur.'));
+      el.src = objectUrl;
+    });
+
+    const maxSide = 220;
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Impossible de traiter l’image sur ce navigateur.');
+    }
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const candidates = [
+      canvas.toDataURL('image/webp', 0.86),
+      canvas.toDataURL('image/webp', 0.68),
+      canvas.toDataURL('image/png'),
+      canvas.toDataURL('image/jpeg', 0.78),
+    ];
+    for (const candidate of candidates) {
+      const clean = sanitizeBarLogoUrl(candidate);
+      if (clean && clean.length <= 60_000) {
+        return clean;
+      }
+    }
+    throw new Error('Logo trop complexe. Choisissez une image plus simple ou utilisez un lien URL.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function saveBarLogo(params: {
+  barId: string;
+  ownerUid: string;
+  logoUrl: string;
+}): Promise<{logoUrl: string; syncedRemote: boolean}> {
+  const cleanLogo = sanitizeBarLogoUrl(params.logoUrl);
+
+  try {
+    if (cleanLogo) {
+      localStorage.setItem(`${BAR_LOGO_STORAGE_PREFIX}${params.barId}`, cleanLogo);
+    } else {
+      localStorage.removeItem(`${BAR_LOGO_STORAGE_PREFIX}${params.barId}`);
+    }
+  } catch {
+    // Ignore storage error
+  }
+
+  broadcastVenueLive(params.barId, {type: 'barLogo', barLogoUrl: cleanLogo});
+
+  try {
+    await fetch(`/api/venue-live/${encodeURIComponent(params.barId)}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({barLogoUrl: cleanLogo}),
+    });
+  } catch {
+    // Non-blocking server relay fallback
+  }
+
+  let syncedRemote = false;
+  try {
+    const ref = doc(db, 'bars', params.barId, 'extensions', 'branding');
+    if (cleanLogo) {
+      const payload: BarBrandingExtension = {
+        barId: params.barId,
+        ownerUid: params.ownerUid,
+        extType: 'branding',
+        logoUrl: cleanLogo,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(ref, payload);
+    } else {
+      await deleteDoc(ref);
+    }
+    syncedRemote = true;
+  } catch {
+    // Non-blocking fallback when Firestore rules haven't been redeployed yet
+  }
+
+  return {logoUrl: cleanLogo, syncedRemote};
+}
 
 export function getLiveChannelName(barId: string): string {
   return `rl_miziki_live_${barId}`;
@@ -756,6 +891,7 @@ export async function clearBarSpotlight(barId: string): Promise<void> {
 
 export async function fetchVenueLiveState(barId: string): Promise<{
   tvTheme?: TvThemeId;
+  barLogoUrl?: string;
   spotlight?: BarSpotlightExtension | null;
 } | null> {
   try {
@@ -763,6 +899,7 @@ export async function fetchVenueLiveState(barId: string): Promise<{
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
       tvTheme?: TvThemeId;
+      barLogoUrl?: string;
       spotlight?: BarSpotlightExtension | null;
     };
     return data;

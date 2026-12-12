@@ -350,6 +350,14 @@ export interface BarSpotlightExtension {
   updatedAt?: unknown;
 }
 
+export interface BarBrandingExtension {
+  barId: string;
+  ownerUid: string;
+  extType: 'branding';
+  logoUrl: string;
+  updatedAt?: unknown;
+}
+
 export interface PriorityPassDocument {
   id: string;
   barId: string;

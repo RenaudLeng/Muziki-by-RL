@@ -9,7 +9,12 @@ import {SandboxPanelMode, SandboxView} from './pages/SandboxView';
 import {SuperAdminView} from './pages/SuperAdminView';
 import {TvScreenView} from './pages/TvScreenView';
 import {WorkspaceView} from './pages/WorkspaceView';
-import {DEFAULT_VENUE_SLUG, getPairedTvBarSlug, sanitizeBarSlug} from './services/mizikiEngine';
+import {
+  DEFAULT_VENUE_SLUG,
+  getPairedTvBarSlug,
+  sanitizeBarSlug,
+  setPairedTvBarSlug,
+} from './services/mizikiEngine';
 import {AppMode} from './types/miziki';
 
 type ReturnOriginMode = 'regie' | 'workspace' | 'superadmin';
@@ -241,8 +246,12 @@ export default function App() {
               barId={route.barId}
               returnMode={route.from}
               initialPairMode={route.pairMode}
-              onSwitchBar={(nextBar) =>
-                navigateTo('tv', nextBar, {from: route.from, pair: false})
+              onSwitchBar={(nextBar) => {
+                setPairedTvBarSlug(nextBar);
+                navigateTo('tv', nextBar, {from: route.from, pair: false});
+              }}
+              onResetPairing={() =>
+                navigateTo('tv', route.barId, {from: route.from, pair: true})
               }
               onExit={(targetMode) => {
                 const dest = targetMode || route.from || 'hub';

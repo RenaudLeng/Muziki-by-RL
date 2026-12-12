@@ -196,14 +196,6 @@
   will-change: transform, opacity;
 }
 
-.rlm-neon-morph-tile {
-  box-shadow:
-    inset 1px 1px 2px rgba(255, 255, 255, 0.14),
-    inset -3px -3px 8px rgba(0, 0, 0, 0.85),
-    0 0 18px rgba(56, 189, 248, 0.25),
-    0 10px 22px -8px rgba(0, 0, 0, 0.9);
-}
-
 .rlm-neon-fiber-card {
   box-shadow:
     inset 0 1px 0 rgba(56, 189, 248, 0.3),
@@ -237,107 +229,12 @@
   will-change: transform;
 }
 
-.rlm-beer-fill {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: rlmBeerFill 4.2s ease-in-out infinite;
-  will-change: transform;
-}
-
-.rlm-beer-foam {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: rlmBeerFoam 4.2s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.rlm-beer-bubble-1 {
-  animation: rlmBubbleRise 2.1s ease-in infinite;
-  will-change: transform, opacity;
-}
-
-.rlm-beer-bubble-2 {
-  animation: rlmBubbleRise 2.6s ease-in 0.7s infinite;
-  will-change: transform, opacity;
-}
-
-.rlm-beer-bubble-3 {
-  animation: rlmBubbleRise 1.9s ease-in 1.2s infinite;
-  will-change: transform, opacity;
-}
-
-.rlm-neon-spark {
-  animation: rlmNeonSpark 2.4s ease-in-out infinite;
-  will-change: opacity, transform;
-}
-
 @keyframes rlmNeonFiberPulse {
   0% {
     transform: translate3d(-110%, 0, 0);
   }
   100% {
     transform: translate3d(260%, 0, 0);
-  }
-}
-
-@keyframes rlmBeerFill {
-  0% {
-    transform: translateY(25px);
-  }
-  20% {
-    transform: translateY(15px);
-  }
-  58% {
-    transform: translateY(0px);
-  }
-  82% {
-    transform: translateY(0px);
-  }
-  100% {
-    transform: translateY(25px);
-  }
-}
-
-@keyframes rlmBeerFoam {
-  0%,
-  15% {
-    transform: scaleY(0.7);
-    opacity: 0.45;
-  }
-  55%,
-  82% {
-    transform: scaleY(1.06);
-    opacity: 1;
-  }
-  100% {
-    transform: scaleY(0.7);
-    opacity: 0.45;
-  }
-}
-
-@keyframes rlmBubbleRise {
-  0% {
-    transform: translateY(4px);
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: translateY(-18px);
-    opacity: 0;
-  }
-}
-
-@keyframes rlmNeonSpark {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.85);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.2);
   }
 }
 
@@ -413,12 +310,6 @@
   .rlm-transcript-shimmer,
   .rlm-spotlight-confetti,
   .rlm-neon-fiber-line::after,
-  .rlm-beer-fill,
-  .rlm-beer-foam,
-  .rlm-beer-bubble-1,
-  .rlm-beer-bubble-2,
-  .rlm-beer-bubble-3,
-  .rlm-neon-spark,
   .rlm-live-dot,
   .rlm-live-text,
   .rlm-live-wave-1,

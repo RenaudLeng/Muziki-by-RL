@@ -17,6 +17,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {QRCodeSVG} from 'qrcode.react';
@@ -37,7 +38,6 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useWakeLock} from '../hooks/useWakeLock';
 import {
   ensureAudioNormalizerActive,
-  getAudioBassEnergy,
   playSpotlightChime,
   tryAttachAudioNormalizer,
 } from '../services/audioNormalizer';
@@ -48,8 +48,11 @@ import {
   computeElapsedSec,
   createTvPairingSession,
   deleteTvPairingSession,
+  fetchBarBySlug,
   formatDuration,
   getPublicClientUrl,
+  listOwnerBars,
+  sanitizeBarSlug,
   setPairedTvBarSlug,
   subscribeTvPairing,
 } from '../services/mizikiEngine';
@@ -60,6 +63,7 @@ import {
   REACTION_META,
   setTvShowDedications,
 } from '../services/venueExtensionsService';
+import {BarDocument} from '../types/miziki';
 
 type TvReturnMode = 'regie' | 'workspace' | 'superadmin';
 
@@ -68,6 +72,7 @@ interface TvScreenViewProps {
   returnMode?: TvReturnMode | null;
   initialPairMode?: boolean;
   onSwitchBar?: (nextBarId: string) => void;
+  onResetPairing?: () => void;
   onExit: (targetMode?: TvReturnMode | 'hub') => void;
 }
 
@@ -83,11 +88,54 @@ function getCreatedAtMs(ts: unknown): number {
   return 0;
 }
 
+function isSmartTvBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /web0s|webos|tizen|smart-?tv|hbbtv|bravia|aft[a-z0-9]+|android tv|viera|netcast|philipstv|hisense/i.test(
+    navigator.userAgent
+  );
+}
+
+function extractBarSlugInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.includes('://') || trimmed.startsWith('/')) {
+      const url = new URL(
+        trimmed.startsWith('/') ? `https://local.invalid${trimmed}` : trimmed
+      );
+      const qBar = url.searchParams.get('bar');
+      if (qBar) return sanitizeBarSlug(qBar);
+      const segments = url.pathname.split('/').filter(Boolean);
+      if (segments[0]?.toLowerCase() === 'tv' && segments[1] && segments[1].toLowerCase() !== 'pair') {
+        return sanitizeBarSlug(decodeURIComponent(segments[1]));
+      }
+      if (segments.length > 0) {
+        return sanitizeBarSlug(decodeURIComponent(segments[segments.length - 1]));
+      }
+    }
+  } catch {
+    // Fall back to direct slug sanitization
+  }
+  return sanitizeBarSlug(trimmed);
+}
+
+const MemoQrCard = React.memo<{value: string; size: number}>(({value, size}) => (
+  <QRCodeSVG
+    value={value}
+    size={size}
+    className="h-full w-full"
+    bgColor="#FFFFFF"
+    fgColor="#000000"
+    level="M"
+  />
+));
+
 export const TvScreenView: React.FC<TvScreenViewProps> = ({
   barId,
   returnMode = null,
   initialPairMode = false,
   onSwitchBar,
+  onResetPairing,
   onExit,
 }) => {
   const isOnline = useOnlineStatus();
@@ -97,10 +145,18 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingNonce, setPairingNonce] = useState(0);
+  const [directBarInput, setDirectBarInput] = useState('');
+  const [directBarBusy, setDirectBarBusy] = useState(false);
+  const [directBarError, setDirectBarError] = useState<string | null>(null);
+  const [ownerBars, setOwnerBars] = useState<BarDocument[]>([]);
+  const previousBarIdRef = useRef<string | null>(initialPairMode ? null : barId || null);
 
   useEffect(() => {
     setPairingMode(Boolean(initialPairMode));
-  }, [initialPairMode]);
+    if (initialPairMode) {
+      clearPairedTvBarSlug();
+    }
+  }, [initialPairMode, barId]);
 
   const isOperator = Boolean(user && !user.isAnonymous);
   const resolvedExitMode: TvReturnMode | 'hub' =
@@ -135,6 +191,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     duel,
     reactions,
     tvTheme,
+    barLogoUrl,
     spotlight,
     syncConnected,
   } = useBarPublicSync(pairingMode ? '' : barId, user?.uid || null, authReady, {
@@ -146,9 +203,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const [tvMuted, setTvMuted] = useState(false);
   const [duckVolumeFactor, setDuckVolumeFactor] = useState(1);
   const [sameBrowserRegieActive, setSameBrowserRegieActive] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
   const userTouchedMuteRef = useRef(false);
   const tvAudioRef = useRef<HTMLAudioElement | null>(null);
-  const haloPulseRef = useRef<HTMLDivElement | null>(null);
   const lastSpotlightIdRef = useRef<string | null>(null);
   const tvLoadedTrackKeyRef = useRef<string | null>(null);
   const tvObjectUrlRef = useRef<string | null>(null);
@@ -168,6 +225,16 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
       return false;
     }
   });
+  const [tvEcoMode, setTvEcoMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('rl_miziki_tv_eco');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // Ignore storage restrictions
+    }
+    return isSmartTvBrowser();
+  });
   const [isFullscreen, setIsFullscreen] = useState(() => {
     const doc = document as Document & {webkitFullscreenElement?: Element | null};
     return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
@@ -175,11 +242,126 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   const [showControls, setShowControls] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  const liteVisualMode = Boolean(tvEcoMode || prefersReducedMotion);
 
   const onSwitchBarRef = useRef(onSwitchBar);
   useEffect(() => {
     onSwitchBarRef.current = onSwitchBar;
   }, [onSwitchBar]);
+
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [barLogoUrl, barId]);
+
+  // Persist current valid bar so reloading /tv stays on this bar and clean up per-bar refs when switching
+  useEffect(() => {
+    if (!pairingMode && bar?.slug) {
+      previousBarIdRef.current = bar.slug;
+      setPairedTvBarSlug(bar.slug);
+    }
+  }, [pairingMode, bar?.slug]);
+
+  useEffect(() => {
+    lastSpotlightIdRef.current = null;
+    tvLoadedTrackKeyRef.current = null;
+    tvRetryAttemptRef.current = 0;
+    setAudioRetryNonce(0);
+    setNeedsLocalAudioUnlock(false);
+    setShowDedications(getTvShowDedications(barId));
+    setDirectBarError(null);
+  }, [barId]);
+
+  const toggleTvEcoMode = useCallback(() => {
+    setTvEcoMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('rl_miziki_tv_eco', next ? '1' : '0');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
+
+  const switchToBarSlug = useCallback((nextSlug: string) => {
+    const clean = sanitizeBarSlug(nextSlug);
+    if (!clean) return;
+    previousBarIdRef.current = clean;
+    setPairedTvBarSlug(clean);
+    setPairingMode(false);
+    setDirectBarInput('');
+    setDirectBarError(null);
+    onSwitchBarRef.current?.(clean);
+  }, []);
+
+  const handleDirectBarSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const slug = extractBarSlugInput(directBarInput);
+    if (!slug) {
+      setDirectBarError('Saisissez le nom/identifiant de la salle ou collez son lien TV.');
+      return;
+    }
+    setDirectBarBusy(true);
+    setDirectBarError(null);
+    try {
+      const found = await fetchBarBySlug(slug);
+      if (!found) {
+        setDirectBarError(`Aucune salle trouvée pour « ${slug} ». Vérifiez l’identifiant ou utilisez le code à 6 chiffres.`);
+        return;
+      }
+      if (found.suspended) {
+        setDirectBarError(`La salle « ${found.name} » est actuellement suspendue.`);
+        return;
+      }
+      switchToBarSlug(found.slug);
+    } catch {
+      setDirectBarError('Impossible de vérifier cette salle pour le moment.');
+    } finally {
+      setDirectBarBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!pairingMode || !isOperator || !user?.uid) {
+      setOwnerBars([]);
+      return;
+    }
+    let active = true;
+    void listOwnerBars(user.uid)
+      .then((bars) => {
+        if (active) {
+          setOwnerBars(bars.filter((b) => !b.suspended));
+        }
+      })
+      .catch(() => {
+        if (active) setOwnerBars([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pairingMode, isOperator, user?.uid]);
+
+  const handleResetTv = useCallback(() => {
+    if (bar?.slug) {
+      previousBarIdRef.current = bar.slug;
+    } else if (barId) {
+      previousBarIdRef.current = barId;
+    }
+    clearPairedTvBarSlug();
+    try {
+      window.localStorage.removeItem('rl_miziki_tv_cinema');
+    } catch {
+      // Ignore storage restrictions
+    }
+    userTouchedMuteRef.current = false;
+    setTvMuted(false);
+    setCinemaMode(false);
+    setNeedsLocalAudioUnlock(false);
+    setDirectBarError(null);
+    setPairingMode(true);
+    setPairingNonce((n) => n + 1);
+    onResetPairing?.();
+  }, [bar?.slug, barId, onResetPairing]);
 
   useWakeLock(Boolean((bar && !bar.suspended) || pairingMode));
 
@@ -205,8 +387,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           (paired) => {
             if (!active || !paired.barId) return;
             setPairedTvBarSlug(paired.barId);
-            setPairingMode(false);
-            onSwitchBarRef.current?.(paired.barId);
+            previousBarIdRef.current = paired.barId;
+            if (onSwitchBarRef.current) {
+              onSwitchBarRef.current(paired.barId);
+            } else {
+              setPairingMode(false);
+            }
           },
           () => {
             if (active) {
@@ -233,7 +419,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
   }, [pairingMode, authReady, user?.uid, pairingNonce]);
 
   useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 500);
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNowMs(Date.now());
+    }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -494,29 +683,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [isLocalAudioStage, localStageSlides.length, activeLocalSlide]);
 
-  // Real-time bass pulse on the TV halo when local audio analyzer is active
+  // Reset local slide index cleanly when barId changes
   useEffect(() => {
-    if (!isTvPlaying || !isLocalAudioStage || tvMuted || prefersReducedMotion) {
-      if (haloPulseRef.current) {
-        haloPulseRef.current.style.transform = 'scale(1)';
-      }
-      return;
-    }
-    let rafId = 0;
-    const tick = () => {
-      const el = haloPulseRef.current;
-      if (el) {
-        const bass = getAudioBassEnergy();
-        const scale = bass > 0.02 ? 1 + bass * 0.16 : 1;
-        el.style.transform = `scale(${scale.toFixed(3)})`;
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [isTvPlaying, isLocalAudioStage, tvMuted, prefersReducedMotion]);
+    setLocalSlideIdx(0);
+  }, [barId]);
 
   // Reset retry state when active track changes
   useEffect(() => {
@@ -743,18 +913,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
     const formattedCode = pairingCode
       ? `${pairingCode.slice(0, 3)} ${pairingCode.slice(3)}`
       : '--- ---';
+    const cancelTargetBarId = previousBarIdRef.current || bar?.slug || null;
     return (
       <div className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-[#000000] p-4 text-zinc-100 sm:p-6 md:p-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-4">
-            <BrandMark size="lg" />
+            <BrandMark size="lg" lite />
             <div className="hidden h-8 w-px bg-white/15 sm:block" aria-hidden="true" />
             <div>
               <p className="font-display text-xl font-bold text-white md:text-2xl">
-                Écran TV · Association par code
+                Écran TV · Connexion ou changement de salle
               </p>
               <p className="text-xs text-zinc-400">
-                Mode Netflix / YouTube · En attente de la Régie DJ
+                Code 6 chiffres ou bascule directe vers n’importe quel bar
               </p>
             </div>
           </div>
@@ -771,10 +942,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               )}
               <span>{isFullscreen ? 'Réduire' : 'Plein écran TV'}</span>
             </button>
-            {isOperator && bar && !bar.suspended && (
+            {cancelTargetBarId && !initialPairMode && (
               <button
                 type="button"
-                onClick={() => setPairingMode(false)}
+                onClick={() => switchToBarSlug(cancelTargetBarId)}
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:border-red-500/40 cursor-pointer"
               >
                 <span>Annuler</span>
@@ -791,46 +962,107 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           </div>
         </header>
 
-        <main className="mx-auto my-6 w-full max-w-[min(94vw,52rem)] rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 text-center md:p-10">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-            <Link2 className="h-3.5 w-3.5" />
-            <span>Code TV temporaire</span>
+        <main className="mx-auto my-6 w-full max-w-[min(94vw,54rem)] space-y-5">
+          <div className="rounded-3xl border border-white/10 bg-[#0A0A0C] p-6 text-center md:p-8">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Code TV temporaire</span>
+            </div>
+
+            <h1 className="mt-4 font-display text-[clamp(1.5rem,2.8vw,2.5rem)] font-extrabold text-white">
+              Associer cet écran TV à une salle
+            </h1>
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">
+              Sur votre ordinateur ou téléphone, ouvrez <strong className="text-zinc-200">Régie DJ → Technique & Réglages</strong> (ou <strong className="text-zinc-200">Écran TV</strong>) puis saisissez ces 6 chiffres :
+            </p>
+
+            <div className="mt-5 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-7">
+              <p className="font-mono text-[clamp(2.75rem,7vw,5.75rem)] font-black leading-none tracking-[0.2em] text-amber-300 tabular-nums">
+                {pairingBusy ? '··· ···' : formattedCode}
+              </p>
+              <p className="mt-3 text-sm text-zinc-400">
+                {pairingBusy
+                  ? 'Génération du code...'
+                  : 'En attente de validation depuis la Régie DJ ou l’Espace Gérant...'}
+              </p>
+            </div>
+
+            {pairingError && (
+              <p className="mt-4 rounded-xl border border-red-500/35 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
+                {pairingError}
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setPairingNonce((n) => n + 1)}
+                disabled={pairingBusy}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-2.5 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className="h-4 w-4 text-amber-300" />
+                <span>Nouveau code</span>
+              </button>
+            </div>
           </div>
 
-          <h1 className="mt-4 font-display text-[clamp(1.65rem,3vw,2.75rem)] font-extrabold text-white">
-            Associer cet écran TV à votre salle
-          </h1>
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">
-            Sur votre ordinateur ou téléphone, ouvrez <strong className="text-zinc-200">Régie DJ → Technique & Réglages</strong> (ou <strong className="text-zinc-200">Écran TV</strong>) puis saisissez ces 6 chiffres :
-          </p>
-
-          <div className="mt-6 rounded-2xl border-2 border-amber-400/60 bg-black px-6 py-8 shadow-[0_0_32px_rgba(251,191,36,0.12)]">
-            <p className="font-mono text-[clamp(3rem,7.5vw,6.25rem)] font-black leading-none tracking-[0.2em] text-amber-300 tabular-nums">
-              {pairingBusy ? '··· ···' : formattedCode}
+          {/* Bascule directe vers un autre bar sans attendre le code */}
+          <div className="rounded-3xl border border-white/10 bg-[#0A0A0C] p-5 md:p-6">
+            <p className="text-xs font-bold uppercase tracking-wider text-sky-300">
+              Ou basculer directement vers une salle
             </p>
-            <p className="mt-4 text-sm text-zinc-400">
-              {pairingBusy
-                ? 'Génération du code...'
-                : 'En attente de validation depuis la Régie DJ ou l’Espace Gérant...'}
+            <p className="mt-1 text-xs text-zinc-400">
+              Entrez l’identifiant du bar (ex : <span className="font-mono text-zinc-200">le-code-bar</span>) ou collez son lien TV.
             </p>
-          </div>
 
-          {pairingError && (
-            <p className="mt-4 rounded-xl border border-red-500/35 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
-              {pairingError}
-            </p>
-          )}
+            <form onSubmit={(e) => void handleDirectBarSubmit(e)} className="mt-3 flex flex-col gap-2.5 sm:flex-row">
+              <input
+                type="text"
+                value={directBarInput}
+                onChange={(e) => {
+                  setDirectBarInput(e.target.value);
+                  if (directBarError) setDirectBarError(null);
+                }}
+                placeholder="Identifiant de la salle ou lien /tv/..."
+                aria-label="Identifiant de la salle ou lien TV"
+                className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={directBarBusy || !directBarInput.trim()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-sky-500 px-5 py-2 text-xs font-bold text-black hover:bg-sky-400 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <Monitor className="h-4 w-4" />
+                <span>{directBarBusy ? 'Vérification...' : 'Ouvrir cette salle'}</span>
+              </button>
+            </form>
 
-          <div className="mt-6 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setPairingNonce((n) => n + 1)}
-              disabled={pairingBusy}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-2.5 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className="h-4 w-4 text-amber-300" />
-              <span>Nouveau code</span>
-            </button>
+            {directBarError && (
+              <p className="mt-2.5 rounded-xl border border-red-500/35 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+                {directBarError}
+              </p>
+            )}
+
+            {ownerBars.length > 0 && (
+              <div className="mt-4 border-t border-white/10 pt-3.5">
+                <p className="text-[11px] font-medium text-zinc-400">
+                  Vos salles connectées :
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {ownerBars.map((room) => (
+                    <button
+                      key={room.slug}
+                      type="button"
+                      onClick={() => switchToBarSlug(room.slug)}
+                      className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-white/15 bg-black px-3.5 py-1.5 text-xs font-semibold text-white hover:border-sky-400/60 hover:text-sky-200 cursor-pointer"
+                    >
+                      <span className="font-script text-base text-sky-400">{room.name}</span>
+                      <span className="font-mono text-[10px] text-zinc-500">{room.slug}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </main>
 
@@ -947,46 +1179,71 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           aria-live="off"
           className="pointer-events-none fixed bottom-24 right-8 z-30 flex flex-col-reverse items-end gap-2"
         >
-          <AnimatePresence>
-            {isRoomOnFire && (
-              <motion.div
-                key="hype-meter"
-                initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, scale: 0.9}}
-                animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, scale: 1}}
-                exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, scale: 0.9}}
-                transition={{duration: 0.3}}
-                className="flex items-center gap-2 rounded-2xl border border-red-500/70 bg-red-950/90 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl backdrop-blur-md"
-              >
-                <Flame className="h-4 w-4 text-red-400" />
-                <span>Salle en feu · {recentHypeCount} réactions</span>
-              </motion.div>
-            )}
-            {liveReactions.map((rx) => {
-              const meta = REACTION_META[rx.kind] || REACTION_META.fire;
-              return (
+          {liteVisualMode ? (
+            <>
+              {isRoomOnFire && (
+                <div className="flex items-center gap-2 rounded-2xl border border-red-500/70 bg-red-950/95 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-xl">
+                  <Flame className="h-4 w-4 text-red-400" />
+                  <span>Salle en feu · {recentHypeCount} réactions</span>
+                </div>
+              )}
+              {liveReactions.slice(0, 4).map((rx) => {
+                const meta = REACTION_META[rx.kind] || REACTION_META.fire;
+                return (
+                  <div
+                    key={rx.id}
+                    className="flex items-center gap-2 rounded-2xl border border-red-500/35 bg-black/90 px-4 py-2 shadow-lg"
+                  >
+                    <span className="text-xl" aria-hidden="true">
+                      {meta.emoji}
+                    </span>
+                    <span className="text-xs font-semibold text-white">{rx.clientName}</span>
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            <AnimatePresence>
+              {isRoomOnFire && (
                 <motion.div
-                  key={rx.id}
-                  initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 24, scale: 0.9}}
-                  animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0, scale: 1}}
-                  exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -16, scale: 0.92}}
-                  transition={{duration: 0.35}}
-                  className="flex items-center gap-2 rounded-2xl border border-red-500/35 bg-black/85 px-4 py-2 shadow-xl backdrop-blur-md"
+                  key="hype-meter"
+                  initial={{opacity: 0, scale: 0.9}}
+                  animate={{opacity: 1, scale: 1}}
+                  exit={{opacity: 0, scale: 0.9}}
+                  transition={{duration: 0.3}}
+                  className="flex items-center gap-2 rounded-2xl border border-red-500/70 bg-red-950/95 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-xl"
                 >
-                  <span className="text-xl" aria-hidden="true">
-                    {meta.emoji}
-                  </span>
-                  <span className="text-xs font-semibold text-white">{rx.clientName}</span>
+                  <Flame className="h-4 w-4 text-red-400" />
+                  <span>Salle en feu · {recentHypeCount} réactions</span>
                 </motion.div>
-              );
-            })}
-          </AnimatePresence>
+              )}
+              {liveReactions.map((rx) => {
+                const meta = REACTION_META[rx.kind] || REACTION_META.fire;
+                return (
+                  <motion.div
+                    key={rx.id}
+                    initial={{opacity: 0, y: 24, scale: 0.9}}
+                    animate={{opacity: 1, y: 0, scale: 1}}
+                    exit={{opacity: 0, y: -16, scale: 0.92}}
+                    transition={{duration: 0.35}}
+                    className="flex items-center gap-2 rounded-2xl border border-red-500/35 bg-black/90 px-4 py-2 shadow-lg"
+                  >
+                    <span className="text-xl" aria-hidden="true">
+                      {meta.emoji}
+                    </span>
+                    <span className="text-xs font-semibold text-white">{rx.clientName}</span>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          )}
         </div>
       )}
 
       {/* Top TV Header */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 md:pb-4">
         <div className="flex min-w-0 items-center gap-3 md:gap-4">
-          <BrandMark size="md" />
+          <BrandMark size="md" lite />
           <div className="hidden h-10 w-px bg-white/15 sm:block" aria-hidden="true" />
           <LiveBarBadge
             barName={bar.name}
@@ -1065,6 +1322,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={toggleTvEcoMode}
+              title="Réduit les animations lourdes pour éviter les ralentissements sur Smart TV"
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                tvEcoMode
+                  ? 'border-emerald-500/50 bg-emerald-950/35 text-emerald-200'
+                  : 'border-white/15 bg-[#0A0A0C] text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              <Zap className="h-4 w-4 text-emerald-400" />
+              <span>{tvEcoMode ? 'Éco TV : ON' : 'Éco TV : OFF'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 const next = !showDedications;
                 setShowDedications(next);
@@ -1087,12 +1357,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             )}
             <button
               type="button"
-              onClick={() => setPairingMode(true)}
-              title="Afficher le code à 6 chiffres pour lier cette TV à une salle"
+              onClick={handleResetTv}
+              title="Dissocier cette TV, réinitialiser l’affichage ou passer à un autre bar"
               className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-xs font-medium text-amber-200 hover:border-amber-400/60 hover:text-white whitespace-nowrap cursor-pointer"
             >
               <Link2 className="h-4 w-4 text-amber-300" />
-              <span>Code TV / Changer de salle</span>
+              <span>Changer de salle / Réinitialiser TV</span>
             </button>
             <button
               type="button"
@@ -1103,6 +1373,25 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               <span>{exitButtonLabel}</span>
             </button>
           </div>
+
+          {/* Persistent Bar Logo Corner Branding (always visible even when controls fade) */}
+          {barLogoUrl && !logoImgFailed && (
+            <div
+              className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-sky-400/35 bg-[#0A0A0C]/95 px-2.5 py-1.5 shadow-lg"
+              title={`Logo · ${bar.name}`}
+            >
+              <img
+                src={barLogoUrl}
+                alt={`Logo ${bar.name}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
+                className="h-10 w-10 rounded-xl bg-black/75 object-contain p-0.5 sm:h-11 sm:w-11"
+              />
+              <span className="hidden max-w-[140px] truncate font-script text-lg tracking-wide text-sky-300 xl:inline">
+                {bar.name}
+              </span>
+            </div>
+          )}
         </div>
       </header>
 
@@ -1146,17 +1435,13 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             )}
           </AnimatePresence>
 
-          {isLocalAudioStage && currentTrack && (
+          {isLocalAudioStage && currentTrack && !tvEcoMode && (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               <div
-                className={`absolute -left-24 -top-24 h-80 w-80 rounded-full blur-3xl transition-opacity duration-700 ${theme.auroraPrimary} ${
-                  isTvPlaying ? 'rlm-stage-aurora opacity-80' : 'opacity-25'
-                }`}
+                className={`absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-50 bg-[radial-gradient(circle,rgba(220,38,38,0.22),transparent_70%)]`}
               />
               <div
-                className={`absolute -bottom-24 right-0 h-80 w-80 rounded-full blur-3xl transition-opacity duration-700 ${theme.auroraSecondary} ${
-                  isTvPlaying ? 'rlm-stage-aurora opacity-75' : 'opacity-20'
-                }`}
+                className={`absolute -bottom-24 right-0 h-80 w-80 rounded-full opacity-45 bg-[radial-gradient(circle,rgba(251,191,36,0.16),transparent_70%)]`}
               />
             </div>
           )}
@@ -1164,12 +1449,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             <>
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-300 md:text-sm">
                 <div className="flex items-center gap-3">
-                  <LiveVisualizer
-                    isPlaying={isTvPlaying}
-                    barCount={5}
-                    variant="badge"
-                    themeId={tvTheme}
-                  />
+                  {!tvEcoMode && (
+                    <LiveVisualizer
+                      isPlaying={isTvPlaying}
+                      barCount={5}
+                      variant="badge"
+                      themeId={tvTheme}
+                    />
+                  )}
                   <span className={`font-semibold ${theme.accentText}`}>
                     {!isTvPlaying ? 'EN PAUSE' : 'DIFFUSION EN COURS'}
                   </span>
@@ -1230,7 +1517,12 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       </p>
 
                       <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
-                        <LiveVisualizer isPlaying={isTvPlaying} barCount={14} variant="stage" />
+                        <LiveVisualizer
+                          isPlaying={isTvPlaying}
+                          barCount={tvEcoMode ? 10 : 14}
+                          variant="stage"
+                          themeId={tvTheme}
+                        />
                       </div>
 
                       {hasActiveDedication && currentTrack.dedication && (
@@ -1240,6 +1532,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           tableLabel={currentTrack.tableLabel}
                           isPlaying={isTvPlaying}
                           variant="youtube"
+                          lite={tvEcoMode}
                           className="mt-4 text-left"
                         />
                       )}
@@ -1268,22 +1561,23 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                       {activeLocalSlide === 'artwork' && (
                         <motion.div
                           key="stage-artwork"
-                          initial={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: 12}}
-                          animate={prefersReducedMotion ? {opacity: 1} : {opacity: 1, y: 0}}
-                          exit={prefersReducedMotion ? {opacity: 0} : {opacity: 0, y: -12}}
-                          transition={{duration: 0.4}}
+                          initial={liteVisualMode ? false : {opacity: 0, y: 12}}
+                          animate={liteVisualMode ? {opacity: 1} : {opacity: 1, y: 0}}
+                          exit={liteVisualMode ? {opacity: 0} : {opacity: 0, y: -12}}
+                          transition={{duration: liteVisualMode ? 0.15 : 0.4}}
                           className="flex flex-1 flex-col items-center justify-center gap-6 md:flex-row xl:gap-10"
                         >
                           <div className="relative shrink-0">
-                            {/* Beat-synced radial glow + concentric soundwave halo rings */}
-                            <div
-                              ref={haloPulseRef}
-                              aria-hidden="true"
-                              className={`pointer-events-none absolute -inset-8 rounded-full blur-2xl transition-opacity duration-500 ${theme.haloGlow} ${
-                                isTvPlaying ? 'opacity-95' : 'opacity-30'
-                              }`}
-                            />
-                            {isTvPlaying && !prefersReducedMotion && (
+                            {/* Lightweight radial glow without GPU blur-2xl */}
+                            {!tvEcoMode && (
+                              <div
+                                aria-hidden="true"
+                                className={`pointer-events-none absolute -inset-6 rounded-full transition-opacity duration-500 bg-[radial-gradient(circle,rgba(239,68,68,0.28),transparent_70%)] ${
+                                  isTvPlaying ? 'opacity-90' : 'opacity-30'
+                                }`}
+                              />
+                            )}
+                            {isTvPlaying && !liteVisualMode && (
                               <>
                                 <div
                                   aria-hidden="true"
@@ -1298,7 +1592,9 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                             {/* Peeking vinyl disc behind sleeve */}
                             <div
                               aria-hidden="true"
-                              className={`rlm-disc-spin pointer-events-none absolute -right-5 top-1/2 hidden h-[76%] w-[76%] -translate-y-1/2 rounded-full border border-white/15 bg-[radial-gradient(circle,#27272a_0%,#09090b_52%,#18181b_72%,#000000_100%)] shadow-2xl sm:block ${
+                              className={`${
+                                liteVisualMode ? '' : 'rlm-disc-spin '
+                              }pointer-events-none absolute -right-5 top-1/2 hidden h-[76%] w-[76%] -translate-y-1/2 rounded-full border border-white/15 bg-[radial-gradient(circle,#27272a_0%,#09090b_52%,#18181b_72%,#000000_100%)] shadow-2xl sm:block ${
                                 isTvPlaying ? '' : 'rlm-disc-paused'
                               }`}
                             >
@@ -1312,17 +1608,19 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               isPlaying={isTvPlaying}
                               className="relative shadow-[0_18px_50px_rgba(0,0,0,0.85)]"
                             />
-                            <div
-                              aria-hidden="true"
-                              className={`absolute bottom-3 right-3 z-20 flex items-end rounded-xl border bg-black/85 px-2.5 py-2 backdrop-blur-sm ${theme.cardAccentBorder}`}
-                            >
-                              <LiveVisualizer
-                                isPlaying={isTvPlaying}
-                                barCount={6}
-                                variant="badge"
-                                themeId={tvTheme}
-                              />
-                            </div>
+                            {!tvEcoMode && (
+                              <div
+                                aria-hidden="true"
+                                className={`absolute bottom-3 right-3 z-20 flex items-end rounded-xl border bg-black/90 px-2.5 py-2 ${theme.cardAccentBorder}`}
+                              >
+                                <LiveVisualizer
+                                  isPlaying={isTvPlaying}
+                                  barCount={6}
+                                  variant="badge"
+                                  themeId={tvTheme}
+                                />
+                              </div>
+                            )}
                           </div>
 
                           <div className="min-w-0 flex-1 text-center md:text-left">
@@ -1336,7 +1634,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                             <div className="mt-4 flex items-center justify-center gap-3 md:justify-start">
                               <LiveVisualizer
                                 isPlaying={isTvPlaying}
-                                barCount={20}
+                                barCount={tvEcoMode ? 12 : 16}
                                 variant="tv"
                                 themeId={tvTheme}
                               />
@@ -1349,6 +1647,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                                 tableLabel={currentTrack.tableLabel}
                                 isPlaying={isTvPlaying}
                                 variant="stage"
+                                lite={tvEcoMode}
                                 className="mt-4 text-left md:mt-5"
                               />
                             )}
@@ -1422,6 +1721,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               tableLabel={currentTrack.tableLabel}
                               isPlaying={isTvPlaying}
                               variant="hero"
+                              lite={tvEcoMode}
                               className="w-full"
                             />
                           )}
@@ -1529,12 +1829,14 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                               </p>
                             </div>
                           </div>
-                          <LiveVisualizer
-                            isPlaying={isTvPlaying}
-                            barCount={8}
-                            variant="badge"
-                            themeId={tvTheme}
-                          />
+                          {!tvEcoMode && (
+                            <LiveVisualizer
+                              isPlaying={isTvPlaying}
+                              barCount={8}
+                              variant="badge"
+                              themeId={tvTheme}
+                            />
+                          )}
                         </div>
                       )}
 
@@ -1543,7 +1845,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                           <span className={`text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold ${theme.accentText}`}>
                             {formatDuration(remainingSec)}
                           </span>
-                          {activeLocalSlide === 'artwork' && (
+                          {activeLocalSlide === 'artwork' && !tvEcoMode && (
                             <LiveVisualizer
                               isPlaying={isTvPlaying}
                               barCount={6}
@@ -1659,14 +1961,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     <div className="h-12 w-12 shrink-0 rounded-lg bg-white p-1">
-                      <QRCodeSVG
-                        value={clientUrl}
-                        size={120}
-                        className="h-full w-full"
-                        bgColor="#FFFFFF"
-                        fgColor="#000000"
-                        level="M"
-                      />
+                      <MemoQrCard value={clientUrl} size={120} />
                     </div>
                     <span className="text-xs font-semibold text-zinc-300">
                       Scannez pour choisir
@@ -1678,19 +1973,27 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
               <div className="relative flex items-center justify-center">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-8 rounded-full bg-red-600/20 blur-2xl"
-                />
-                <div className="relative flex h-28 w-28 items-center justify-center rounded-full border border-red-500/35 bg-black/80 shadow-[0_0_32px_rgba(239,68,68,0.2)] xl:h-36 xl:w-36">
+                {!tvEcoMode && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-6 rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.25),transparent_70%)]"
+                  />
+                )}
+                <div className="relative flex h-28 w-28 items-center justify-center rounded-full border border-red-500/35 bg-black/80 shadow-[0_0_24px_rgba(239,68,68,0.18)] xl:h-36 xl:w-36">
                   <Disc3
-                    className="h-16 w-16 text-red-400 animate-spin xl:h-20 xl:w-20"
-                    style={{animationDuration: '10s'}}
+                    className={`h-16 w-16 text-red-400 xl:h-20 xl:w-20 ${
+                      liteVisualMode ? '' : 'animate-spin'
+                    }`}
+                    style={liteVisualMode ? undefined : {animationDuration: '10s'}}
                   />
                 </div>
               </div>
               <div className="mt-6 flex justify-center">
-                <LiveVisualizer isPlaying={false} barCount={10} variant="idle" />
+                <LiveVisualizer
+                  isPlaying={false}
+                  barCount={tvEcoMode ? 6 : 10}
+                  variant="idle"
+                />
               </div>
               <h1 className="mt-5 font-display text-[clamp(1.75rem,3.2vw,3.5rem)] font-bold text-white">
                 Prêt pour votre sélection musicale
@@ -1701,14 +2004,7 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
               {cinemaMode && (
                 <div className="mt-6 flex items-center gap-4 rounded-2xl border border-red-600/35 bg-black p-4">
                   <div className="h-24 w-24 shrink-0 rounded-xl bg-white p-2">
-                    <QRCodeSVG
-                      value={clientUrl}
-                      size={180}
-                      className="h-full w-full"
-                      bgColor="#FFFFFF"
-                      fgColor="#000000"
-                      level="M"
-                    />
+                    <MemoQrCard value={clientUrl} size={180} />
                   </div>
                   <div className="text-left">
                     <p className="font-display text-lg font-bold text-white">
@@ -1781,17 +2077,10 @@ export const TvScreenView: React.FC<TvScreenViewProps> = ({
             {/* Permanent QR Code */}
             <div className="flex items-center gap-4 rounded-3xl border border-red-600/35 bg-black p-4 xl:gap-5 xl:p-6">
               <div className="h-[clamp(6rem,10vw,10.5rem)] w-[clamp(6rem,10vw,10.5rem)] shrink-0 rounded-2xl bg-white p-2.5 xl:p-3">
-                <QRCodeSVG
-                  value={clientUrl}
-                  size={220}
-                  className="h-full w-full"
-                  bgColor="#FFFFFF"
-                  fgColor="#000000"
-                  level="M"
-                />
+                <MemoQrCard value={clientUrl} size={220} />
               </div>
               <div className="min-w-0">
-                <BrandMark size="sm" className="mb-1.5" />
+                <BrandMark size="sm" lite className="mb-1.5" />
                 <h3 className="font-display text-[clamp(1.05rem,1.5vw,1.6rem)] font-bold leading-snug text-white">
                   Scannez · Choisissez · Dédicacez
                 </h3>

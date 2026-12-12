@@ -757,7 +757,7 @@
         },
         "extType": {
           "type": "string",
-          "enum": ["promos", "duel", "schedule", "spotlight"]
+          "enum": ["promos", "duel", "schedule", "spotlight", "branding"]
         },
         "enabled": {
           "type": "boolean"
@@ -816,6 +816,10 @@
         },
         "slots": {
           "type": "array"
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 65536
         },
         "updatedAt": {
           "type": "string",

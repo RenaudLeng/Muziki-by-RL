@@ -4,6 +4,7 @@ import {
   Copy,
   ExternalLink,
   HardDrive,
+  ImagePlus,
   KeyRound,
   Megaphone,
   MonitorPlay,
@@ -13,11 +14,13 @@ import {
   Save,
   ShieldBan,
   Sliders,
+  Trash2,
+  Upload,
   Volume2,
   Wifi,
   Youtube,
 } from 'lucide-react';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   getLocalWindowTvUrl,
   getPublicAppOrigin,
@@ -30,12 +33,14 @@ import {
   testYouTubeIntegration,
   YouTubeDiagnosticResult,
 } from '../../services/youtubeSearch';
+import {compressBarLogoFile, sanitizeBarLogoUrl} from '../../services/venueExtensionsService';
 import {BarConfiguration} from '../../types/miziki';
 import {TvQuickPairCard} from '../TvQuickPairCard';
 
 interface RegieSettingsSectionProps {
   barId: string;
   barNameDraft: string;
+  barLogoUrl?: string;
   configDraft: BarConfiguration;
   savedNotice: boolean;
   saveError?: string | null;
@@ -45,6 +50,7 @@ interface RegieSettingsSectionProps {
   syncConnected: boolean;
   isPasswordUser?: boolean;
   onBarNameChange: (name: string) => void;
+  onSaveBarLogo?: (logoUrl: string) => Promise<{syncedRemote: boolean}>;
   onConfigChange: (config: BarConfiguration) => void;
   onSaveSettings: (e: React.FormEvent) => Promise<void>;
   onResetDefaults: () => void;
@@ -107,6 +113,7 @@ const SwitchRow: React.FC<SwitchRowProps> = ({
 export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
   barId,
   barNameDraft,
+  barLogoUrl = '',
   configDraft,
   savedNotice,
   saveError = null,
@@ -116,6 +123,7 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
   syncConnected,
   isPasswordUser = false,
   onBarNameChange,
+  onSaveBarLogo,
   onConfigChange,
   onSaveSettings,
   onResetDefaults,
@@ -127,6 +135,19 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [ytTestBusy, setYtTestBusy] = useState(false);
   const [ytTestResult, setYtTestResult] = useState<YouTubeDiagnosticResult | null>(null);
+  const [logoUrlDraft, setLogoUrlDraft] = useState(barLogoUrl);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoFeedback, setLogoFeedback] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    text: string;
+  } | null>(null);
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setLogoUrlDraft(barLogoUrl);
+    setLogoPreviewFailed(false);
+  }, [barLogoUrl]);
 
   useEffect(() => {
     let active = true;
@@ -173,6 +194,69 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
       }
     } finally {
       setYtTestBusy(false);
+    }
+  };
+
+  const applyBarLogo = async (nextUrl: string) => {
+    if (!onSaveBarLogo) return;
+    setLogoBusy(true);
+    setLogoFeedback(null);
+    try {
+      const clean = sanitizeBarLogoUrl(nextUrl);
+      if (nextUrl.trim() && !clean) {
+        setLogoFeedback({
+          kind: 'err',
+          text: 'Format ou lien invalide. Utilisez un fichier PNG/JPG/WebP ou une URL https://.',
+        });
+        return;
+      }
+      const res = await onSaveBarLogo(clean);
+      setLogoPreviewFailed(false);
+      if (!clean) {
+        setLogoFeedback({
+          kind: 'ok',
+          text: 'Logo retiré de l’écran TV.',
+        });
+      } else if (res.syncedRemote) {
+        setLogoFeedback({
+          kind: 'ok',
+          text: 'Logo enregistré et affiché en coin sur l’Écran TV.',
+        });
+      } else {
+        setLogoFeedback({
+          kind: 'warn',
+          text: 'Logo enregistré localement/serveur. Déployez les règles Firestore pour la synchro multi-appareils.',
+        });
+      }
+    } catch (err) {
+      setLogoFeedback({
+        kind: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’enregistrer le logo pour le moment.',
+      });
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const handleLogoFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoBusy(true);
+    setLogoFeedback(null);
+    try {
+      const dataUrl = await compressBarLogoFile(file);
+      setLogoUrlDraft(dataUrl);
+      await applyBarLogo(dataUrl);
+    } catch (err) {
+      setLogoFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Impossible de lire ce fichier image.',
+      });
+      setLogoBusy(false);
     }
   };
 
@@ -307,6 +391,99 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none"
               />
             </div>
+
+            {/* Logo du bar affiché en coin sur la TV */}
+            {onSaveBarLogo && (
+              <div className="rounded-xl border border-white/10 bg-black/75 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-200">
+                    Logo du bar (affiché en coin sur la TV)
+                  </span>
+                  {barLogoUrl && (
+                    <button
+                      type="button"
+                      disabled={logoBusy}
+                      onClick={() => {
+                        setLogoUrlDraft('');
+                        void applyBarLogo('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-500/35 bg-red-950/25 px-2 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/40 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Retirer</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-[#0A0A0C]">
+                    {barLogoUrl && !logoPreviewFailed ? (
+                      <img
+                        src={barLogoUrl}
+                        alt={`Logo ${barNameDraft || barId}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setLogoPreviewFailed(true)}
+                        className="h-full w-full object-contain p-1"
+                      />
+                    ) : (
+                      <ImagePlus className="h-5 w-5 text-zinc-500" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <input
+                      ref={logoFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      onChange={(e) => void handleLogoFileSelected(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={logoBusy}
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{logoBusy ? 'Traitement...' : 'Importer un logo (PNG, JPG, WebP)'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={logoUrlDraft.startsWith('data:') ? '' : logoUrlDraft}
+                    onChange={(e) => setLogoUrlDraft(e.target.value)}
+                    placeholder="Ou collez l’URL https:// de votre logo"
+                    aria-label="URL du logo du bar"
+                    className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={logoBusy || !logoUrlDraft.trim() || logoUrlDraft.startsWith('data:')}
+                    onClick={() => void applyBarLogo(logoUrlDraft)}
+                    className="min-h-[38px] shrink-0 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-45 cursor-pointer"
+                  >
+                    Appliquer
+                  </button>
+                </div>
+
+                {logoFeedback && (
+                  <p
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] leading-snug ${
+                      logoFeedback.kind === 'ok'
+                        ? 'bg-emerald-950/40 text-emerald-200'
+                        : logoFeedback.kind === 'warn'
+                        ? 'bg-amber-950/40 text-amber-200'
+                        : 'bg-red-950/40 text-red-200'
+                    }`}
+                  >
+                    {logoFeedback.text}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-zinc-400">

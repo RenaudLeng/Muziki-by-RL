@@ -63,114 +63,127 @@ function getBarGradientClass(index: number, themeId: TvThemeId): string {
  * Uses real-time Web Audio FFT spectrum data whenever local audio is flowing,
  * with smooth fallback waves for muted/YouTube/standby modes.
  */
-export const LiveVisualizer: React.FC<LiveVisualizerProps> = ({
-  isPlaying,
-  barCount = 12,
-  variant = 'stage',
-  themeId = 'crimson',
-  className = '',
-}) => {
-  const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const smoothedRef = useRef<number[]>([]);
-  const count = Math.max(3, Math.min(BAR_PRESETS.length, barCount));
+export const LiveVisualizer: React.FC<LiveVisualizerProps> = React.memo(
+  ({
+    isPlaying,
+    barCount = 12,
+    variant = 'stage',
+    themeId = 'crimson',
+    className = '',
+  }) => {
+    const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
+    const smoothedRef = useRef<number[]>([]);
+    const lastFrameMsRef = useRef(0);
+    const count = Math.max(3, Math.min(BAR_PRESETS.length, barCount));
 
-  useEffect(() => {
-    let rafId = 0;
+    useEffect(() => {
+      let rafId = 0;
+      const minIntervalMs = variant === 'tv' ? 45 : 65;
 
-    const renderFrame = (timeMs: number) => {
-      const t = timeMs / 1000;
-      const liveSpectrum = isPlaying && variant !== 'idle' ? getAudioFrequencyLevels(count) : null;
-
-      for (let i = 0; i < count; i++) {
-        const el = barRefs.current[i];
-        if (!el) continue;
-        const cfg = BAR_PRESETS[i % BAR_PRESETS.length];
-        if (!isPlaying && variant !== 'idle') {
-          el.style.transform = 'scaleY(0.18)';
-          el.style.opacity = '0.45';
-          smoothedRef.current[i] = 0.18;
-          continue;
+      const renderFrame = (timeMs: number) => {
+        if (typeof document !== 'undefined' && document.hidden) {
+          if (isPlaying || variant === 'idle') {
+            rafId = window.requestAnimationFrame(renderFrame);
+          }
+          return;
         }
 
-        let targetLevel: number;
-        if (liveSpectrum) {
-          targetLevel = liveSpectrum[i];
-        } else {
-          const waveA = Math.sin(
-            t * (variant === 'idle' ? cfg.speed * 0.35 : cfg.speed) + cfg.phase
-          );
-          const waveB = Math.cos(
-            t * (variant === 'idle' ? cfg.speed * 0.22 : cfg.speed * 0.65) + cfg.phase * 1.7
-          );
-          const norm = (waveA * 0.6 + waveB * 0.4 + 1) / 2;
-          targetLevel =
-            variant === 'idle'
-              ? 0.22 + norm * 0.42
-              : cfg.min + norm * (cfg.max - cfg.min);
+        if (lastFrameMsRef.current > 0 && timeMs - lastFrameMsRef.current < minIntervalMs) {
+          if (isPlaying || variant === 'idle') {
+            rafId = window.requestAnimationFrame(renderFrame);
+          }
+          return;
         }
+        lastFrameMsRef.current = timeMs;
 
-        const prev = smoothedRef.current[i] ?? targetLevel;
-        const smooth = liveSpectrum ? prev * 0.4 + targetLevel * 0.6 : targetLevel;
-        smoothedRef.current[i] = smooth;
+        const t = timeMs / 1000;
+        const liveSpectrum =
+          isPlaying && variant !== 'idle' ? getAudioFrequencyLevels(count) : null;
 
-        el.style.transform = `scaleY(${smooth.toFixed(3)})`;
-        el.style.opacity = variant === 'idle' ? (0.45 + smooth * 0.45).toFixed(2) : '1';
-      }
-      if (isPlaying || variant === 'idle') {
-        rafId = window.requestAnimationFrame(renderFrame);
-      }
-    };
+        for (let i = 0; i < count; i++) {
+          const el = barRefs.current[i];
+          if (!el) continue;
+          const cfg = BAR_PRESETS[i % BAR_PRESETS.length];
+          if (!isPlaying && variant !== 'idle') {
+            el.style.transform = 'scaleY(0.18)';
+            el.style.opacity = '0.45';
+            smoothedRef.current[i] = 0.18;
+            continue;
+          }
 
-    rafId = window.requestAnimationFrame(renderFrame);
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [isPlaying, count, variant]);
+          let targetLevel: number;
+          if (liveSpectrum) {
+            targetLevel = liveSpectrum[i];
+          } else {
+            const waveA = Math.sin(
+              t * (variant === 'idle' ? cfg.speed * 0.35 : cfg.speed) + cfg.phase
+            );
+            const waveB = Math.cos(
+              t * (variant === 'idle' ? cfg.speed * 0.22 : cfg.speed * 0.65) + cfg.phase * 1.7
+            );
+            const norm = (waveA * 0.6 + waveB * 0.4 + 1) / 2;
+            targetLevel =
+              variant === 'idle'
+                ? 0.22 + norm * 0.42
+                : cfg.min + norm * (cfg.max - cfg.min);
+          }
 
-  const containerDimensions =
-    variant === 'badge'
-      ? 'h-5 gap-1'
-      : variant === 'idle'
-      ? 'h-8 gap-1.5'
-      : variant === 'tv'
-      ? 'h-14 gap-2 md:h-16 xl:h-20'
-      : 'h-12 gap-1.5 sm:h-14';
+          const prev = smoothedRef.current[i] ?? targetLevel;
+          const smooth = liveSpectrum ? prev * 0.4 + targetLevel * 0.6 : targetLevel;
+          smoothedRef.current[i] = smooth;
 
-  const barWidth =
-    variant === 'badge'
-      ? 'w-1'
-      : variant === 'idle'
-      ? 'w-1.5'
-      : variant === 'tv'
-      ? 'w-2 md:w-2.5'
-      : 'w-1.5 sm:w-2';
+          el.style.transform = `scaleY(${smooth.toFixed(3)})`;
+          el.style.opacity = variant === 'idle' ? (0.45 + smooth * 0.45).toFixed(2) : '1';
+        }
+        if (isPlaying || variant === 'idle') {
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      };
 
-  const tvGlow =
-    themeId === 'gold'
-      ? 'shadow-[0_0_12px_rgba(245,158,11,0.4)]'
-      : themeId === 'afro'
-      ? 'shadow-[0_0_12px_rgba(249,115,22,0.4)]'
-      : themeId === 'emerald'
-      ? 'shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-      : 'shadow-[0_0_12px_rgba(239,68,68,0.4)]';
+      lastFrameMsRef.current = 0;
+      rafId = window.requestAnimationFrame(renderFrame);
+      return () => {
+        if (rafId) window.cancelAnimationFrame(rafId);
+      };
+    }, [isPlaying, count, variant]);
 
-  return (
-    <div
-      aria-hidden="true"
-      className={`flex items-end ${containerDimensions} ${className}`}
-    >
-      {Array.from({length: count}, (_, i) => (
-        <span
-          key={i}
-          ref={(el) => {
-            barRefs.current[i] = el;
-          }}
-          className={`${barWidth} h-full origin-bottom rounded-full ${
-            variant === 'tv' ? `${tvGlow} ` : ''
-          }${getBarGradientClass(i, themeId)}`}
-          style={{transform: 'scaleY(0.25)', willChange: 'transform'}}
-        />
-      ))}
-    </div>
-  );
-};
+    const containerDimensions =
+      variant === 'badge'
+        ? 'h-5 gap-1'
+        : variant === 'idle'
+        ? 'h-8 gap-1.5'
+        : variant === 'tv'
+        ? 'h-14 gap-2 md:h-16 xl:h-20'
+        : 'h-12 gap-1.5 sm:h-14';
+
+    const barWidth =
+      variant === 'badge'
+        ? 'w-1'
+        : variant === 'idle'
+        ? 'w-1.5'
+        : variant === 'tv'
+        ? 'w-2 md:w-2.5'
+        : 'w-1.5 sm:w-2';
+
+    return (
+      <div
+        aria-hidden="true"
+        className={`flex items-end ${containerDimensions} ${className}`}
+      >
+        {Array.from({length: count}, (_, i) => (
+          <span
+            key={i}
+            ref={(el) => {
+              barRefs.current[i] = el;
+            }}
+            className={`${barWidth} h-full origin-bottom rounded-full ${getBarGradientClass(
+              i,
+              themeId
+            )}`}
+            style={{transform: 'scaleY(0.25)'}}
+          />
+        ))}
+      </div>
+    );
+  }
+);

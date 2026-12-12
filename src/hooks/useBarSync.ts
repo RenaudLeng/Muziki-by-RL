@@ -13,11 +13,14 @@ import {
   fetchVenueLiveState,
   getLiveChannelName,
   loadLocalAmbientSchedule,
+  loadLocalBarLogo,
   loadLocalSpotlight,
   loadLocalTvTheme,
+  sanitizeBarLogoUrl,
 } from '../services/venueExtensionsService';
 import {
   AmbientTrackDocument,
+  BarBrandingExtension,
   BarDocument,
   BarDuelExtension,
   BarPromosExtension,
@@ -52,13 +55,20 @@ function useVenueLiveOverlay(barId: string, enabled: boolean) {
   const [tvTheme, setTvTheme] = useState<TvThemeId>(() =>
     barId ? loadLocalTvTheme(barId) : 'crimson'
   );
+  const [relayBarLogoUrl, setRelayBarLogoUrl] = useState<string>(() =>
+    barId ? loadLocalBarLogo(barId) : ''
+  );
   const [relaySpotlight, setRelaySpotlight] = useState<BarSpotlightExtension | null>(() =>
     barId ? loadLocalSpotlight(barId) : null
   );
 
   useEffect(() => {
-    if (!barId || !enabled) return;
+    if (!barId || !enabled) {
+      setRelayBarLogoUrl('');
+      return;
+    }
     setTvTheme(loadLocalTvTheme(barId));
+    setRelayBarLogoUrl(loadLocalBarLogo(barId));
     setRelaySpotlight(loadLocalSpotlight(barId));
 
     let active = true;
@@ -67,19 +77,29 @@ function useVenueLiveOverlay(barId: string, enabled: boolean) {
       const remote = await fetchVenueLiveState(barId);
       if (!active || !remote) return;
       if (remote.tvTheme) {
-        setTvTheme(remote.tvTheme);
+        const nextTheme = remote.tvTheme;
+        setTvTheme((prev) => (prev === nextTheme ? prev : nextTheme));
+      }
+      if (typeof remote.barLogoUrl === 'string') {
+        const cleanLogo = sanitizeBarLogoUrl(remote.barLogoUrl);
+        setRelayBarLogoUrl((prev) => (prev === cleanLogo ? prev : cleanLogo));
       }
       if (remote.spotlight && remote.spotlight.active && remote.spotlight.endsAtMs > Date.now()) {
-        setRelaySpotlight(remote.spotlight);
+        const nextSpotlight = remote.spotlight;
+        setRelaySpotlight((prev) =>
+          prev?.spotlightId === nextSpotlight.spotlightId && prev?.endsAtMs === nextSpotlight.endsAtMs
+            ? prev
+            : nextSpotlight
+        );
       } else if (remote.spotlight === null) {
-        setRelaySpotlight(null);
+        setRelaySpotlight((prev) => (prev === null ? prev : null));
       }
     };
 
     void syncOnce();
     const pollId = window.setInterval(() => {
       void syncOnce();
-    }, 3500);
+    }, 12000);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -89,10 +109,13 @@ function useVenueLiveOverlay(barId: string, enabled: boolean) {
           const msg = event.data as {
             type?: string;
             tvTheme?: TvThemeId;
+            barLogoUrl?: string;
             spotlight?: BarSpotlightExtension | null;
           };
           if (msg?.type === 'tvTheme' && msg.tvTheme) {
             setTvTheme(msg.tvTheme);
+          } else if (msg?.type === 'barLogo' && typeof msg.barLogoUrl === 'string') {
+            setRelayBarLogoUrl(sanitizeBarLogoUrl(msg.barLogoUrl));
           } else if (msg?.type === 'spotlight') {
             if (msg.spotlight && msg.spotlight.active && msg.spotlight.endsAtMs > Date.now()) {
               setRelaySpotlight(msg.spotlight);
@@ -113,7 +136,7 @@ function useVenueLiveOverlay(barId: string, enabled: boolean) {
     };
   }, [barId, enabled]);
 
-  return {tvTheme, setTvTheme, relaySpotlight, setRelaySpotlight};
+  return {tvTheme, setTvTheme, relayBarLogoUrl, setRelayBarLogoUrl, relaySpotlight, setRelaySpotlight};
 }
 
 export interface UseBarPublicSyncOptions {
@@ -141,10 +164,11 @@ export function useBarPublicSync(
   const [promos, setPromos] = useState<BarPromosExtension | null>(null);
   const [duel, setDuel] = useState<BarDuelExtension | null>(null);
   const [firestoreSpotlight, setFirestoreSpotlight] = useState<BarSpotlightExtension | null>(null);
+  const [firestoreBarLogoUrl, setFirestoreBarLogoUrl] = useState<string | undefined>(undefined);
   const [myDuelVote, setMyDuelVote] = useState<'A' | 'B' | null>(null);
   const [reactions, setReactions] = useState<LiveReactionDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
-  const {tvTheme, relaySpotlight} = useVenueLiveOverlay(
+  const {tvTheme, relayBarLogoUrl, relaySpotlight} = useVenueLiveOverlay(
     barId,
     Boolean(barId && !barLoading && !barNotFound && bar)
   );
@@ -195,6 +219,7 @@ export function useBarPublicSync(
       setRecentHistory([]);
       setPromos(null);
       setDuel(null);
+      setFirestoreBarLogoUrl(undefined);
       setReactions([]);
       return;
     }
@@ -248,6 +273,23 @@ export function useBarPublicSync(
         doc(db, 'bars', barId, 'extensions', 'spotlight'),
         (snap) => {
           setFirestoreSpotlight(snap.exists() ? (snap.data() as BarSpotlightExtension) : null);
+        },
+        () => {
+          // Non-blocking fallback when rules are pending
+        }
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'bars', barId, 'extensions', 'branding'),
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data() as BarBrandingExtension;
+            setFirestoreBarLogoUrl(sanitizeBarLogoUrl(data.logoUrl));
+          } else {
+            setFirestoreBarLogoUrl(undefined);
+          }
         },
         () => {
           // Non-blocking fallback when rules are pending
@@ -415,6 +457,8 @@ export function useBarPublicSync(
       ? firestoreSpotlight
       : null;
 
+  const barLogoUrl = firestoreBarLogoUrl !== undefined ? firestoreBarLogoUrl : relayBarLogoUrl;
+
   return {
     bar,
     barLoading,
@@ -430,6 +474,7 @@ export function useBarPublicSync(
     myDuelVote,
     reactions,
     tvTheme,
+    barLogoUrl,
     spotlight,
     syncConnected,
   };
@@ -456,9 +501,10 @@ export function useBarRegieSync(
     barId ? loadLocalAmbientSchedule(barId) : null
   );
   const [firestoreSpotlight, setFirestoreSpotlight] = useState<BarSpotlightExtension | null>(null);
+  const [firestoreBarLogoUrl, setFirestoreBarLogoUrl] = useState<string | undefined>(undefined);
   const [priorityPasses, setPriorityPasses] = useState<PriorityPassDocument[]>([]);
   const [syncConnected, setSyncConnected] = useState(false);
-  const {tvTheme, setTvTheme, relaySpotlight} = useVenueLiveOverlay(
+  const {tvTheme, setTvTheme, relayBarLogoUrl, setRelayBarLogoUrl, relaySpotlight} = useVenueLiveOverlay(
     barId,
     Boolean(barId && operatorUid && bar)
   );
@@ -665,6 +711,21 @@ export function useBarRegieSync(
       }
     );
 
+    const unsubBranding = onSnapshot(
+      doc(db, 'bars', barId, 'extensions', 'branding'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as BarBrandingExtension;
+          setFirestoreBarLogoUrl(sanitizeBarLogoUrl(data.logoUrl));
+        } else {
+          setFirestoreBarLogoUrl(undefined);
+        }
+      },
+      () => {
+        // Non-blocking fallback
+      }
+    );
+
     return () => {
       unsubReqs();
       unsubQueue();
@@ -678,6 +739,7 @@ export function useBarRegieSync(
       unsubSchedule();
       unsubPasses();
       unsubSpotlight();
+      unsubBranding();
     };
   }, [barId, operatorUid, barOwnerUid, isOwnedBar]);
 
@@ -687,6 +749,8 @@ export function useBarRegieSync(
       : firestoreSpotlight && firestoreSpotlight.active && firestoreSpotlight.endsAtMs > Date.now()
       ? firestoreSpotlight
       : null;
+
+  const barLogoUrl = firestoreBarLogoUrl !== undefined ? firestoreBarLogoUrl : relayBarLogoUrl;
 
   return {
     bar,
@@ -704,6 +768,8 @@ export function useBarRegieSync(
     priorityPasses,
     tvTheme,
     setTvTheme,
+    barLogoUrl,
+    setBarLogoUrl: setRelayBarLogoUrl,
     spotlight,
     syncConnected,
   };

@@ -428,6 +428,11 @@ service cloud.firestore {
             && data.message is string && data.message.size() <= 160
             && isValidOptionalString(data, 'tableLabel', 24)
             && data.endsAtMs is number && data.endsAtMs >= 0
+          ) || (
+            data.extType == 'branding'
+            && data.keys().hasAll(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
+            && data.keys().hasOnly(['barId', 'ownerUid', 'extType', 'logoUrl', 'updatedAt'])
+            && data.logoUrl is string && data.logoUrl.size() <= 65536
           )
         );
     }
@@ -936,16 +941,16 @@ service cloud.firestore {
       }
 
       match /extensions/{extId} {
-        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight'] && barExists(barId);
+        allow get: if isSignedIn() && isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding'] && barExists(barId);
         allow list: if isSignedIn() && resource.data.barId == barId;
-        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight']
+        allow create: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding']
           && isBarOwner(barId)
           && isValidBarExtension(incoming())
           && incoming().barId == barId
           && incoming().ownerUid == barDoc(barId).data.ownerUid
           && incoming().extType == extId
           && incoming().updatedAt == request.time;
-        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight']
+        allow update: if isValidId(barId) && isValidId(extId) && extId in ['promos', 'duel', 'schedule', 'spotlight', 'branding']
           && isValidBarExtension(incoming())
           && incoming().barId == existing().barId
           && incoming().ownerUid == existing().ownerUid
