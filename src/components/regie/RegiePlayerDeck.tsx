@@ -41,11 +41,17 @@ function formatDeckError(err: unknown, fallback: string, isPasswordUnverified: b
   const code = (err as {code?: string})?.code || '';
   const rawMsg = err instanceof Error ? err.message : String(err);
   let parsedPath: string | null = null;
+  let parsedOp: string | null = null;
   let innerError = rawMsg;
   if (rawMsg.startsWith('{')) {
     try {
-      const parsed = JSON.parse(rawMsg) as {error?: string; path?: string | null};
+      const parsed = JSON.parse(rawMsg) as {
+        error?: string;
+        path?: string | null;
+        operationType?: string;
+      };
       if (parsed.path) parsedPath = parsed.path;
+      if (parsed.operationType) parsedOp = parsed.operationType;
       if (parsed.error) innerError = parsed.error;
     } catch {
       // Ignore non-JSON error message
@@ -54,7 +60,8 @@ function formatDeckError(err: unknown, fallback: string, isPasswordUnverified: b
   const msg = innerError.toLowerCase();
   if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
     const dbShort = FIRESTORE_DATABASE_ID ? FIRESTORE_DATABASE_ID.slice(-8) : 'default';
-    const detail = ` (${parsedPath ? `${parsedPath} · ` : ''}db:${dbShort})`;
+    const target = parsedPath ? `${parsedOp ? `${parsedOp}:` : ''}${parsedPath}` : '';
+    const detail = ` (${target ? `${target} · ` : ''}db:${dbShort})`;
     return isPasswordUnverified
       ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur cette base ou cliquez sur « Continuer avec Google ».`
       : `Autorisation refusée pour piloter cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que les règles Firestore sont publiées sur cette base.`;

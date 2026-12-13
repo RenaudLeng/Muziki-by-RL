@@ -496,11 +496,17 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
       const code = (err as {code?: string})?.code || '';
       const rawMsg = err instanceof Error ? err.message : String(err);
       let parsedPath: string | null = null;
+      let parsedOp: string | null = null;
       let innerError = rawMsg;
       if (rawMsg.startsWith('{')) {
         try {
-          const parsed = JSON.parse(rawMsg) as {error?: string; path?: string | null};
+          const parsed = JSON.parse(rawMsg) as {
+            error?: string;
+            path?: string | null;
+            operationType?: string;
+          };
           if (parsed.path) parsedPath = parsed.path;
+          if (parsed.operationType) parsedOp = parsed.operationType;
           if (parsed.error) innerError = parsed.error;
         } catch {
           // Ignore non-JSON error message
@@ -516,12 +522,13 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         const isOwnerMatch = bar?.ownerUid && user?.uid ? bar.ownerUid === user.uid : false;
         const dbShort = FIRESTORE_DATABASE_ID ? FIRESTORE_DATABASE_ID.slice(-8) : 'default';
         const diagParts = [
-          parsedPath || `bars/${barId}`,
+          `${parsedOp ? `${parsedOp}:` : ''}${parsedPath || `bars/${barId}`}`,
           user?.email ? `compte:${user.email}` : `uid:${user?.uid?.slice(0, 6) || '?'}`,
           `${providerIds}/${user?.emailVerified ? 'vérifié' : 'non-vérifié'}`,
           `owner:${isOwnerMatch ? 'oui' : 'non'}`,
           `db:${dbShort}`,
         ];
+        if (code) diagParts.push(`code:${code}`);
         const detail = ` (${diagParts.join(' · ')})`;
         return isPasswordUser && !user?.emailVerified
           ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur cette base ou cliquez sur « Continuer avec Google ».`

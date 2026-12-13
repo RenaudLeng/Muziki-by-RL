@@ -705,108 +705,126 @@ export async function advancePlayback(params: {
   const barRef = doc(db, 'bars', params.barId);
   const prevTrack = params.bar.currentTrack || null;
 
-  try {
-    const batch = writeBatch(db);
+  let nextCurrent: CurrentTrackState | null = null;
+  let nextQueueCount = params.queueItems.length;
+  let consumedQueueItemId: string | null = null;
+  let startedRequestId: string | null = null;
 
-    let nextCurrent: CurrentTrackState | null = null;
-    let nextQueueCount = params.queueItems.length;
-    let startedRequestId: string | null = null;
-
-    if (!params.stopOnly && !params.bar.configuration.globalPaused) {
-      if (params.queueItems.length > 0) {
-        const nextItem = params.queueItems[0];
-        nextQueueCount = Math.max(0, params.queueItems.length - 1);
-        batch.delete(doc(db, 'bars', params.barId, 'queue', nextItem.id));
-        if (isTrackRequestDocId(nextItem.requestId)) {
-          startedRequestId = nextItem.requestId;
-        }
-
-        const configMaxDuration = Math.max(
-          30,
-          Math.min(600, Math.round(Number(params.bar.configuration.maxTrackDurationSec) || 180))
-        );
-        const rawDuration = Number(nextItem.durationSec) || 0;
-        const effectiveDuration = Math.max(
-          0,
-          Math.min(7200, Math.round(rawDuration >= 10 ? rawDuration : configMaxDuration))
-        );
-        const effectiveMaxDuration = Math.max(
-          10,
-          Math.min(7200, Math.min(effectiveDuration || configMaxDuration, configMaxDuration))
-        );
-
-        nextCurrent = {
-          id: (nextItem.requestId || `trk_${Date.now()}`).slice(0, 128),
-          title: (nextItem.title || '').trim().slice(0, 160) || 'Sans titre',
-          artist: (nextItem.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
-          source: nextItem.source,
-          clientName: (nextItem.clientName || '').trim().slice(0, 40) || 'Invité',
-          startedAtMs: Date.now(),
-          durationSec: effectiveDuration,
-          maxDurationSec: effectiveMaxDuration,
-          status: 'playing',
-          elapsedBeforePauseMs: 0,
-        };
-        const cleanClientUid = (nextItem.clientUid || '').trim().slice(0, 128);
-        if (cleanClientUid) nextCurrent.clientUid = cleanClientUid;
-        const cleanYt = (nextItem.youtubeVideoId || '').trim().slice(0, 32);
-        if (cleanYt) nextCurrent.youtubeVideoId = cleanYt;
-        const cleanLocal = (nextItem.localTrackId || '').trim().slice(0, 128);
-        if (cleanLocal) nextCurrent.localTrackId = cleanLocal;
-        const cleanThumb = sanitizeThumbnailUrl(nextItem.thumbnailUrl);
-        if (cleanThumb) nextCurrent.thumbnailUrl = cleanThumb;
-        const cleanTable = (nextItem.tableLabel || '').trim().slice(0, 24);
-        if (cleanTable) nextCurrent.tableLabel = cleanTable;
-        const cleanDedication = (nextItem.dedication || '').trim().slice(0, 140);
-        if (cleanDedication) nextCurrent.dedication = cleanDedication;
-      } else if (params.bar.configuration.ambientEnabled && params.ambientTracks.length > 0) {
-        const currentAmbientIdx = prevTrack?.source === 'ambient'
-          ? params.ambientTracks.findIndex((t) => t.localTrackId === prevTrack.localTrackId)
-          : -1;
-        const nextAmbient = params.ambientTracks[(currentAmbientIdx + 1) % params.ambientTracks.length];
-        const ambientDur = Math.max(
-          10,
-          Math.min(7200, Math.round(Number(nextAmbient.durationSec) || 240))
-        );
-        nextCurrent = {
-          id: `amb_${Date.now()}`,
-          title: (nextAmbient.title || '').trim().slice(0, 160) || 'Ambiance',
-          artist: (nextAmbient.artist || '').trim().slice(0, 120) || 'RL-Miziki',
-          source: 'ambient',
-          localTrackId: (nextAmbient.localTrackId || '').trim().slice(0, 128),
-          clientName: 'Ambiance Bar',
-          startedAtMs: Date.now(),
-          durationSec: ambientDur,
-          maxDurationSec: ambientDur,
-          status: 'playing',
-          elapsedBeforePauseMs: 0,
-        };
+  if (!params.stopOnly && !params.bar.configuration.globalPaused) {
+    if (params.queueItems.length > 0) {
+      const nextItem = params.queueItems[0];
+      consumedQueueItemId = nextItem.id;
+      nextQueueCount = Math.max(0, params.queueItems.length - 1);
+      if (isTrackRequestDocId(nextItem.requestId)) {
+        startedRequestId = nextItem.requestId;
       }
-    }
 
-    batch.update(barRef, {
+      const configMaxDuration = Math.max(
+        30,
+        Math.min(600, Math.round(Number(params.bar.configuration.maxTrackDurationSec) || 180))
+      );
+      const rawDuration = Number(nextItem.durationSec) || 0;
+      const effectiveDuration = Math.max(
+        0,
+        Math.min(7200, Math.round(rawDuration >= 10 ? rawDuration : configMaxDuration))
+      );
+      const effectiveMaxDuration = Math.max(
+        10,
+        Math.min(7200, Math.min(effectiveDuration || configMaxDuration, configMaxDuration))
+      );
+
+      nextCurrent = {
+        id: (nextItem.requestId || `trk_${Date.now()}`).slice(0, 128),
+        title: (nextItem.title || '').trim().slice(0, 160) || 'Sans titre',
+        artist: (nextItem.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
+        source: nextItem.source,
+        clientName: (nextItem.clientName || '').trim().slice(0, 40) || 'Invité',
+        startedAtMs: Date.now(),
+        durationSec: effectiveDuration,
+        maxDurationSec: effectiveMaxDuration,
+        status: 'playing',
+        elapsedBeforePauseMs: 0,
+      };
+      const cleanClientUid = (nextItem.clientUid || '').trim().slice(0, 128);
+      if (cleanClientUid) nextCurrent.clientUid = cleanClientUid;
+      const cleanYt = (nextItem.youtubeVideoId || '').trim().slice(0, 32);
+      if (cleanYt) nextCurrent.youtubeVideoId = cleanYt;
+      const cleanLocal = (nextItem.localTrackId || '').trim().slice(0, 128);
+      if (cleanLocal) nextCurrent.localTrackId = cleanLocal;
+      const cleanThumb = sanitizeThumbnailUrl(nextItem.thumbnailUrl);
+      if (cleanThumb) nextCurrent.thumbnailUrl = cleanThumb;
+      const cleanTable = (nextItem.tableLabel || '').trim().slice(0, 24);
+      if (cleanTable) nextCurrent.tableLabel = cleanTable;
+      const cleanDedication = (nextItem.dedication || '').trim().slice(0, 140);
+      if (cleanDedication) nextCurrent.dedication = cleanDedication;
+    } else if (params.bar.configuration.ambientEnabled && params.ambientTracks.length > 0) {
+      const currentAmbientIdx = prevTrack?.source === 'ambient'
+        ? params.ambientTracks.findIndex((t) => t.localTrackId === prevTrack.localTrackId)
+        : -1;
+      const nextAmbient = params.ambientTracks[(currentAmbientIdx + 1) % params.ambientTracks.length];
+      const ambientDur = Math.max(
+        10,
+        Math.min(7200, Math.round(Number(nextAmbient.durationSec) || 240))
+      );
+      nextCurrent = {
+        id: `amb_${Date.now()}`,
+        title: (nextAmbient.title || '').trim().slice(0, 160) || 'Ambiance',
+        artist: (nextAmbient.artist || '').trim().slice(0, 120) || 'RL-Miziki',
+        source: 'ambient',
+        localTrackId: (nextAmbient.localTrackId || '').trim().slice(0, 128),
+        clientName: 'Ambiance Bar',
+        startedAtMs: Date.now(),
+        durationSec: ambientDur,
+        maxDurationSec: ambientDur,
+        status: 'playing',
+        elapsedBeforePauseMs: 0,
+      };
+    }
+  }
+
+  const safeConnectedClientsCount = Math.max(
+    0,
+    Math.min(10000, Math.round(Number(params.bar.publicState?.connectedClientsCount) || 0))
+  );
+  const safeQueueCount = Math.max(0, Math.min(50, Math.round(nextQueueCount)));
+
+  try {
+    await updateDoc(barRef, {
       currentTrack: nextCurrent,
-      'publicState.queueCount': Math.max(0, Math.min(50, Math.round(nextQueueCount))),
+      publicState: {
+        connectedClientsCount: safeConnectedClientsCount,
+        queueCount: safeQueueCount,
+      },
       updatedAt: serverTimestamp(),
     });
-
-    await batch.commit();
-
-    if (startedRequestId) {
-      void markRequestAsPlayingNonBlocking(params.barId, startedRequestId);
-    }
-
-    if (prevTrack) {
-      void recordCompletedTrackBookkeeping({
-        barId: params.barId,
-        ownerUid: params.ownerUid,
-        bar: params.bar,
-        prevTrack,
-        stats: params.stats,
-      });
-    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}#barUpdate`);
+  }
+
+  if (consumedQueueItemId) {
+    try {
+      await deleteDoc(doc(db, 'bars', params.barId, 'queue', consumedQueueItemId));
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `bars/${params.barId}/queue/${consumedQueueItemId}#queueDelete`
+      );
+    }
+  }
+
+  if (startedRequestId) {
+    void markRequestAsPlayingNonBlocking(params.barId, startedRequestId);
+  }
+
+  if (prevTrack) {
+    void recordCompletedTrackBookkeeping({
+      barId: params.barId,
+      ownerUid: params.ownerUid,
+      bar: params.bar,
+      prevTrack,
+      stats: params.stats,
+    });
   }
 }
 
