@@ -1,5 +1,6 @@
 import {Pause, Play, PlusCircle, SkipForward, Square, Volume2} from 'lucide-react';
 import React, {useState} from 'react';
+import {FIRESTORE_DATABASE_ID} from '../../lib/firebase';
 import {
   extendCurrentTrackDuration,
   formatDuration,
@@ -52,10 +53,11 @@ function formatDeckError(err: unknown, fallback: string, isPasswordUnverified: b
   }
   const msg = innerError.toLowerCase();
   if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
-    const detail = parsedPath ? ` (${parsedPath})` : '';
+    const dbShort = FIRESTORE_DATABASE_ID ? FIRESTORE_DATABASE_ID.slice(-8) : 'default';
+    const detail = ` (${parsedPath ? `${parsedPath} · ` : ''}db:${dbShort})`;
     return isPasswordUnverified
-      ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur la base du projet ou cliquez sur « Continuer avec Google ».`
-      : `Autorisation refusée pour piloter cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que Vercel utilise la dernière version publiée.`;
+      ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur cette base ou cliquez sur « Continuer avec Google ».`
+      : `Autorisation refusée pour piloter cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que les règles Firestore sont publiées sur cette base.`;
   }
   if (code === 'unavailable' || msg.includes('offline')) {
     return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';

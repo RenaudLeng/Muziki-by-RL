@@ -677,6 +677,22 @@ async function recordCompletedTrackBookkeeping(params: {
   }
 }
 
+async function markRequestAsPlayingNonBlocking(barId: string, requestId: string): Promise<void> {
+  if (!isTrackRequestDocId(requestId)) return;
+  try {
+    const reqRef = doc(db, 'bars', barId, 'requests', requestId);
+    const reqSnap = await getDoc(reqRef);
+    if (reqSnap.exists() && reqSnap.data()?.status === 'queued') {
+      await updateDoc(reqRef, {
+        status: 'playing',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Non-blocking request status->playing update failed:', err);
+  }
+}
+
 export async function advancePlayback(params: {
   barId: string;
   ownerUid: string;
@@ -694,26 +710,15 @@ export async function advancePlayback(params: {
 
     let nextCurrent: CurrentTrackState | null = null;
     let nextQueueCount = params.queueItems.length;
+    let startedRequestId: string | null = null;
 
     if (!params.stopOnly && !params.bar.configuration.globalPaused) {
       if (params.queueItems.length > 0) {
         const nextItem = params.queueItems[0];
         nextQueueCount = Math.max(0, params.queueItems.length - 1);
         batch.delete(doc(db, 'bars', params.barId, 'queue', nextItem.id));
-
         if (isTrackRequestDocId(nextItem.requestId)) {
-          try {
-            const reqRef = doc(db, 'bars', params.barId, 'requests', nextItem.requestId);
-            const reqSnap = await getDoc(reqRef);
-            if (reqSnap.exists() && reqSnap.data()?.status === 'queued') {
-              batch.update(reqRef, {
-                status: 'playing',
-                updatedAt: serverTimestamp(),
-              });
-            }
-          } catch {
-            // Non-blocking if request doc was removed or virtual (duel_)
-          }
+          startedRequestId = nextItem.requestId;
         }
 
         const configMaxDuration = Math.max(
@@ -786,6 +791,10 @@ export async function advancePlayback(params: {
     });
 
     await batch.commit();
+
+    if (startedRequestId) {
+      void markRequestAsPlayingNonBlocking(params.barId, startedRequestId);
+    }
 
     if (prevTrack) {
       void recordCompletedTrackBookkeeping({

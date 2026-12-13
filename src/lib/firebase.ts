@@ -10,6 +10,8 @@ const app = getApps().some((a) => a.name === '[DEFAULT]')
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
 /**
  * Secondary Firebase Auth instance used solely by SuperAdmin to create

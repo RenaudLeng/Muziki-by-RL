@@ -34,7 +34,11 @@ import {VenueLoadingScreen} from '../components/VenueLoadingScreen';
 import {useAuthSession} from '../hooks/useAuthSession';
 import {useBarRegieSync} from '../hooks/useBarSync';
 import {useWakeLock} from '../hooks/useWakeLock';
-import {formatAccountLabel, getFirebaseAuthHeaders} from '../lib/firebase';
+import {
+  FIRESTORE_DATABASE_ID,
+  formatAccountLabel,
+  getFirebaseAuthHeaders,
+} from '../lib/firebase';
 import {
   ensureAudioNormalizerActive,
   tryAttachAudioNormalizer,
@@ -508,17 +512,27 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         msg.includes('permission') ||
         msg.includes('insufficient')
       ) {
-        const detail = parsedPath ? ` (${parsedPath})` : '';
+        const providerIds = user?.providerData?.map((p) => p.providerId).filter(Boolean).join(',') || 'none';
+        const isOwnerMatch = bar?.ownerUid && user?.uid ? bar.ownerUid === user.uid : false;
+        const dbShort = FIRESTORE_DATABASE_ID ? FIRESTORE_DATABASE_ID.slice(-8) : 'default';
+        const diagParts = [
+          parsedPath || `bars/${barId}`,
+          user?.email ? `compte:${user.email}` : `uid:${user?.uid?.slice(0, 6) || '?'}`,
+          `${providerIds}/${user?.emailVerified ? 'vérifié' : 'non-vérifié'}`,
+          `owner:${isOwnerMatch ? 'oui' : 'non'}`,
+          `db:${dbShort}`,
+        ];
+        const detail = ` (${diagParts.join(' · ')})`;
         return isPasswordUser && !user?.emailVerified
-          ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur la base du projet ou cliquez sur « Continuer avec Google ».`
-          : `Autorisation refusée pour piloter la lecture de cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que Vercel utilise la dernière version publiée.`;
+          ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur cette base ou cliquez sur « Continuer avec Google ».`
+          : `Autorisation refusée pour piloter la lecture de cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que les règles Firestore sont publiées sur cette base.`;
       }
       if (code === 'unavailable' || msg.includes('offline')) {
         return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';
       }
       return fallback;
     },
-    [isPasswordUser, user?.emailVerified]
+    [bar?.ownerUid, barId, isPasswordUser, user?.email, user?.emailVerified, user?.providerData, user?.uid]
   );
 
   const reportRegieActionError = useCallback(
