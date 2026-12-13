@@ -38,11 +38,24 @@ interface RegiePlayerDeckProps {
 
 function formatDeckError(err: unknown, fallback: string, isPasswordUnverified: boolean): string {
   const code = (err as {code?: string})?.code || '';
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  let parsedPath: string | null = null;
+  let innerError = rawMsg;
+  if (rawMsg.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawMsg) as {error?: string; path?: string | null};
+      if (parsed.path) parsedPath = parsed.path;
+      if (parsed.error) innerError = parsed.error;
+    } catch {
+      // Ignore non-JSON error message
+    }
+  }
+  const msg = innerError.toLowerCase();
   if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
+    const detail = parsedPath ? ` (${parsedPath})` : '';
     return isPasswordUnverified
-      ? 'Autorisation refusée pour ce compte par mot de passe : les nouvelles règles Firestore ne sont pas encore publiées sur la base du projet. Publiez firestore.rules depuis Firebase Console (ou cliquez sur « Continuer avec Google »).'
-      : 'Autorisation refusée pour piloter cette salle. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement.';
+      ? `Autorisation refusée pour ce compte par mot de passe${detail} : vérifiez que les règles Firestore à jour sont publiées sur la base du projet ou cliquez sur « Continuer avec Google ».`
+      : `Autorisation refusée pour piloter cette salle${detail}. Vérifiez que votre compte Gérant/DJ est actif pour cet établissement et que Vercel utilise la dernière version publiée.`;
   }
   if (code === 'unavailable' || msg.includes('offline')) {
     return 'Connexion internet interrompue. Vérifiez le réseau et réessayez.';

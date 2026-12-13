@@ -162,10 +162,18 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   });
 
   const [nickname, setNickname] = useState(() => {
-    return localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
+    const saved = localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
+    return saved.trim() === 'Invité' ? '' : saved;
   });
   const nicknameRef = useRef(nickname);
   nicknameRef.current = nickname;
+  const userTouchedNickRef = useRef(false);
+  const hydratedNickKeyRef = useRef<string | null>(null);
+  const prevBarIdRef = useRef(barId);
+  const handleNicknameChange = (nextNickname: string) => {
+    userTouchedNickRef.current = true;
+    setNickname(nextNickname);
+  };
   const [tableLabel, setTableLabel] = useState(() => {
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('table')?.trim().slice(0, 24);
@@ -243,10 +251,25 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
   }, [authReady, user]);
 
   useEffect(() => {
-    if (barUser?.nickname && !nickname) {
-      setNickname(barUser.nickname);
+    if (prevBarIdRef.current === barId) return;
+    prevBarIdRef.current = barId;
+    userTouchedNickRef.current = false;
+    hydratedNickKeyRef.current = null;
+    const saved = localStorage.getItem(`rl_miziki_nick_${barId}`) || '';
+    setNickname(saved.trim() === 'Invité' ? '' : saved);
+  }, [barId]);
+
+  useEffect(() => {
+    if (!user?.uid || !barUser?.nickname) return;
+    const key = `${barId}:${user.uid}`;
+    if (hydratedNickKeyRef.current === key) return;
+    hydratedNickKeyRef.current = key;
+    if (userTouchedNickRef.current || nicknameRef.current.trim()) return;
+    const remoteNick = barUser.nickname.trim();
+    if (remoteNick && remoteNick !== 'Invité') {
+      setNickname(remoteNick);
     }
-  }, [barUser?.nickname, nickname]);
+  }, [barId, user?.uid, barUser?.nickname]);
 
   useEffect(() => {
     if (!bar || !user || bar.suspended) return;
@@ -1431,7 +1454,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               type="text"
               maxLength={40}
               value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
+              onChange={(e) => handleNicknameChange(e.target.value)}
               placeholder="Votre prénom pour choisir un titre..."
               className="min-h-[44px] w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-red-500 focus:outline-none"
             />
@@ -1494,7 +1517,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
               linkedEmail={linkedEmail}
               googleBusy={authBusy}
               onLinkGoogle={handleLinkGoogleLoyalty}
-              onNicknameChange={setNickname}
+              onNicknameChange={handleNicknameChange}
               onTableLabelChange={setTableLabel}
               onDedicationChange={setDedication}
               onPriorityCodeChange={setPriorityCode}
@@ -1813,7 +1836,7 @@ export const ClientMobileView: React.FC<ClientMobileViewProps> = ({
           submitting={Boolean(submittingId)}
           loyalty={loyalty || undefined}
           useLoyaltyPriority={useLoyaltyPriority}
-          onNicknameChange={setNickname}
+          onNicknameChange={handleNicknameChange}
           onTableLabelChange={setTableLabel}
           onDedicationChange={setDedication}
           onPriorityCodeChange={setPriorityCode}

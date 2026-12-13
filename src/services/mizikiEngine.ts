@@ -534,66 +534,57 @@ function isTrackRequestDocId(id: string | undefined): boolean {
   );
 }
 
-export async function advancePlayback(params: {
+async function recordCompletedTrackBookkeeping(params: {
   barId: string;
   ownerUid: string;
   bar: BarDocument;
-  queueItems: QueueItemDocument[];
-  ambientTracks: AmbientTrackDocument[];
+  prevTrack: CurrentTrackState;
   stats: BarStatisticsDocument | null;
-  stopOnly?: boolean;
 }): Promise<void> {
-  const barRef = doc(db, 'bars', params.barId);
-  const statsRef = doc(db, 'bars', params.barId, 'statistics', 'summary');
-  const prevTrack = params.bar.currentTrack;
+  const {barId, ownerUid, bar, prevTrack, stats} = params;
+  const statsRef = doc(db, 'bars', barId, 'statistics', 'summary');
+  const safePrevTitle = (prevTrack.title || '').trim().slice(0, 160) || 'Sans titre';
+  const safePrevArtist = (prevTrack.artist || '').trim().slice(0, 120) || 'Artiste inconnu';
+  const safePrevClient = (prevTrack.clientName || '').trim().slice(0, 40) || 'Invité';
 
   try {
     const batch = writeBatch(db);
 
-    if (prevTrack) {
-      const safePrevTitle = (prevTrack.title || '').trim().slice(0, 160) || 'Sans titre';
-      const safePrevArtist = (prevTrack.artist || '').trim().slice(0, 120) || 'Artiste inconnu';
-      const safePrevClient = (prevTrack.clientName || '').trim().slice(0, 40) || 'Invité';
+    const histId = `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    batch.set(doc(db, 'bars', barId, 'history', histId), {
+      barId,
+      ownerUid,
+      title: safePrevTitle,
+      artist: safePrevArtist,
+      source: prevTrack.source,
+      clientName: safePrevClient,
+      playedAt: serverTimestamp(),
+    });
 
-      // Log history
-      const histId = `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      batch.set(doc(db, 'bars', params.barId, 'history', histId), {
-        barId: params.barId,
-        ownerUid: params.ownerUid,
-        title: safePrevTitle,
-        artist: safePrevArtist,
-        source: prevTrack.source,
-        clientName: safePrevClient,
-        playedAt: serverTimestamp(),
-      });
-
-      // Read existing stats if not yet loaded in client state so we never overwrite ownerUid or counts
-      let statsDocExists = Boolean(params.stats);
-      let prevStats: BarStatisticsDocument = params.stats || {
-        barId: params.barId,
-        ownerUid: params.ownerUid,
-        totalPlays: 0,
-        localPlays: 0,
-        youtubePlays: 0,
-        ambientPlays: 0,
-        topTracks: [],
-      };
-      if (!params.stats) {
-        try {
-          const statsSnap = await getDoc(statsRef);
-          if (statsSnap.exists()) {
-            statsDocExists = true;
-            prevStats = statsSnap.data() as BarStatisticsDocument;
-          }
-        } catch (statsReadErr) {
-          handleFirestoreError(
-            statsReadErr,
-            OperationType.GET,
-            `bars/${params.barId}/statistics/summary`
-          );
+    let statsDocExists = Boolean(stats);
+    let prevStats: BarStatisticsDocument = stats || {
+      barId,
+      ownerUid,
+      totalPlays: 0,
+      localPlays: 0,
+      youtubePlays: 0,
+      ambientPlays: 0,
+      topTracks: [],
+    };
+    let canWriteStats = true;
+    if (!stats) {
+      try {
+        const statsSnap = await getDoc(statsRef);
+        if (statsSnap.exists()) {
+          statsDocExists = true;
+          prevStats = statsSnap.data() as BarStatisticsDocument;
         }
+      } catch {
+        canWriteStats = false;
       }
+    }
 
+    if (canWriteStats) {
       const trackKey = `${safePrevArtist}::${safePrevTitle}`.toLowerCase().slice(0, 120);
       const nextTop: TopTrackStat[] = (prevStats.topTracks || []).map((t) => ({
         key: String(t.key || '').slice(0, 120),
@@ -633,53 +624,73 @@ export async function advancePlayback(params: {
         batch.update(statsRef, nextCounts);
       } else {
         batch.set(statsRef, {
-          barId: params.barId,
-          ownerUid: params.ownerUid,
+          barId,
+          ownerUid,
           ...nextCounts,
         });
       }
+    }
 
-      // Complete client request & set cooldown (skip virtual IDs like duel_... or trk_...)
-      if (prevTrack.source !== 'ambient' && prevTrack.clientUid) {
-        if (isTrackRequestDocId(prevTrack.id)) {
-          try {
-            const reqRef = doc(db, 'bars', params.barId, 'requests', prevTrack.id);
-            const reqSnap = await getDoc(reqRef);
-            if (reqSnap.exists() && reqSnap.data()?.status === 'playing') {
-              batch.update(reqRef, {
-                status: 'completed',
-                updatedAt: serverTimestamp(),
-              });
-            }
-          } catch {
-            // Non-blocking if legacy/deleted request cannot be read
-          }
-        }
+    if (prevTrack.source !== 'ambient' && prevTrack.clientUid) {
+      if (isTrackRequestDocId(prevTrack.id)) {
         try {
-          const userRef = doc(db, 'bars', params.barId, 'barUsers', prevTrack.clientUid);
-          const userSnap = await getDoc(userRef);
-          if (userSnap.exists()) {
-            const existingUser = userSnap.data() as {playedTracksCount?: number};
-            const prevPlayed = Math.max(0, Math.round(Number(existingUser.playedTracksCount) || 0));
-            const safeCooldownSec = Math.max(
-              0,
-              Math.min(3600, Math.round(Number(params.bar.configuration.cooldownSec) || 0))
-            );
-            const userPatch: Record<string, unknown> = {
-              activeRequestId: null,
-              cooldownUntilMs: Date.now() + safeCooldownSec * 1000,
+          const reqRef = doc(db, 'bars', barId, 'requests', prevTrack.id);
+          const reqSnap = await getDoc(reqRef);
+          if (reqSnap.exists() && reqSnap.data()?.status === 'playing') {
+            batch.update(reqRef, {
+              status: 'completed',
               updatedAt: serverTimestamp(),
-            };
-            if (prevPlayed < 10000) {
-              userPatch.playedTracksCount = prevPlayed + 1;
-            }
-            batch.update(userRef, userPatch);
+            });
           }
         } catch {
-          // Non-blocking if guest barUser profile was removed
+          // Non-blocking if legacy/deleted request cannot be read
         }
       }
+      try {
+        const userRef = doc(db, 'bars', barId, 'barUsers', prevTrack.clientUid);
+        const userSnap = await getDoc(userRef);
+        if (userSnap.exists()) {
+          const existingUser = userSnap.data() as {playedTracksCount?: number};
+          const prevPlayed = Math.max(0, Math.round(Number(existingUser.playedTracksCount) || 0));
+          const safeCooldownSec = Math.max(
+            0,
+            Math.min(3600, Math.round(Number(bar.configuration.cooldownSec) || 0))
+          );
+          const userPatch: Record<string, unknown> = {
+            activeRequestId: null,
+            cooldownUntilMs: Date.now() + safeCooldownSec * 1000,
+            updatedAt: serverTimestamp(),
+          };
+          if (prevPlayed < 10000) {
+            userPatch.playedTracksCount = prevPlayed + 1;
+          }
+          batch.update(userRef, userPatch);
+        }
+      } catch {
+        // Non-blocking if guest barUser profile was removed
+      }
     }
+
+    await batch.commit();
+  } catch (err) {
+    console.warn('Non-blocking post-playback bookkeeping failed:', err);
+  }
+}
+
+export async function advancePlayback(params: {
+  barId: string;
+  ownerUid: string;
+  bar: BarDocument;
+  queueItems: QueueItemDocument[];
+  ambientTracks: AmbientTrackDocument[];
+  stats: BarStatisticsDocument | null;
+  stopOnly?: boolean;
+}): Promise<void> {
+  const barRef = doc(db, 'bars', params.barId);
+  const prevTrack = params.bar.currentTrack || null;
+
+  try {
+    const batch = writeBatch(db);
 
     let nextCurrent: CurrentTrackState | null = null;
     let nextQueueCount = params.queueItems.length;
@@ -775,6 +786,16 @@ export async function advancePlayback(params: {
     });
 
     await batch.commit();
+
+    if (prevTrack) {
+      void recordCompletedTrackBookkeeping({
+        barId: params.barId,
+        ownerUid: params.ownerUid,
+        bar: params.bar,
+        prevTrack,
+        stats: params.stats,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `bars/${params.barId}`);
   }

@@ -25,6 +25,6 @@ RL-Miziki est conçu pour fonctionner sur le forfait **Firebase Spark gratuit** 
 npm install
 npm run build
 npx firebase login
-npx firebase deploy --only firestore:rules --project gen-lang-client-0781790362
+npx firebase deploy --only firestore:rules --project gen-lang-client-0725360225
 ```
-Les règles de sécurité dans `firestore.rules` ciblent la base nommée `ai-studio-muzikibyrl-7b8cd318-577d-447d-a91f-107e6c1e0e44` (configurée dans `firebase.json`) et autorisent les comptes Gérant/DJ par mot de passe (`staffAccounts`) tout en protégeant la file et la lecture contre les modifications clients non autorisées.
+Les règles de sécurité dans `firestore.rules` ciblent la base nommée `ai-studio-muzikibyrl-74de63c3-13c7-4e33-a886-ceeb9676b2d4` (configurée dans `firebase.json`) et autorisent les comptes Gérant/DJ par mot de passe (`staffAccounts`) tout en protégeant la file et la lecture contre les modifications clients non autorisées.
