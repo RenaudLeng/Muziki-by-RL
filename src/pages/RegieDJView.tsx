@@ -493,7 +493,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
 
   const formatRegieActionError = useCallback(
     (err: unknown, fallback: string): string => {
-      const code = (err as {code?: string})?.code || '';
+      let code = (err as {code?: string})?.code || '';
       const rawMsg = err instanceof Error ? err.message : String(err);
       let parsedPath: string | null = null;
       let parsedOp: string | null = null;
@@ -502,9 +502,11 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
         try {
           const parsed = JSON.parse(rawMsg) as {
             error?: string;
+            errorCode?: string;
             path?: string | null;
             operationType?: string;
           };
+          if (!code && parsed.errorCode) code = parsed.errorCode;
           if (parsed.path) parsedPath = parsed.path;
           if (parsed.operationType) parsedOp = parsed.operationType;
           if (parsed.error) innerError = parsed.error;

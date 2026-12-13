@@ -710,14 +710,7 @@ service cloud.firestore {
           (
             (existing().ownerUid == request.auth.uid || isAssignedStaffForBar(barId))
             && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
-            && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'configuration', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['currentTrack', 'publicState', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['publicState', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['configuration', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['currentTrack', 'updatedAt'])
-            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'configuration', 'publicState', 'currentTrack', 'updatedAt'])
           )
         );
       allow delete: if isValidId(barId) && ((isAuthorizedOperator() && existing().ownerUid == request.auth.uid) || isSuperAdmin());
