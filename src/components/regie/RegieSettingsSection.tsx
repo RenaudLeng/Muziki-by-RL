@@ -36,6 +36,7 @@ import {
 import {compressBarLogoFile, sanitizeBarLogoUrl} from '../../services/venueExtensionsService';
 import {BarConfiguration} from '../../types/miziki';
 import {TvQuickPairCard} from '../TvQuickPairCard';
+import {RegieDiagnosticPanel} from './RegieDiagnosticPanel';
 
 interface RegieSettingsSectionProps {
   barId: string;
@@ -49,6 +50,10 @@ interface RegieSettingsSectionProps {
   firebaseOnline: boolean;
   syncConnected: boolean;
   isPasswordUser?: boolean;
+  isPasswordUnverified?: boolean;
+  userEmail?: string | null;
+  diagnosticAutoRunToken?: number;
+  onSignInGoogle?: () => Promise<void>;
   onBarNameChange: (name: string) => void;
   onSaveBarLogo?: (logoUrl: string) => Promise<{syncedRemote: boolean}>;
   onConfigChange: (config: BarConfiguration) => void;
@@ -122,6 +127,10 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
   firebaseOnline,
   syncConnected,
   isPasswordUser = false,
+  isPasswordUnverified = false,
+  userEmail = null,
+  diagnosticAutoRunToken = 0,
+  onSignInGoogle,
   onBarNameChange,
   onSaveBarLogo,
   onConfigChange,
@@ -1025,6 +1034,15 @@ export const RegieSettingsSection: React.FC<RegieSettingsSectionProps> = ({
           </div>
         </section>
       </div>
+
+      <RegieDiagnosticPanel
+        barId={barId}
+        syncConnected={syncConnected}
+        userEmail={userEmail}
+        isPasswordUnverified={isPasswordUnverified}
+        autoRunToken={diagnosticAutoRunToken}
+        onSignInGoogle={onSignInGoogle}
+      />
     </form>
   );
 };

@@ -192,6 +192,7 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
   const [editingTrack, setEditingTrack] = useState<LocalTrackMetaDocument | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [diagnosticAutoRunToken, setDiagnosticAutoRunToken] = useState(0);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [libraryGenre, setLibraryGenre] = useState('Tous');
@@ -2065,6 +2066,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               needsAudioUnlock={needsAudioUnlock}
               isPasswordUnverified={Boolean(isPasswordUser && !user?.emailVerified)}
               onSignInGoogle={signInGoogle}
+              onOpenDiagnostic={() => {
+                setSection('settings');
+                setDiagnosticAutoRunToken((n) => n + 1);
+              }}
               onUnlockAudio={handleUnlockAudio}
               onSetAudioError={setAudioError}
               onAdvance={handleAdvance}
@@ -2158,6 +2163,10 @@ export const RegieDJView: React.FC<RegieDJViewProps> = ({
               firebaseOnline={firebaseOnline}
               syncConnected={syncConnected}
               isPasswordUser={isPasswordUser}
+              isPasswordUnverified={Boolean(isPasswordUser && !user?.emailVerified)}
+              userEmail={user?.email || null}
+              diagnosticAutoRunToken={diagnosticAutoRunToken}
+              onSignInGoogle={signInGoogle}
               onBarNameChange={setBarNameDraft}
               onSaveBarLogo={handleSaveBarLogo}
               onConfigChange={setConfigDraft}

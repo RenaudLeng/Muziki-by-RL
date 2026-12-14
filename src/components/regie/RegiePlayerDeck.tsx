@@ -31,6 +31,7 @@ interface RegiePlayerDeckProps {
   needsAudioUnlock: boolean;
   isPasswordUnverified?: boolean;
   onSignInGoogle?: () => Promise<void>;
+  onOpenDiagnostic?: () => void;
   onUnlockAudio: () => void;
   onSetAudioError: (msg: string | null) => void;
   onAdvance: (stopOnly: boolean) => Promise<void>;
@@ -87,6 +88,7 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
   needsAudioUnlock,
   isPasswordUnverified = false,
   onSignInGoogle,
+  onOpenDiagnostic,
   onUnlockAudio,
   onSetAudioError,
   onAdvance,
@@ -285,6 +287,15 @@ export const RegiePlayerDeck: React.FC<RegiePlayerDeckProps> = ({
                     className="min-h-[38px] rounded-lg bg-white px-3 py-1 font-semibold text-black hover:bg-zinc-200 cursor-pointer"
                   >
                     Continuer avec Google
+                  </button>
+                )}
+                {isPermissionAlert && onOpenDiagnostic && (
+                  <button
+                    type="button"
+                    onClick={onOpenDiagnostic}
+                    className="min-h-[38px] rounded-lg border border-red-400/40 bg-red-500/15 px-3 py-1 font-semibold text-red-100 hover:bg-red-500/25 whitespace-nowrap cursor-pointer"
+                  >
+                    Diagnostic Firestore
                   </button>
                 )}
                 {isLocalAudioMissingAlert && currentTrack?.localTrackId && (
