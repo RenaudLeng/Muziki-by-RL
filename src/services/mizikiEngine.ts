@@ -739,7 +739,7 @@ export async function advancePlayback(params: {
         artist: (nextItem.artist || '').trim().slice(0, 120) || 'Artiste inconnu',
         source: nextItem.source,
         clientName: (nextItem.clientName || '').trim().slice(0, 40) || 'Invité',
-        startedAtMs: Date.now(),
+        startedAtMs: Math.round(Date.now()),
         durationSec: effectiveDuration,
         maxDurationSec: effectiveMaxDuration,
         status: 'playing',
@@ -773,7 +773,7 @@ export async function advancePlayback(params: {
         source: 'ambient',
         localTrackId: (nextAmbient.localTrackId || '').trim().slice(0, 128),
         clientName: 'Ambiance Bar',
-        startedAtMs: Date.now(),
+        startedAtMs: Math.round(Date.now()),
         durationSec: ambientDur,
         maxDurationSec: ambientDur,
         status: 'playing',
@@ -782,23 +782,15 @@ export async function advancePlayback(params: {
     }
   }
 
-  const safeConnectedClientsCount = Math.max(
-    0,
-    Math.min(10000, Math.round(Number(params.bar.publicState?.connectedClientsCount) || 0))
-  );
   const safeQueueCount = Math.max(0, Math.min(50, Math.round(nextQueueCount)));
 
   try {
     await updateDoc(barRef, {
       currentTrack: nextCurrent,
-      publicState: {
-        connectedClientsCount: safeConnectedClientsCount,
-        queueCount: safeQueueCount,
-      },
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}#barUpdate`);
+    handleFirestoreError(error, OperationType.UPDATE, `bars/${params.barId}#barTrackUpdate`);
   }
 
   if (consumedQueueItemId) {
@@ -812,6 +804,13 @@ export async function advancePlayback(params: {
       );
     }
   }
+
+  void updateDoc(barRef, {
+    'publicState.queueCount': safeQueueCount,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {
+    // Non-blocking telemetry counter sync
+  });
 
   if (startedRequestId) {
     void markRequestAsPlayingNonBlocking(params.barId, startedRequestId);
